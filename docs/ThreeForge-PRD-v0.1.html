@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThreeForge（暂定）— 面向 three.js 的 C# 场景工具链 · PRD v0.1</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#ffffff; --ink:#1f2937; --muted:#6b7280;
+    --brand:#2563eb; --brand-soft:#eff6ff; --line:#e5e7eb;
+    --p0:#dc2626; --p1:#d97706; --p2:#059669; --wont:#9ca3af;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+    line-height:1.75;font-size:15px}
+  .layout{display:flex;max-width:1360px;margin:0 auto}
+  aside{width:264px;flex:0 0 264px;position:sticky;top:0;height:100vh;overflow:auto;
+    padding:28px 18px 40px;border-right:1px solid var(--line);background:#fbfcfe}
+  aside .brand{font-weight:700;font-size:16px;color:var(--brand);letter-spacing:.3px;margin-bottom:4px}
+  aside .sub{font-size:12px;color:var(--muted);margin-bottom:22px}
+  aside nav a{display:block;padding:7px 10px;margin:2px 0;border-radius:6px;
+    color:#4b5563;text-decoration:none;font-size:13.5px;border-left:3px solid transparent}
+  aside nav a:hover{background:var(--brand-soft);color:var(--brand)}
+  aside nav a.active{background:var(--brand-soft);color:var(--brand);border-left-color:var(--brand);font-weight:600}
+  main{flex:1;min-width:0;padding:44px 56px 96px;background:var(--bg)}
+  .doc{max-width:940px}
+  h1{font-size:30px;line-height:1.35;margin:0 0 6px}
+  h1 .tag{display:inline-block;font-size:12px;font-weight:600;color:var(--brand);
+    background:var(--brand-soft);border:1px solid #bfdbfe;border-radius:999px;
+    padding:2px 10px;vertical-align:middle;margin-left:10px}
+  .lead{color:var(--muted);font-size:15px;margin:0 0 22px}
+  h2{font-size:22px;margin:56px 0 14px;padding-top:18px;border-top:1px solid var(--line)}
+  h2 .num{color:var(--brand);font-family:ui-monospace,Consolas,monospace;font-size:15px;margin-right:10px}
+  h3{font-size:17px;margin:28px 0 10px}
+  h4{font-size:15px;margin:18px 0 8px}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;
+    background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px}
+  pre{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:16px 18px;overflow:auto;
+    font-size:12.5px;line-height:1.7;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+  pre .c{color:#94a3b8}
+  pre .k{color:#93c5fd}
+  pre .s{color:#86efac}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;background:var(--card)}
+  th{background:var(--brand);color:#fff;text-align:left;padding:10px 12px;font-weight:600;
+    position:relative;white-space:nowrap}
+  td{border:1px solid var(--line);padding:9px 12px;vertical-align:top}
+  tbody tr:nth-child(even){background:#f9fafb}
+  tbody tr:hover{background:var(--brand-soft)}
+  .muted{color:var(--muted)}
+  .small{font-size:12.5px}
+  .chip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .chip.p0{background:#fef2f2;color:var(--p0);border:1px solid #fecaca}
+  .chip.p1{background:#fffbeb;color:var(--p1);border:1px solid #fde68a}
+  .chip.p2{background:#f0fdf4;color:var(--p2);border:1px solid #bbf7d0}
+  .chip.wont{background:#f3f4f6;color:var(--wont);border:1px solid #e5e7eb}
+  .chip.info{background:var(--brand-soft);color:var(--brand);border:1px solid #bfdbfe}
+  .chip.risk-high{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+  .chip.risk-mid{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
+  .chip.risk-low{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{font-size:12px;color:var(--muted);margin-bottom:4px}
+  .card .v{font-size:14px;font-weight:600;line-height:1.5}
+  .callout{border-radius:10px;padding:14px 18px;margin:14px 0;font-size:14px;border:1px solid}
+  .callout.info{background:var(--brand-soft);border-color:#bfdbfe}
+  .callout.warn{background:#fffbeb;border-color:#fde68a}
+  .callout.danger{background:#fef2f2;border-color:#fecaca}
+  .callout .t{font-weight:700;margin-bottom:4px}
+  .quote{border-left:4px solid var(--brand);background:var(--card);border-radius:0 8px 8px 0;
+    padding:12px 16px;margin:12px 0;color:#374151}
+  .swot{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+  .swot .cell{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:13.5px}
+  .swot .cell h4{margin:0 0 6px;font-size:14px}
+  .swot .s{border-left:4px solid #10b981}
+  .swot .w{border-left:4px solid #f59e0b}
+  .swot .o{border-left:4px solid var(--brand)}
+  .swot .t{border-left:4px solid #ef4444}
+  .filters{display:flex;gap:8px;margin:14px 0 10px;flex-wrap:wrap}
+  .filters button{border:1px solid var(--line);background:var(--card);color:#374151;
+    border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer;font-family:inherit}
+  .filters button:hover{border-color:var(--brand);color:var(--brand)}
+  .filters button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  #featureTable tr.hide{display:none}
+  .gantt{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+  .grow{display:grid;grid-template-columns:150px 1fr 74px;gap:10px;align-items:center;margin:7px 0;font-size:12.5px}
+  .gbar{height:16px;border-radius:4px;background:linear-gradient(90deg,#2563eb,#60a5fa);min-width:8px}
+  .gbar.m2{background:linear-gradient(90deg,#0ea5e9,#7dd3fc)}
+  .gbar.m3{background:linear-gradient(90deg,#6366f1,#a5b4fc)}
+  .gbar.m4{background:linear-gradient(90deg,#8b5cf6,#c4b5fd)}
+  .gbar.m5{background:linear-gradient(90deg,#d946ef,#f0abfc)}
+  .gbar.m6{background:linear-gradient(90deg,#f59e0b,#fcd34d)}
+  .gbar.m7{background:linear-gradient(90deg,#10b981,#6ee7b7)}
+  .gbar.m8{background:linear-gradient(90deg,#64748b,#cbd5e1)}
+  details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin:10px 0}
+  details summary{cursor:pointer;font-weight:600;color:#374151}
+  details[open] summary{margin-bottom:10px}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .diagram{margin:14px 0;background:#0f172a;color:#cbd5e1;border-radius:10px;padding:18px;
+    font-size:12px;line-height:1.65;overflow:auto;font-family:ui-monospace,Consolas,monospace}
+  .footer{margin-top:60px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+  .top{position:fixed;right:22px;bottom:22px;width:40px;height:40px;border-radius:50%;
+    background:var(--brand);color:#fff;border:none;font-size:18px;cursor:pointer;display:none;box-shadow:0 4px 14px rgba(37,99,235,.35)}
+  @media (max-width:1000px){
+    .layout{display:block}
+    aside{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--line)}
+    aside nav{display:flex;flex-wrap:wrap;gap:4px}
+    aside nav a{border-left:none;border-radius:6px;font-size:12.5px}
+    main{padding:28px 20px 80px}
+    .cards{grid-template-columns:1fr 1fr}
+    .swot,.two-col{grid-template-columns:1fr}
+  }
+  @media print{
+    aside,.filters,.top{display:none!important}
+    main{padding:0}
+    body{background:#fff;font-size:12px}
+    h2{page-break-after:avoid}
+    table{page-break-inside:auto}
+    tr{page-break-inside:avoid}
+    .callout,.card{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<aside>
+  <div class="brand">ThreeForge · PRD</div>
+  <div class="sub">C# 场景工具链 × three.js<br>v0.1 · 2026-12-05</div>
+  <nav id="toc">
+    <a href="#sec-summary">00 执行摘要</a>
+    <a href="#sec-background">01 背景与问题</a>
+    <a href="#sec-implicit">02 隐性需求与缺口</a>
+    <a href="#sec-market">03 竞品与生态位</a>
+    <a href="#sec-strategy">04 战略、策略矩阵与度量</a>
+    <a href="#sec-arch">05 架构决策（ADR）</a>
+    <a href="#sec-features">06 功能清单（26 项）</a>
+    <a href="#sec-roadmap">07 排期规划</a>
+    <a href="#sec-collab">08 协作流程（单人 + AI）</a>
+    <a href="#sec-risks">09 风险与应对</a>
+    <a href="#sec-appendix">10 附录</a>
+  </nav>
+</aside>
+
+<main>
+<div class="doc">
+
+  <!-- ============ 文档头部 ============ -->
+  <h1>ThreeForge（暂定名）<span class="tag">PRD v0.1 · Draft</span></h1>
+  <p class="lead">面向 three.js 的 C# 场景工具链：C# 定义场景 → glTF 2.0 → TypeScript + three.js 运行时，附一个 Windows 桌面编辑器（双预览后端、代码与可视化双向编辑）。</p>
+
+  <div class="cards">
+    <div class="card"><div class="k">文档版本 / 日期</div><div class="v">v0.1 · 2026-12-05</div></div>
+    <div class="card"><div class="k">作者</div><div class="v">需求方（你） + Qoder（AI 整理）</div></div>
+    <div class="card"><div class="k">状态</div><div class="v">草稿 · 待评审</div></div>
+    <div class="card"><div class="k">首个可用版本目标</div><div class="v">v0.1「管线可用」<br>约 4–7 个月（按 15–25 h/周）</div></div>
+  </div>
+
+  <div class="callout info">
+    <div class="t">已确认的四项关键决策（本 PRD 的撰写依据）</div>
+    ① v1 形态 = <b>完整 Unity 式编辑器</b>；② 预览架构 = <b>双后端</b>（WebView2 保真 + 原生 draft）；③ 事实源 = <b>双源双向同步</b>；④ 定位 = <b>自用优先，顺带开源</b>。<br>
+    <span class="small muted">其中"双源双向"在本 PRD 中落地为「单一 SceneModel + 双投影 + Designer 副文件」架构（见 ADR-4），以避免真正的双事实源带来的同步深渊。</span>
+  </div>
+
+  <!-- ============ 00 执行摘要 ============ -->
+  <h2 id="sec-summary"><span class="num">00</span>执行摘要</h2>
+  <p>ThreeForge 是一套面向 three.js 的 C# 场景工具链：用 C# 强类型地定义场景结构、材质、灯光、相机与元数据，经 glTF 2.0（GLB）导出，由 TypeScript 运行时在浏览器中渲染与交互；配套一个 Windows 桌面编辑器（WPF 外壳 + WebView2 视口 + Silk.NET 原生 draft 视口，双后端），支持「代码 ↔ 可视化」双向编辑。它服务的第一用户是作者本人——把 interior-moodboard-3d、3d-map-everywhere 这类可交互场景的迭代，从"改代码—刷浏览器—肉眼查问题"升级为"强类型约束、所见即所得、性能可度量、可被 AI 协作"。</p>
+  <p><b>成功长什么样：</b>单个场景从想法到上线 ≤ 1 天；线上稳定 60fps（预算达标的构建占比 ≥ 90%）；运行时手写 JavaScript 为 0 行；同一输入构建产物字节级一致。</p>
+
+  <!-- ============ 01 背景 ============ -->
+  <h2 id="sec-background"><span class="num">01</span>背景与问题</h2>
+
+  <h3>1.1 问题（用户视角）</h3>
+  <ul>
+    <li><b>场景逻辑与数据混在 JS/TS 代码里</b>：相机、灯光、加载、交互脚手架在每个项目重复实现，"JS 太多、类型覆盖不全"。</li>
+    <li><b>迭代反馈慢</b>：改一行参数 → 切浏览器 → 刷新 → 肉眼比对，频繁且不可度量。</li>
+    <li><b>性能靠事后补救</b>："些许卡顿"缺少预算约束（draw calls / 三角形 / 纹理内存）与回归手段。</li>
+    <li><b>视觉细节缺少统一规范</b>：材质、光照、后期没有预设与基线，"细节差点意思"。</li>
+    <li><b>AI 生成的视觉效果不稳定</b>：提示词驱动的产出缺少结构化约束与"视觉反馈回路"，一次通过率低。</li>
+    <li><b>多仓库重复建设</b>：interior-moodboard-3d、3d-map-everywhere 与个人场景站各自维护一套场景脚手架。</li>
+  </ul>
+
+  <h3>1.2 当前 workaround 与不足</h3>
+  <p>手写每个项目的场景搭建代码；Blender 建模后手工导出 glTF；AI 生成代码后人工调整；性能靠 DevTools 抽查；没有截图回归、没有预算报告、没有可复用组件层。结果是：迭代成本高、质量下限依赖状态、经验无法沉淀为工具。</p>
+
+  <h3>1.3 为什么是现在</h3>
+  <ul>
+    <li><b>技术底座成熟</b>：.NET 10 + SharpGLTF（100% .NET Standard 的 glTF 2.0 读写库，NuGet 稳定版 1.0.x）；three.js 生态统治级（周下载量数百万级），KTX2 / meshopt / gltf-transform 优化工具链普及。</li>
+    <li><b>桌面混合架构成熟</b>：WebView2 稳定承载 WebGL2 页面，适合做"与线上一致"的编辑器视口。</li>
+    <li><b>AI 编码能力拐点</b>：单人可在 AI 辅助下维护规模远大于从前的工具代码——这正是"一个人造编辑器"在 2026 年成立的前提。</li>
+    <li><b>需求已被自己的项目验证</b>：两个仓库 + 个人场景站证明场景生产是持续需求，而非一次性玩具。</li>
+  </ul>
+
+  <h3>1.4 约束条件</h3>
+  <ul>
+    <li>单人开发；主力 Windows 11；可投入时间按 <b>15–25 小时/周</b> 两档估算（排期按两档分别给出）。</li>
+    <li>技术栈：C# / .NET 10、TypeScript、Node 24（构建期工具）、three.js；无服务器与云服务预算。</li>
+    <li>部署目标：GitHub Pages / 静态托管；CI 用 GitHub Actions；产物需可被普通静态站点直接消费。</li>
+    <li>本 PRD 不假设任何外部团队协作；未来开源作为可选路径设计。</li>
+  </ul>
+
+  <h3>1.5 本 PRD 明确不解决的问题（Won't）</h3>
+  <ul>
+    <li>网格建模 / 雕刻（交给 Blender，工具链只做导入与场景编排）。</li>
+    <li>通用游戏引擎能力（物理编辑、导航、联网对战）。</li>
+    <li>Shader Graph / 节点材质编辑器。</li>
+    <li>云端协作、账号体系、计费。</li>
+    <li>移动端编辑器；v1 桌面仅 Windows（跨平台路径见 ADR-5，预留但不承诺）。</li>
+  </ul>
+
+  <!-- ============ 02 隐性需求 ============ -->
+  <h2 id="sec-implicit"><span class="num">02</span>隐性需求与缺口补齐</h2>
+  <p class="muted">你明确说"表述可能不完善，请考虑隐性需求并补齐"。以下 10 条是显性需求之外、但决定工具能否长期存活的设计约束，已逐条映射到功能清单。</p>
+  <table>
+    <thead><tr><th style="width:34px">#</th><th>隐性需求</th><th>为什么重要</th><th>落点</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>确定性构建</b>：同一输入 → 字节级一致产物</td><td>缓存、CDN 指纹、截图回归、CI 对比全都依赖它；不确定的构建让一切"看起来过了"的验证都不可信</td><td>F2 / F4 / F19</td></tr>
+      <tr><td>2</td><td><b>Git 原生</b>：场景可 diff / merge / review</td><td>场景即代码是选择 C# 事实源的核心收益；二进制序列化场景会让这一收益归零</td><td>F9 / F10 / F25</td></tr>
+      <tr><td>3</td><td><b>AI 可操作闭环</b>：AI 能改、能看、能自检</td><td>"AI 视觉不够好"的本质是缺反馈回路：结构化 DSL（改得对）+ 截图（看得见）+ 预算/Lint（有约束）</td><td>F4 / F19 / F21</td></tr>
+      <tr><td>4</td><td><b>渐进迁移</b>：旧项目逐个接入，不强制重写</td><td>工具链若要求一次性搬迁两个仓库，项目会在"迁移期"死亡</td><td>F3（可加载任意 glTF）</td></tr>
+      <tr><td>5</td><td><b>不锁死</b>：产物是标准 glTF，随时可脱离工具</td><td>个人工具的长期风险是维护停摆；标准产物保证退出成本为零</td><td>F2</td></tr>
+      <tr><td>6</td><td><b>可观测</b>：构建时间 / 包体 / 帧率的历史趋势</td><td>"细节差、卡顿"是慢性病，需要趋势线而不是单次体检</td><td>F7 / F13 / F19</td></tr>
+      <tr><td>7</td><td><b>资产治理</b>：命名、尺寸、重复、压缩规范</td><td>视觉质量的一半来自资产纪律；4K 贴图与重复资源是 Web 3D 的隐形杀手</td><td>F14 / F22</td></tr>
+      <tr><td>8</td><td><b>无头化</b>：CI 可跑，不依赖打开 GUI</td><td>构建、校验、截图、预算全部应可无头执行；GUI 只用于"人在环"的编辑时刻</td><td>F4 / F19</td></tr>
+      <tr><td>9</td><td><b>版本兼容承诺</b>：场景 Schema 版本化 + 迁移器</td><td>工具迭代不能让人肉修复旧场景；这是自用工具也躲不开的债务</td><td>F25</td></tr>
+      <tr><td>10</td><td><b>学习成本受控</b>：核心概念 ≤ 10 个，80% 场景不查文档</td><td>单人维护的 DSL 一旦复杂化，唯一用户也会弃用</td><td>DSL 设计约束 + F24</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============ 03 竞品 ============ -->
+  <h2 id="sec-market"><span class="num">03</span>竞品与生态位</h2>
+
+  <h3>3.1 竞品对比矩阵</h3>
+  <table>
+    <thead>
+      <tr><th>维度</th><th>ThreeForge（本方案）</th><th>Needle Engine</th><th>Spline</th><th>PlayCanvas</th><th>Babylon.js Editor</th><th>three.js 官方编辑器</th><th>R3F / Threlte</th><th>Unity + UnityGLTF</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>形态</td><td>C# 场景编译器 + 桌面编辑器</td><td>Unity/Blender 插件 + Web 运行时</td><td>浏览器 3D 设计器</td><td>云端引擎 + 协作编辑器</td><td>Electron 桌面编辑器</td><td>轻量演示编辑器</td><td>纯代码（React / Svelte）</td><td>Unity 编辑器 + glTF 导出</td></tr>
+      <tr><td>事实源</td><td>C# 代码 + Designer 副文件</td><td>Unity/Blender 场景</td><td>云端文档</td><td>云端项目</td><td>本地项目文件</td><td>浏览器场景 JSON</td><td>代码（JSX / Svelte）</td><td>Unity 场景</td></tr>
+      <tr><td>创作语言</td><td><b>C#（强类型）</b> + TS 行为组件</td><td>Unity C# / TS 运行时</td><td>无代码 / 低代码</td><td>JS / TS</td><td>TS</td><td>JS</td><td>TS</td><td>C#</td></tr>
+      <tr><td>运行时</td><td>three.js（TS）</td><td>three.js</td><td>自研 Web 运行时</td><td>PlayCanvas 引擎</td><td>Babylon.js</td><td>three.js</td><td>three.js</td><td>three.js（需自建加载）</td></tr>
+      <tr><td>产物</td><td>GLB + 元数据 + TS 类型</td><td>glTF + JS/TS</td><td>Web Component / 代码 / 视频</td><td>Web 发布 / 自托管</td><td>Web 发布</td><td>场景文件</td><td>Web 应用</td><td>glTF（材质保真有坑）</td></tr>
+      <tr><td>桌面编辑器</td><td><b>有（自有）</b></td><td>依赖 Unity/Blender</td><td>浏览器</td><td>浏览器</td><td>有</td><td>浏览器</td><td>无</td><td>有（重量级）</td></tr>
+      <tr><td>Git 友好</td><td><b>高</b>（代码 diff）</td><td>中</td><td>低</td><td>低</td><td>中</td><td>低</td><td>高</td><td>低</td></tr>
+      <tr><td>AI 协作</td><td><b>一等公民</b>（CLI + MCP + 截图）</td><td>弱</td><td>有 AI 生成</td><td>弱</td><td>弱</td><td>无</td><td>强（纯代码）</td><td>弱</td></tr>
+      <tr><td>许可 / 价格</td><td>自用；开源待定（MIT 倾向）</td><td>免费档 + 按席位订阅</td><td>免费档 + 约 $15–36/座/月</td><td>引擎 MIT；托管免费档 / $15 月 / $50 席月</td><td>免费开源</td><td>MIT</td><td>MIT</td><td>Unity 许可</td></tr>
+      <tr><td>核心缺口（相对本方案）</td><td>—</td><td>绑定 Unity/Blender，非代码优先</td><td>非代码优先、闭源、订阅</td><td>浏览器内置、JS 优先、云端锁定</td><td>绑定 Babylon 而非 three.js</td><td>非生产级工程化</td><td>无编辑器、无预算体系</td><td>重、导出材质/扩展保真差</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted">数据来源与核查日期见附录 10.2。价格与功能随官方政策变动，以官网为准。</p>
+
+  <h3>3.2 生态位判断</h3>
+  <p><b>空位存在且被三方间接验证：</b>Needle 证明"编辑器 ↔ three.js 保真管线"路线可行；Babylon Editor 证明"Electron/桌面式编辑器 + Web 运行时"有真实需求；Spline 证明设计向 3D 工具市场成立。但它们分别绑定 Unity、Babylon 和云端闭源。**"C# 代码优先 + glTF 标准产物 + three.js 运行时 + 自有桌面编辑器 + Git/AI 原生"这个组合目前无人占据。**</p>
+
+  <h3>3.3 ThreeForge 的 SWOT（简版）</h3>
+  <div class="swot">
+    <div class="cell s"><h4>S · 优势</h4><ul>
+      <li>C# 强类型 + .NET 工具链，场景即代码，Git 友好</li>
+      <li>产物是标准 glTF，不锁死、可渐进迁移</li>
+      <li>WebView2 视口与线上运行时逐帧一致</li>
+      <li>作者本人即目标用户，需求真实、反馈闭环短</li>
+    </ul></div>
+    <div class="cell w"><h4>W · 劣势</h4><ul>
+      <li>单人开发，完整编辑器工期以年计</li>
+      <li>双后端 + 双源双向是两处高复杂度工程</li>
+      <li>无社区、无生态、无现成素材市场</li>
+      <li>three.js 版本升级需自行跟进回归</li>
+    </ul></div>
+    <div class="cell o"><h4>O · 机会</h4><ul>
+      <li>AI 编码工具大幅降低单人维护大型工具的成本</li>
+      <li>KTX2 / meshopt / WebGPU 生态成熟，性能与画质上限提高</li>
+      <li>Web 3D 设计工具市场被 Spline/Bezi 验证</li>
+      <li>开源可吸引同好贡献（编辑器插件、模板）</li>
+    </ul></div>
+    <div class="cell t"><h4>T · 威胁</h4><ul>
+      <li>Needle 向"脱离 Unity"演进会压缩空位</li>
+      <li>Babylon Editor 免费且功能更全，可能截胡"要编辑器"的用户</li>
+      <li>three.js 官方若强化编辑器能力</li>
+      <li>个人时间投入不足导致项目半途而废（最大威胁）</li>
+    </ul></div>
+  </div>
+
+  <!-- ============ 04 战略与度量 ============ -->
+  <h2 id="sec-strategy"><span class="num">04</span>战略、策略矩阵与度量</h2>
+
+  <h3>4.1 定位与价值主张</h3>
+  <div class="quote">给"用代码造场景"的 three.js 开发者一个 C# 的「场景编译器 + 检视器」：<b>场景是代码，产物是标准 glTF，所见即线上。</b></div>
+  <p>对你本人："你终于可以用 C# 强类型地定义整个场景，2 秒内看到与线上完全一致的结果，而不必在上千行 JS 里手动同步相机、灯光与交互状态。"</p>
+
+  <h3>4.2 策略矩阵（分群 × 手段 × 量化预期）</h3>
+  <table>
+    <thead><tr><th>用户分群</th><th>分群特征（量化）</th><th>策略手段（具体可执行）</th><th>预期效果（目标值，待基线校准）</th><th>难度</th><th>优先级</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>创作者（你）</b></td><td>每周 3–5 次场景迭代；偏构图/材质/光照</td>
+        <td>C# DSL + WebView2 热重载 + 光照/材质预设 + Starter 模板</td>
+        <td>单场景迭代周期从约 2 天降至 &lt; 0.5 天（-75%）；热重载 P50 &lt; 2s</td><td>中</td><td>P0</td>
+      </tr>
+      <tr>
+        <td><b>运行时工程师（你）</b></td><td>每周 2–4 个交互组件</td>
+        <td>TS 类型生成 + 行为组件注册表 + 预算闸门</td>
+        <td>运行时手写 JS = 0 行；预算达标构建占比 ≥ 90%；60fps 达标率 ≥ 90%</td><td>低</td><td>P0–P1</td>
+      </tr>
+      <tr>
+        <td><b>AI 协作者（Qoder / Claude 等）</b></td><td>日更级参与；每次任务改动 1–3 个文件</td>
+        <td>MCP 工具（describe / mutate / screenshot / budget）+ 场景 Lint + 截图 diff</td>
+        <td>AI 场景改动一次通过率从约 40% 提升至 ≥ 70%（估计值，需 3 个月实测）</td><td>中</td><td>P2</td>
+      </tr>
+      <tr>
+        <td><b>未来开源用户</b></td><td>若开源：首月 10 人跑通示例</td>
+        <td>文档 + Starter 模板 + 示例仓库 + 版本兼容承诺</td>
+        <td>新用户 30 分钟内跑通首个场景；首个外部 PR 在开源后 90 天内出现（期望值）</td><td>高</td><td>P2</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="small muted">预期效果为立项假设，尚无历史基线。第 4 周将用当前手工流程建立基线（单场景迭代时长、AI 一次通过率、帧率分布），随后校准目标值。</p>
+
+  <h3>4.3 成功度量体系（北极星 + 三级指标）</h3>
+  <div class="callout info">
+    <div class="t">North Star Metric</div>
+    <b>每周"绿灯构建"次数</b> —— 定义：完成一次构建，且同时通过 ①预算闸门 ②截图回归 ③Schema 校验 的构建次数。<br>
+    目标：第 3 个月 ≥ 10 次/周；第 6 个月 ≥ 20 次/周。<br>
+    为什么是它：它同时反映价值交换（场景真的被推进到可发布状态）与质量（闸门通过），且不可被"多改几行"刷量。
+  </div>
+  <table>
+    <thead><tr><th>层级</th><th>指标</th><th>公式 / 口径</th><th>目标值</th><th>时间窗</th><th>埋点 / 来源</th></tr></thead>
+    <tbody>
+      <tr><td>Driver 1</td><td>热重载时延 P50</td><td>视口回报"场景已更新"时间 − 文件落盘时间</td><td>≤ 2s</td><td>30 天</td><td>编辑器内计时事件</td></tr>
+      <tr><td>Driver 2</td><td>构建成功率</td><td>成功构建数 ÷ 总构建数</td><td>≥ 95%</td><td>30 天</td><td>CLI 退出码统计（CI）</td></tr>
+      <tr><td>Driver 3</td><td>预算达标率</td><td>预算达标构建数 ÷ 绿灯构建数</td><td>≥ 90%（draw calls ≤ 150；60fps @ 基准机）</td><td>60 天</td><td>预算报告 JSON</td></tr>
+      <tr><td>Driver 4</td><td>双向同步往返冲突率</td><td>被拦截的冲突操作数 ÷ 总编辑操作数</td><td>&lt; 5%</td><td>60 天</td><td>命令总线日志</td></tr>
+      <tr><td>Counter 1</td><td>导出物体积周增长率</td><td>周内构建产物中位数环比</td><td>&lt; 3%/周（防止"为细节牺牲加载"）</td><td>持续</td><td>预算报告历史</td></tr>
+      <tr><td>Counter 2</td><td>单场景 DSL 行数膨胀</td><td>单场景场景定义文件行数环比</td><td>&lt; 5%/周（防止抽象失效、回归手写）</td><td>持续</td><td>Git 统计</td></tr>
+      <tr><td>Health 1</td><td>数据丢失事件</td><td>用户代码/场景被不可恢复破坏的次数</td><td><b>= 0（硬红线）</b></td><td>持续</td><td>快照/恢复日志</td></tr>
+      <tr><td>Health 2</td><td>编辑器崩溃率</td><td>异常退出会话 ÷ 总会话</td><td>&lt; 1%</td><td>30 天</td><td>本地崩溃日志</td></tr>
+      <tr><td>Health 3</td><td>线上首帧 P95</td><td>场景站首帧可交互时间</td><td>&lt; 3s</td><td>30 天</td><td>站点性能探针（CI 无头）</td></tr>
+    </tbody>
+  </table>
+  <p><b>Anti-metrics（明确不优化）：</b>①编辑器功能数量——面板越多注意力越碎；②素材/预设库体积——素材多会稀释美术方向；③"每个场景都用上全部特性"——工具的存在感不是目标，上线质量才是。</p>
+  <div class="callout danger">
+    <div class="t">失败信号（触发回退或砍范围）</div>
+    连续 2 个月 NSM &lt; 5 次/周，或单场景迭代时长未下降 50% → 判定"代码优先 + 双向编辑"假设不成立，回退到最小管线（v0.1 范围），砍掉编辑器之外的实验性投入。
+  </div>
+
+  <!-- ============ 05 架构决策 ============ -->
+  <h2 id="sec-arch"><span class="num">05</span>架构决策记录（ADR）</h2>
+  <p class="muted">每条 ADR 记录"决策 / 备选 / 理由 / 代价"。一旦需要推翻，必须新增 ADR 而非静默修改代码。</p>
+  <table>
+    <thead><tr><th style="width:74px">编号</th><th>决策</th><th>备选与否决理由</th><th>代价 / 约束</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>ADR-1</b><br>交换格式</td>
+        <td>glTF 2.0 GLB 作为唯一运行时交换格式；场景语义元数据放 <code>node.extras</code>（id / tags / 锚点 / 插槽），不自定义 glTF 扩展。</td>
+        <td>否决自定义二进制场景格式（生态锁死）与自定义 glTF 扩展（需三端实现、易与第三方工具冲突）。</td>
+        <td>extras 无 schema 校验能力，需自建 Schema 校验器（F2/F4）；不支持的特性必须在导出期显式警告。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-2</b><br>运行时边界</td>
+        <td>C# 只存在于创作期（authoring / build time）；浏览器运行期 100% TypeScript + three.js。</td>
+        <td>否决 Blazor WASM / .NET 浏览器运行时：体积与启动税高，且不能解决渲染性能问题。</td>
+        <td>运行时交互逻辑需用 TS 编写；C# 与 TS 之间通过"生成类型 + 约定 id"耦合（F8）。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-3</b><br>双预览后端</td>
+        <td>WebView2（three.js）为<b>保真基准（ground truth）</b>；Silk.NET 原生视口为<b>draft 模式</b>（简化 PBR/阴影），用于超大场景导航与快速检视。明确不做像素级对齐。</td>
+        <td>否决"仅原生渲染"（双份渲染管线且保真无解）与"仅 WebView2"（不满足已确认的双后端决策）。</td>
+        <td>两套渲染路径的维护成本；必须提供双后端漂移检测（F13），且发布验收一律以 WebView2 截图为准。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-4</b><br>双源双向</td>
+        <td><b>单一 SceneModel + 双投影</b>：C# 手工文件与可视化编辑都写入同一个内存模型；可视化改动通过 Roslyn 写回机器所有的 <code>.designer.cs</code> 副文件（WinForms Designer 模式），手工逻辑在另一个 partial 文件中。声明式 DSL 节点全双向；任意过程式代码节点标记为 <b>opaque</b>（可视化只读，显示"代码生成"标识）。</td>
+        <td>否决真正的双事实源（两份真值同步 = 长期冲突债务）与纯代码单向（放弃已确认的双向决策）。</td>
+        <td>"双源"边界为：手写逻辑 ↔ 机器生成的 designer 副文件；过程式场景无法反向可视化，这是能力边界而非缺陷，必须在 UI 明示。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-5</b><br>桌面 UI 栈</td>
+        <td>v1：WPF + WebView2 + 停靠面板（Windows-only）。跨平台需求出现时再评估 Avalonia 迁移（预留 ViewModel 层与平台抽象）。</td>
+        <td>否决 v1 直接 Avalonia：WebView2 在 Avalonia 为第三方控件，成熟度与调试成本更高；否决 WinUI 3：桌面停靠生态弱。</td>
+        <td>macOS/Linux 用户（若开源）需等待迁移；UI 层不得直接引用 Windows API。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-6</b><br>glTF 导出</td>
+        <td>基于 SharpGLTF（100% .NET Standard，支持 glTF 2.0 读写与扩展）实现导出器。</td>
+        <td>否决自研 glTF 序列化（工作量与规范陷阱不可控）；否决 Node 侧导出（违背 C# 事实源）。</td>
+        <td>材质映射、扩展白名单、确定性输出（排序/量化）需自行实现与测试。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-7</b><br>构建期优化</td>
+        <td>gltf-transform CLI 作为构建后处理：meshopt 几何压缩、KTX2 纹理、prune/dedup、实例化检测。Node 工具链版本锁定；优化失败可降级跳过（不阻断构建）。</td>
+        <td>否决全部自研优化器（成本过高）；否决 Draco 作为默认（解码 wasm 约 200KB 且解码开销大，meshopt 解压几乎无感、对动画更友好）。</td>
+        <td>构建机需 Node 24 + 固定版本；产物需配套 MeshoptDecoder / KTX2Loader，运行时初始化复杂度上升。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-8</b><br>类型同步</td>
+        <td>SceneModel → JSON Schema → 生成 TypeScript 类型 + 节点 id 常量文件；生成物纳入 CI diff 审查。</td>
+        <td>否决手写 TS 类型（漂移不可控）与运行时反射（无编译期保障）。</td>
+        <td>Schema 变更即契约变更（A 级变更，见 08 章）；生成器本身需要测试。</td>
+      </tr>
+      <tr>
+        <td><b>ADR-9</b><br>发布形态</td>
+        <td>个人场景站与作品集 = 静态站点 + GLB 资源 + runtime npm 包；编辑器是独立桌面应用；两者只共享 SceneModel / 导出器 / runtime。</td>
+        <td>否决"编辑器内置发布托管"（引入服务器与账号体系，与自用定位冲突）。</td>
+        <td>发布流程 = CI 构建 + GitHub Pages（或任意静态托管）。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>5.1 数据流总览</h3>
+  <div class="diagram">┌──────────────────────── 创作期 (C# / .NET, Windows) ────────────────────────┐
+│  C# DSL（手工） ──┐                                                        │
+│                    ├─► SceneModel（唯一内存事实源，事务化命令总线）           │
+│  可视化编辑 ────────┘        │   ▲                                           │
+│                             │   └── Roslyn 写回 .designer.cs（机器所有）     │
+│                             ├──► SharpGLTF ─► scene.glb + extras 元数据     │
+│                             └──► JSON Schema ─► scene.d.ts + 节点 id 常量    │
+└──────────────────────────────────┬───────────────────────────────────────────┘
+                                   │  gltf-transform（meshopt / KTX2 / prune）
+                                   ▼
+┌──────────────────────── 运行期 (TypeScript + three.js) ─────────────────────┐
+│  @threeforge/runtime  ──► WebView2 视口（保真基准，发布验收以此为准）         │
+│  行为组件 / 交互 / 动画 ──► Silk.NET 视口（draft 近似渲染，仅编辑期）         │
+└──────────────────────────────────────────────────────────────────────────────┘</div>
+
+  <h3>5.2 关键代码形态（示意）</h3>
+  <pre><span class="c">// InteriorScene.cs —— 手工维护（你写的逻辑）</span>
+<span class="k">public partial class</span> InteriorScene : SceneDefinition
+{
+    <span class="k">public override void</span> Compose(SceneBuilder b)
+    {
+        ComposeHandwritten(b);   <span class="c">// 手写结构 / 过程式生成</span>
+        ComposeDesigner(b);      <span class="c">// 编辑器生成，见 designer.cs</span>
+    }
+    <span class="k">partial void</span> ComposeDesigner(SceneBuilder b);
+}
+
+<span class="c">// InteriorScene.designer.cs —— 机器生成，请勿手改（hash 校验）</span>
+<span class="c">// FORGE-HASH: 8f2c41…</span>
+<span class="k">public partial class</span> InteriorScene
+{
+    <span class="k">partial void</span> ComposeDesigner(SceneBuilder b)
+    {
+        b.Node(<span class="s">"sofa-01"</span>).Parent(<span class="s">"room"</span>).Position(0, 0, -2.4f).Material(<span class="s">"linen"</span>);
+    }
+}</pre>
+  <pre><span class="c">// main.ts —— 运行时（100% TypeScript，无手写 JS）</span>
+<span class="k">import</span> { createExperience } <span class="k">from</span> <span class="s">"@threeforge/runtime"</span>;
+<span class="k">import</span> { scene } <span class="k">from</span> <span class="s">"./generated/interior.scene"</span>; <span class="c">// 代码生成的强类型 manifest</span>
+<span class="k">import</span> { registerBehaviors } <span class="k">from</span> <span class="s">"./behaviors"</span>;
+
+<span class="k">const</span> app = <span class="k">await</span> createExperience({ scene: scene.url, quality: <span class="s">"high"</span> });
+registerBehaviors(app);
+app.start();</pre>
+
+  <!-- ============ 06 功能清单 ============ -->
+  <h2 id="sec-features"><span class="num">06</span>功能清单</h2>
+  <div class="callout info">
+    <b>26 项在范围内功能；P0 = 7 项（26.9%，符合 ≤30% 红线）。</b> MoSCoW 映射：P0=Must，P1=Should，P2=Could；Won't 见 1.5。RICE 仅用于同层排序参考——P0 的划分由<b>管线依赖关系</b>决定（导出器不做，运行时无从谈起），不按分数机械排序。E 取"人天"（工时 ÷ 8）。
+  </div>
+  <div class="filters" id="filters">
+    <button class="on" data-f="all">全部 26</button>
+    <button data-f="p0">P0 · Must（7）</button>
+    <button data-f="p1">P1 · Should（9）</button>
+    <button data-f="p2">P2 · Could（10）</button>
+  </div>
+  <table id="featureTable">
+    <thead><tr><th style="width:34px">#</th><th>功能与说明</th><th style="width:86px">优先级</th><th>验收标准（可测试）</th><th style="width:58px">RICE</th><th style="width:64px">工时</th></tr></thead>
+    <tbody>
+      <tr data-p="p0"><td>1</td><td><b>场景模型核心</b><br><span class="small muted">Node / Transform / GeometryRef / Material / Light / Camera / Environment；Builder API</span></td><td><span class="chip p0">P0 · Must</span></td><td>覆盖 interior 场景全部节点类型；单测分支覆盖 ≥ 80%</td><td title="R9 × I3 × C90% ÷ 6.3 人天">3.9</td><td>50h</td></tr>
+      <tr data-p="p0"><td>2</td><td><b>glTF 导出器</b><br><span class="small muted">SharpGLTF 输出 GLB；extras 元数据（id / tags / 锚点 / 层级）</span></td><td><span class="chip p0">P0 · Must</span></td><td>同场景重复导出字节一致（hash 相同）；Khronos validator 0 error</td><td title="R8 × I3 × C85% ÷ 10 人天">2.0</td><td>80h</td></tr>
+      <tr data-p="p0"><td>3</td><td><b>TS 运行时 v0</b><br><span class="small muted">three.js 加载、色彩管理、DPR 钳制、质量档位、生命周期</span></td><td><span class="chip p0">P0 · Must</span></td><td>示例场景 60fps @ 基准机；首帧 P95 &lt; 3s；手写 JS 0 行</td><td title="R9 × I3 × C90% ÷ 7.5 人天">3.2</td><td>60h</td></tr>
+      <tr data-p="p0"><td>4</td><td><b>CLI</b><br><span class="small muted">forge build / validate / watch；确定性输出与语义化退出码，CI 可用</span></td><td><span class="chip p0">P0 · Must</span></td><td>中等场景构建 &lt; 10s；validate 检出缺失资源与非法引用；退出码 0/1/2 可区分</td><td title="R8 × I2 × C90% ÷ 3.1 人天">4.6</td><td>25h</td></tr>
+      <tr data-p="p0"><td>5</td><td><b>WebView2 预览与热重载</b><br><span class="small muted">文件监听 → 增量导出 → 视口更新</span></td><td><span class="chip p0">P0 · Must</span></td><td>单节点修改 P50 &lt; 2s 可见；连续 10 次修改内存增长 &lt; 10%</td><td title="R9 × I3 × C80% ÷ 6.3 人天">3.5</td><td>50h</td></tr>
+      <tr data-p="p0"><td>6</td><td><b>编辑器壳与命令总线</b><br><span class="small muted">停靠布局、层级 / 检查器 / 视口、事务化撤销重做</span></td><td><span class="chip p0">P0 · Must</span></td><td>100 步撤销无状态漂移；冷启动 &lt; 5s</td><td title="R7 × I2.5 × C75% ÷ 12.5 人天">1.1</td><td>100h</td></tr>
+      <tr data-p="p0"><td>7</td><td><b>预算报告</b><br><span class="small muted">draw calls / 三角形 / 纹理内存 / 首帧估算；阈值告警与 JSON 输出</span></td><td><span class="chip p0">P0 · Must</span></td><td>与真机实测偏差 &lt; 15%；超阈值构建返回警告码</td><td title="R8 × I2.5 × C80% ÷ 3.1 人天">5.1</td><td>25h</td></tr>
+
+      <tr data-p="p1"><td>8</td><td><b>TS 类型代码生成</b><br><span class="small muted">Schema → .d.ts + 节点 id 常量；生成物纳入 CI diff</span></td><td><span class="chip p1">P1 · Should</span></td><td>类型检查 100% 通过；生成物变更可 review</td><td title="R8 × I2 × C85% ÷ 2.5 人天">5.4</td><td>20h</td></tr>
+      <tr data-p="p1"><td>9</td><td><b>Designer 文件写回</b><br><span class="small muted">Roslyn 生成 .designer.cs（机器所有）；可视化编辑的落码通道</span></td><td><span class="chip p1">P1 · Should</span></td><td>写回后 dotnet build 0 error；连续两次写回无 diff 抖动（幂等）</td><td title="R7 × I3 × C70% ÷ 12.5 人天">1.2</td><td>100h</td></tr>
+      <tr data-p="p1"><td>10</td><td><b>代码 → 模型重建</b><br><span class="small muted">Roslyn 解析、增量重建、opaque 节点标记</span></td><td><span class="chip p1">P1 · Should</span></td><td>手改代码 1s 内刷新视口；过程式节点只读且有视觉标识</td><td title="R7 × I3 × C65% ÷ 12.5 人天">1.1</td><td>100h</td></tr>
+      <tr data-p="p1"><td>11</td><td><b>同步安全</b><br><span class="small muted">designer hash 校验、自动快照、命令日志</span></td><td><span class="chip p1">P1 · Should</span></td><td>冲突 100% 拦截；可从任意快照恢复（演练通过）</td><td title="R6 × I3 × C85% ÷ 5 人天">3.1</td><td>40h</td></tr>
+      <tr data-p="p1"><td>12</td><td><b>原生预览后端</b><br><span class="small muted">Silk.NET 简化 PBR / 阴影，draft 模式</span></td><td><span class="chip p1">P1 · Should</span></td><td>20 万三角形 ≥ 30fps；与 WebView2 切换 &lt; 1s</td><td title="R6 × I2 × C60% ÷ 18.8 人天">0.4</td><td>150h</td></tr>
+      <tr data-p="p1"><td>13</td><td><b>双后端漂移检测</b><br><span class="small muted">固定相机截图对比与告警</span></td><td><span class="chip p1">P1 · Should</span></td><td>像素差 &gt; 5% 告警并生成报告</td><td title="R5 × I2 × C70% ÷ 3.8 人天">1.9</td><td>30h</td></tr>
+      <tr data-p="p1"><td>14</td><td><b>资产导入与引用管理</b><br><span class="small muted">glTF/GLB 导入、GUID、缺失引用检测</span></td><td><span class="chip p1">P1 · Should</span></td><td>100 资产批量导入无冲突；缺失引用在构建期报错</td><td title="R8 × I2.5 × C85% ÷ 10 人天">1.7</td><td>80h</td></tr>
+      <tr data-p="p1"><td>15</td><td><b>资产优化管线</b><br><span class="small muted">gltf-transform：meshopt / KTX2 / prune / instancing</span></td><td><span class="chip p1">P1 · Should</span></td><td>基准场景包体 -30% 且截图 diff &lt; 2%；解码器配置正确（无黑屏）</td><td title="R8 × I2.5 × C80% ÷ 6.3 人天">2.6</td><td>50h</td></tr>
+      <tr data-p="p1"><td>16</td><td><b>材质编辑器（基础 PBR）</b><br><span class="small muted">PBR 参数 + KHR 扩展白名单</span></td><td><span class="chip p1">P1 · Should</span></td><td>白名单外扩展导出即警告；材质截图回归通过</td><td title="R7 × I2.5 × C75% ÷ 10 人天">1.3</td><td>80h</td></tr>
+
+      <tr data-p="p2"><td>17</td><td><b>光照 / 环境预设</b><br><span class="small muted">IBL、阴影策略、色调映射预设</span></td><td><span class="chip p2">P2 · Could</span></td><td>3 套预设，切换 &lt; 0.5s；截图基线归档</td><td title="R6 × I2.5 × C70% ÷ 6.3 人天">1.7</td><td>50h</td></tr>
+      <tr data-p="p2"><td>18</td><td><b>动画时间轴</b><br><span class="small muted">轨道预览 / 剪辑 / 播放</span></td><td><span class="chip p2">P2 · Could</span></td><td>4 条轨道 60fps 预览；导出动画在 runtime 播放一致</td><td title="R5 × I2 × C60% ÷ 15 人天">0.4</td><td>120h</td></tr>
+      <tr data-p="p2"><td>19</td><td><b>无头截图与视觉回归</b><br><span class="small muted">Playwright + pixelmatch，CI 集成</span></td><td><span class="chip p2">P2 · Could</span></td><td>同环境截图可复现（0 漂移）；基线更新需显式提交</td><td title="R6 × I2 × C80% ÷ 5 人天">1.9</td><td>40h</td></tr>
+      <tr data-p="p2"><td>20</td><td><b>场景 Lint</b><br><span class="small muted">尺度 / 光照 / 对比度 / 命名规则</span></td><td><span class="chip p2">P2 · Could</span></td><td>规则可配置；误报率 &lt; 10%（抽样）</td><td title="R5 × I2 × C75% ÷ 5 人天">1.5</td><td>40h</td></tr>
+      <tr data-p="p2"><td>21</td><td><b>AI 协作接口（MCP）</b><br><span class="small muted">describe / mutate / screenshot / budget 四类工具</span></td><td><span class="chip p2">P2 · Could</span></td><td>AI 完成"改灯光 → 截图 → 校验"闭环 &lt; 2 分钟</td><td title="R5 × I2.5 × C65% ÷ 5 人天">1.6</td><td>40h</td></tr>
+      <tr data-p="p2"><td>22</td><td><b>纹理治理</b><br><span class="small muted">尺寸 / 格式规范、重复检测、压缩建议</span></td><td><span class="chip p2">P2 · Could</span></td><td>4K+ 贴图自动告警；重复纹理检出并合并</td><td title="R4 × I2 × C75% ÷ 3.8 人天">1.6</td><td>30h</td></tr>
+      <tr data-p="p2"><td>23</td><td><b>Starter 模板库</b><br><span class="small muted">3 套构图 / 布光起点</span></td><td><span class="chip p2">P2 · Could</span></td><td>从模板新建到预览 &lt; 1 分钟</td><td title="R4 × I2 × C80% ÷ 7.5 人天">0.9</td><td>60h</td></tr>
+      <tr data-p="p2"><td>24</td><td><b>文档与示例</b><br><span class="small muted">快速开始 / API / FAQ / 迁移指南</span></td><td><span class="chip p2">P2 · Could</span></td><td>未来的你 / 贡献者 30 分钟跑通示例</td><td title="R5 × I2 × C85% ÷ 10 人天">0.9</td><td>80h</td></tr>
+      <tr data-p="p2"><td>25</td><td><b>Schema 版本化与迁移</b><br><span class="small muted">版本号 + 迁移器 + 兼容策略</span></td><td><span class="chip p2">P2 · Could</span></td><td>旧版本场景自动迁移并构建成功</td><td title="R4 × I2.5 × C75% ÷ 3.8 人天">2.0</td><td>30h</td></tr>
+      <tr data-p="p2"><td>26</td><td><b>视口增强</b><br><span class="small muted">相机书签 / 测量 / 剖切</span></td><td><span class="chip p2">P2 · Could</span></td><td>书签切换 &lt; 0.3s；测量误差 &lt; 1%</td><td title="R4 × I1.5 × C65% ÷ 10 人天">0.4</td><td>80h</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted">合计约 1610 小时（开发 + 自测）；另加 20% 缓冲覆盖联调、回归、文档与应急，见第 07 章。Won't have：网格建模/雕刻、物理引擎编辑、Shader Graph、云端协作与账号、移动端编辑器、VR/AR 编辑、v1 跨平台（macOS/Linux）。</p>
+
+  <!-- ============ 07 排期 ============ -->
+  <h2 id="sec-roadmap"><span class="num">07</span>排期规划</h2>
+  <div class="callout warn">
+    <div class="t">排期口径（先读）</div>
+    工时估算 = 开发 + 自测；<b>统一加 20% 缓冲</b>覆盖联调 / 回归 / 文档 / 应急（满足"单迭代不超过 80% 容量"）。按两档投入分别折算：<b>15 h/周</b> 与 <b>25 h/周</b>。完整形态（8 个里程碑）总计约 <b>1932 小时 ≈ 129 周（15h/周）或 77 周（25h/周）</b>。这是"完整 Unity 式编辑器 + 双后端 + 双源双向"的真实价格，不粉饰。
+  </div>
+  <table>
+    <thead><tr><th>里程碑</th><th>内容（功能编号）</th><th>工时（含缓冲）</th><th>15h/周</th><th>25h/周</th><th>退出标准</th></tr></thead>
+    <tbody>
+      <tr><td><b>M1 管线贯通</b></td><td>F1–F4, F7（场景模型 / 导出器 / 运行时 / CLI / 预算报告）</td><td>348h</td><td>≈ 23 周</td><td>≈ 14 周</td><td>interior 场景：C# 定义 → GLB → 线上 three.js 渲染，预算报告生成</td></tr>
+      <tr><td><b>M2 预览闭环</b></td><td>F5, F8（WebView2 热重载 / TS 类型生成）</td><td>84h</td><td>≈ 6 周</td><td>≈ 4 周</td><td>改 C# 2 秒内视口更新；类型生成接入 CI</td></tr>
+      <tr><td><b>M3 编辑器内核</b></td><td>F6（三栏壳 + 命令总线）</td><td>120h</td><td>≈ 8 周</td><td>≈ 5 周</td><td>三栏编辑器可用；100 步撤销稳定</td></tr>
+      <tr><td><b>M4 双源双向</b></td><td>F9–F11（Designer 写回 / 代码重建 / 同步安全）</td><td>288h</td><td>≈ 19 周</td><td>≈ 12 周</td><td>可视化改动写回代码；手改代码反向刷新；冲突演练通过</td></tr>
+      <tr><td><b>M5 双后端</b></td><td>F12, F13（原生 draft / 漂移检测）</td><td>216h</td><td>≈ 14 周</td><td>≈ 9 周</td><td>20 万三角形 draft ≥ 30fps；漂移告警报告可用</td></tr>
+      <tr><td><b>M6 资产与材质</b></td><td>F14–F16, F22（导入 / 优化 / 材质 / 纹理治理）</td><td>288h</td><td>≈ 19 周</td><td>≈ 12 周</td><td>资产全链路；基准场景包体 -30%</td></tr>
+      <tr><td><b>M7 动画与美术</b></td><td>F17, F18, F23（光照预设 / 时间轴 / 模板库）</td><td>276h</td><td>≈ 18 周</td><td>≈ 11 周</td><td>动画场景端到端；3 套光照预设与截图基线</td></tr>
+      <tr><td><b>M8 质量与开源</b></td><td>F19–F21, F24–F26（截图回归 / Lint / MCP / 文档 / Schema / 视口）</td><td>312h</td><td>≈ 21 周</td><td>≈ 13 周</td><td>CI 全绿、文档齐备、可对外</td></tr>
+    </tbody>
+  </table>
+
+  <h3>7.1 甘特概览（按 15h/周口径，合计 129 周）</h3>
+  <div class="gantt">
+    <div class="grow"><span>M1 管线贯通</span><div><div class="gbar" style="width:18%"></div></div><span class="muted">23 周</span></div>
+    <div class="grow"><span>M2 预览闭环</span><div><div class="gbar m2" style="width:4.3%"></div></div><span class="muted">6 周</span></div>
+    <div class="grow"><span>M3 编辑器内核</span><div><div class="gbar m3" style="width:6.2%"></div></div><span class="muted">8 周</span></div>
+    <div class="grow"><span>M4 双源双向</span><div><div class="gbar m4" style="width:14.7%"></div></div><span class="muted">19 周</span></div>
+    <div class="grow"><span>M5 双后端</span><div><div class="gbar m5" style="width:10.9%"></div></div><span class="muted">14 周</span></div>
+    <div class="grow"><span>M6 资产与材质</span><div><div class="gbar m6" style="width:14.7%"></div></div><span class="muted">19 周</span></div>
+    <div class="grow"><span>M7 动画与美术</span><div><div class="gbar m7" style="width:14%"></div></div><span class="muted">18 周</span></div>
+    <div class="grow"><span>M8 质量与开源</span><div><div class="gbar m8" style="width:16.3%"></div></div><span class="muted">21 周</span></div>
+    <p class="small muted" style="margin:12px 0 0">注：条形宽度按 129 周总长等比缩放；各里程碑按顺序串行。若并行投入 AI 辅助重构，实际可压缩 10–15%。</p>
+  </div>
+
+  <h3>7.2 发布线（按价值切分，而非按功能切分）</h3>
+  <table>
+    <thead><tr><th>版本</th><th>内容</th><th>累计工时</th><th>15h/周</th><th>25h/周</th><th>给谁用</th></tr></thead>
+    <tbody>
+      <tr><td><b>v0.1 管线可用</b></td><td>M1 + M2</td><td>432h</td><td>≈ 29 周（约 7 个月）</td><td>≈ 17 周（约 4 个月）</td><td>你自己：新场景开始用 C# 管线，旧场景逐步迁移</td></tr>
+      <tr><td><b>v0.5 编辑器可用</b></td><td>+ M3 + M4</td><td>840h</td><td>≈ 56 周（约 13 个月）</td><td>≈ 34 周（约 8 个月）</td><td>你自己：代码与可视化双模工作流成立</td></tr>
+      <tr><td><b>v1.0 完整形态</b></td><td>+ M5–M8</td><td>1932h</td><td>≈ 129 周（约 30 个月）</td><td>≈ 77 周（约 18 个月）</td><td>可开源：具备文档、回归、扩展接口</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <div class="t">直话直说</div>
+    以 15h/周推进，v1.0 约需两年半；以 25h/周推进约一年半。若你更在意"个人场景站尽快变好"，v0.1（4–7 个月）已经能解决约 80% 的痛点；M4（双源双向）与 M5（原生后端）合计占总工时约 26%，是体验增强而非管线必需——保留在路线图中，但允许在时间紧张时后移。任何"单人 6 个月做完完整 Unity 式编辑器"的计划都不成立。
+  </div>
+
+  <!-- ============ 08 协作流程 ============ -->
+  <h2 id="sec-collab"><span class="num">08</span>协作流程（单人 + AI）</h2>
+
+  <h3>8.1 节奏</h3>
+  <ul>
+    <li><b>双周一个可演示增量</b>：每个双周末产出一段 ≤ 60 秒的演示（录屏或 gif）+ 一句结论，存入 <code>docs/demos/</code>。</li>
+    <li><b>每阶段冻结清单</b>：里程碑开始前冻结功能范围；新想法一律进 backlog，不中途插入（除非触发 A 级变更）。</li>
+    <li><b>可暂停点设计</b>：每个里程碑结束都是一个"可停可续"的稳定态（分支可发布），防止时间中断导致半成品腐烂。</li>
+  </ul>
+
+  <h3>8.2 变更分级与通知机制</h3>
+  <table>
+    <thead><tr><th>级别</th><th>范围</th><th>流程</th><th>"通知到 +1"的等价约束</th></tr></thead>
+    <tbody>
+      <tr><td><b>A 级 · 契约变更</b></td><td>SceneModel Schema、glTF extras 语义、公共 API、生成器输出格式</td><td>写 ADR（1 页）→ 版本号 +1 → 提供迁移器或弃用警告 → CI 全量回归</td><td>必须留下书面记录（ADR + CHANGELOG 的 BREAKING 段）；若已开源，提前 1 个 minor 版本发弃用警告</td></tr>
+      <tr><td><b>B 级 · 功能变更</b></td><td>新增功能、行为调整、性能优化</td><td>更新 PRD 功能表 → 实现 → validate + 截图 + 预算三件套</td><td>CHANGELOG 记录；影响使用习惯的变更写进发布说明</td></tr>
+      <tr><td><b>C 级 · 场景/素材</b></td><td>具体场景内容、材质参数、贴图</td><td>直接改；预览验证即可</td><td>无需通知；但纳入截图回归基线</td></tr>
+    </tbody>
+  </table>
+
+  <h3>8.3 AI 协作规则（强制）</h3>
+  <ol>
+    <li><b>AI 不得手改生成物</b>：<code>.designer.cs</code>、<code>*.glb</code>、<code>*.d.ts</code> 由工具生成；AI 只能改源（场景 DSL、生成器、运行时源码）。</li>
+    <li><b>AI 提交必附三件套</b>：<code>forge validate</code> 结果、预算报告 diff、截图 diff 链接/附件；缺一不予合并。</li>
+    <li><b>触碰高危模块先写测试</b>：Roslyn 写回、文件监听、快照/恢复、Schema 迁移器——这些模块的任何改动必须有单元测试或演练脚本。</li>
+    <li><b>一次任务一个模块</b>：跨模块改动拆成多个提交；禁止"顺手重构"混入功能提交。</li>
+  </ol>
+
+  <h3>8.4 Git / CI 流水线</h3>
+  <pre><span class="c"># 每次 push / PR</span>
+dotnet build -c Release
+dotnet test
+forge validate scenes/interior.scene.cs
+forge build scenes/interior.scene.cs -o dist/interior.glb
+npx playwright test visual-regression   <span class="c"># 无头截图 + pixelmatch</span>
+<span class="c"># 产物：dist/*.glb + budget.json + screenshots/*.png（作为 CI artifact）</span></pre>
+  <ul>
+    <li>主干开发（trunk-based）；发布用 tag；每个 tag 产出 GitHub Release（含 GLB + 预算报告 + 截图包）。</li>
+    <li>Demo 站点部署到 GitHub Pages；CI 失败即阻断合并（单人也要"CI 即评审"）。</li>
+  </ul>
+
+  <h3>8.5 发布检查清单</h3>
+  <table>
+    <thead><tr><th style="width:110px">时点</th><th>检查项（全部勾选才可发布）</th></tr></thead>
+    <tbody>
+      <tr><td><b>发布前 3 天</b></td><td>全量单测通过；截图回归通过；预算报告与上一版对比（无恶性膨胀）；Schema 迁移测试通过</td></tr>
+      <tr><td><b>发布前 1 天</b></td><td>版本号与 CHANGELOG 完成；Demo 站验证；回滚 tag 已确认；生成物 hash 存档</td></tr>
+      <tr><td><b>发布当天</b></td><td>打 tag → CI 全绿 → 产物校验（GLB validator）→ Pages 部署 → 30 分钟冒烟（桌面 + 手机各一次）</td></tr>
+      <tr><td><b>发布后 24h</b></td><td>观察站点首帧 P95、崩溃日志；记录异常；必要时按回滚 tag 回退</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============ 09 风险 ============ -->
+  <h2 id="sec-risks"><span class="num">09</span>风险与应对</h2>
+  <table>
+    <thead><tr><th>风险</th><th style="width:52px">概率</th><th style="width:52px">影响</th><th style="width:56px">等级</th><th>缓解措施与应急预案</th></tr></thead>
+    <tbody>
+      <tr><td><b>R1 范围蔓延（编辑器黑洞）</b>：面板、功能不断加，永远到不了 v1</td><td>高</td><td>高</td><td><span class="chip risk-high">高</span></td><td>每阶段冻结清单；新想法进 backlog；双周演示暴露真实进度；允许砍功能的"范围否决权"始终在你手里。</td></tr>
+      <tr><td><b>R2 双源双向损坏用户代码</b></td><td>中</td><td>极高</td><td><span class="chip risk-high">高</span></td><td>designer 文件机器所有 + hash 校验；保存前自动快照（保留最近 50 个）；命令日志可回放；发现冲突立即停止写入并给恢复入口。<b>应急预案：一键回滚至最近快照，数据丢失事件 = 0 是硬红线。</b></td></tr>
+      <tr><td><b>R3 Roslyn 往返能力不足</b>：过程式代码无法可靠反向建模</td><td>高</td><td>中</td><td><span class="chip risk-mid">中高</span></td><td>承认边界：opaque 节点只读 + 视觉标识；不承诺 100% 双向；文档明示"声明式全双向、过程式只读"。</td></tr>
+      <tr><td><b>R4 glTF / three.js 扩展兼容</b>：材质或扩展丢失、khr 扩展不被支持</td><td>中</td><td>中</td><td><span class="chip risk-mid">中</span></td><td>KHR 扩展白名单；导出期对白名单外扩展显式警告；Khronos validator + 截图回归双保险；参考已知坑（如 pbrSpecularGlossiness 在新版 GLTFLoader 不支持）。</td></tr>
+      <tr><td><b>R5 WebView2 大场景性能</b></td><td>中</td><td>中</td><td><span class="chip risk-mid">中</span></td><td>质量档位（DPR 钳制、阴影降级）；原生 draft 后端兜底；视口统计面板实时显示 FPS / draw calls。</td></tr>
+      <tr><td><b>R6 单人时间与倦怠</b></td><td>高</td><td>中</td><td><span class="chip risk-high">高</span></td><td>里程碑 ≤ 3 个月且每个都有可演示产出；可暂停点设计；优先保证"每周有东西可看"；必要时砍 P2。</td></tr>
+      <tr><td><b>R7 three.js 版本升级破坏</b></td><td>中</td><td>低</td><td><span class="chip risk-low">低</span></td><td>锁定 minor 版本；季度升级窗口；升级前跑截图回归与示例场景套件。</td></tr>
+      <tr><td><b>R8 双后端漂移</b>："编辑器所见非所得"</td><td>中</td><td>中</td><td><span class="chip risk-mid">中</span></td><td>WebView2 为唯一 ground truth；漂移检测告警；对外发布验收一律以 WebView2 截图为准；原生视口 UI 明示"draft"。</td></tr>
+      <tr><td><b>R9 构建期 Node 工具链依赖</b>（gltf-transform）</td><td>低</td><td>低</td><td><span class="chip risk-low">低</span></td><td>版本锁定；优化步骤失败可跳过（纯 C# 导出仍可用）；CI 缓存 Node 环境。</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============ 10 附录 ============ -->
+  <h2 id="sec-appendix"><span class="num">10</span>附录</h2>
+
+  <details>
+    <summary>10.1 术语表</summary>
+    <table>
+      <tbody>
+        <tr><td><b>DSL</b></td><td>领域特定语言；此处指 C# 中用于声明场景的 Builder API 子集</td></tr>
+        <tr><td><b>SceneModel</b></td><td>内存中的唯一场景事实源，所有编辑命令都变更它，再由它投影出代码与导出物</td></tr>
+        <tr><td><b>Designer 副文件</b></td><td>机器生成的 partial class 文件（.designer.cs），借鉴 WinForms Designer 模式，隔离机器写入与人工代码</td></tr>
+        <tr><td><b>opaque 节点</b></td><td>由任意过程式代码生成的节点，无法可靠反向可视化，在编辑器中只读展示</td></tr>
+        <tr><td><b>GLB</b></td><td>glTF 2.0 的二进制打包格式（几何 + 材质 + 纹理 + 动画单文件）</td></tr>
+        <tr><td><b>extras</b></td><td>glTF 节点/场景上可携带任意 JSON 的官方字段，用于存放 id / tags / 锚点等语义元数据</td></tr>
+        <tr><td><b>IBL</b></td><td>基于图像的光照；用 HDR 环境贴图提供全局光照与反射</td></tr>
+        <tr><td><b>KTX2</b></td><td>GPU 原生压缩纹理容器（Basis Universal），体积与显存占用远低于 PNG/JPG</td></tr>
+        <tr><td><b>meshopt</b></td><td>Meshoptimizer 几何压缩，解码开销低、对动画友好（对比 Draco 解码更重）</td></tr>
+        <tr><td><b>DPR</b></td><td>设备像素比；渲染分辨率 = CSS 尺寸 × DPR，需钳制以控制性能</td></tr>
+        <tr><td><b>MCP</b></td><td>Model Context Protocol；让 AI 编码助手通过标准工具调用操作外部系统</td></tr>
+        <tr><td><b>ADR</b></td><td>Architecture Decision Record，架构决策记录</td></tr>
+      </tbody>
+    </table>
+  </details>
+
+  <details>
+    <summary>10.2 数据来源与竞品核查（2026-12）</summary>
+    <table>
+      <thead><tr><th>资料</th><th>来源</th></tr></thead>
+      <tbody>
+        <tr><td>Needle Engine：three.js 运行时、Unity/Blender 创作、glTF 导出、免费档 + 订阅</td><td><a href="https://cloud.needle.tools/llms-full.txt">cloud.needle.tools/llms-full.txt</a> · <a href="https://cloud.needle.tools/compare/threejs-vs-babylon">三引擎对比页</a></td></tr>
+        <tr><td>Spline：免费档 + 约 $15–36/座/月；代码导出、AI 生成</td><td><a href="https://www.toolify.ai/tool/spline/?ref=embed">Toolify 定价页</a> · <a href="https://gongke.net/tools/spline-design">价格整理</a></td></tr>
+        <tr><td>PlayCanvas：引擎 MIT、运行时约 1–2MB、编辑器 2025 开源、托管 $15/$50 档</td><td><a href="https://app.cinevva.com/guides/playcanvas-vs-threejs.html">Cinevva 对比</a> · <a href="https://app.cinevva.com/zh-CN/guides/unity-alternatives-web-games">Unity 替代方案（2026）</a></td></tr>
+        <tr><td>Babylon.js Editor：Electron 桌面、类 Unity、免费开源</td><td><a href="https://www.bilibili.com/video/BV1VNdHBREMt">Babylon 9 更新说明</a> · <a href="https://wenku.csdn.net/answer/1j1i46o0js">编辑器官网说明</a></td></tr>
+        <tr><td>Unity WebGL 体积与启动：空白构建 8–11MB 起、WebGPU 于 Unity 6.6 转正</td><td><a href="https://app.cinevva.com/zh-CN/guides/unity-alternatives-web-games">Cinevva</a></td></tr>
+        <tr><td>SharpGLTF：100% .NET Standard 的 glTF 2.0 读写库（Core/Runtime/Toolkit）</td><td><a href="https://www.nuget.org/packages/SharpGLTF.Toolkit/">NuGet</a> · <a href="https://threejs3d.com/threejs-projects/projects/vpenades-sharpgltf">项目介绍</a></td></tr>
+        <tr><td>gltf-transform：optimize / draco / meshopt / KTX2 / inspect</td><td><a href="https://gltf-transform.dev/">gltf-transform.dev</a> · <a href="https://www.runoob.com/threejs/threejs-ai-3d-content.html">实战指南</a></td></tr>
+        <tr><td>Draco vs Meshopt：压缩率 vs 解码开销（约 200KB wasm vs 约 30KB）</td><td><a href="https://wenku.csdn.net/column/fed9roxraw6">对比实战</a> · <a href="https://blog.csdn.net/weixin_28197941/article/details/170526430">GLB 压缩实战</a></td></tr>
+        <tr><td>UnityGLTF 材质/扩展导出坑（Standard shader、扩展兼容性）</td><td><a href="https://m.blog.csdn.net/gitblog_00371/article/details/154973873">UnityGLTF 技巧</a> · <a href="https://m.blog.csdn.net/weixin_38581127/article/details/130944773">GLTFLoader 扩展不支持案例</a></td></tr>
+        <tr><td>R3F：React 渲染器、TS 支持、drei 生态</td><td><a href="https://m.blog.csdn.net/gitblog_00479/article/details/153995944">R3F 指南</a> · <a href="https://blog.csdn.net/gitblog_00355/article/details/154859426">TS 类型安全指南</a></td></tr>
+      </tbody>
+    </table>
+    <p class="small muted">说明：标注"约"的价格与版本号为公开资料整理，可能随官方调整；所有竞品能力以官网当前版本为准。</p>
+  </details>
+
+  <details>
+    <summary>10.3 待确认问题（需要你拍板）</summary>
+    <ol>
+      <li><b>产品命名</b>：ThreeForge 仅为占位名，是否另起（影响仓库名与 npm scope）。</li>
+      <li><b>平台范围</b>：接受 v1 Windows-only（WPF）吗？若必须 macOS，需切换 Avalonia，UI 工时约 +20%，且 WebView2 控件生态更弱。</li>
+      <li><b>WebGPU</b>：v1 是否纳入 WebGPU 渲染路径？纳入会显著扩大回归矩阵（建议 v1 只保证 WebGL2，WebGPU 作为实验开关）。</li>
+      <li><b>首个 dogfood 场景</b>：interior-moodboard-3d 还是 3d-map-everywhere？建议 interior——材质与灯光密度最高，最能压测管线。</li>
+      <li><b>开源时点</b>：v0.1 即公开，还是 v0.5 稳定后再公开？公开越早，文档/API 稳定性投入越大。</li>
+      <li><b>双向边界</b>：接受"过程式场景只读（opaque）"这一能力边界吗？这是 ADR-4 的核心取舍。</li>
+      <li><b>投入口径</b>：每周可投入小时数确认为 15 还是 25？排期表按两档折算，实际执行建议只选一档做承诺。</li>
+    </ol>
+  </details>
+
+  <details>
+    <summary>10.4 变更记录</summary>
+    <table>
+      <thead><tr><th>版本</th><th>日期</th><th>变更</th></tr></thead>
+      <tbody>
+        <tr><td>v0.1</td><td>2026-12-05</td><td>初版：整合需求背景、隐性需求、竞品格局、ADR、26 项功能清单、8 里程碑排期、协作与风险体系</td></tr>
+      </tbody>
+    </table>
+  </details>
+
+  <div class="footer">
+    ThreeForge PRD v0.1 · 2026-12-05 · 单文件 HTML，可直接打印为 PDF · 本文档由需求方与 AI 协作整理，决策以附录 10.3 的拍板结果为准。
+  </div>
+
+</div>
+</main>
+</div>
+
+<button class="top" id="toTop" title="回到顶部">↑</button>
+<script>
+(function(){
+  // 功能筛选
+  var btns = document.querySelectorAll('#filters button');
+  var rows = document.querySelectorAll('#featureTable tbody tr');
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){
+      btns.forEach(function(x){x.classList.remove('on')});
+      b.classList.add('on');
+      var f = b.getAttribute('data-f');
+      rows.forEach(function(r){
+        r.classList.toggle('hide', f !== 'all' && r.getAttribute('data-p') !== f);
+      });
+    });
+  });
+
+  // 目录高亮
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+  function onScroll(){
+    var y = window.scrollY + 140;
+    var idx = 0;
+    for (var i=0;i<secs.length;i++){ if (secs[i] && secs[i].offsetTop <= y) idx = i; }
+    links.forEach(function(a,i){ a.classList.toggle('active', i===idx); });
+    document.getElementById('toTop').style.display = window.scrollY > 600 ? 'block' : 'none';
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+
+  document.getElementById('toTop').addEventListener('click', function(){
+    window.scrollTo({top:0, behavior:'smooth'});
+  });
+})();
+</script>
+</body>
+</html>

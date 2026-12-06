@@ -1,0 +1,31 @@
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+*.nupkg
+TestResults/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Build and test outputs
+artifacts/
+dist/
+cache/
+coverage/
+
+# IDE and agent-local state
+.vs/
+.vscode/
+.idea/
+.arts/
+.codeartsdoer/
+.security/
+.screenshots/
+spark-output/
+
+# OS
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,2689 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-density="immersive" data-accent="brass">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GloamingLegend · 暮色传说 / 编辑器预览</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #0A0B0D;
+    --bg-app: #0E1012;
+    --bg-panel: #131518;
+    --bg-raised: #181A1E;
+    --bg-input: #0C0E10;
+    --bg-hover: #1C1F23;
+    --bg-active: #23262B;
+    --border-subtle: #202329;
+    --border-default: #33373D;
+    --border-strong: #4E535B;
+    --text-primary: #ECEBE6;
+    --text-secondary: #A8A8A2;
+    --text-tertiary: #85877F;
+    --text-disabled: #5A5D58;
+    --accent: #D2A55C;
+    --accent-hover: #E0B56C;
+    --accent-pressed: #B98E49;
+    --accent-ink: #17130C;
+    --success: #6FAE8B;
+    --warning: #D3A055;
+    --danger: #CE6A60;
+    --selection-bg: #1E2126;
+    --viewport-bg: #08090A;
+    --row-h: 30px;
+    --panel-pad: 12px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+    --ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg-canvas: #ECEAE4;
+    --bg-app: #F4F2ED;
+    --bg-panel: #FAF9F5;
+    --bg-raised: #FFFFFF;
+    --bg-input: #F0EEE8;
+    --bg-hover: #E8E5DD;
+    --bg-active: #DFDBD1;
+    --border-subtle: #E2DFD7;
+    --border-default: #CCC7BC;
+    --border-strong: #AFA99C;
+    --text-primary: #1B1C1E;
+    --text-secondary: #56585B;
+    --text-tertiary: #6E7074;
+    --text-disabled: #A5A6A4;
+    --accent: #8A6428;
+    --accent-hover: #A27734;
+    --accent-pressed: #6F4F1D;
+    --accent-ink: #FFFDF7;
+    --success: #3F7D5F;
+    --warning: #8C6420;
+    --danger: #A8453D;
+    --selection-bg: #E7E2D7;
+    --viewport-bg: #0A0B0D;
+  }
+
+  [data-density="standard"] { --row-h: 28px; --panel-pad: 10px; }
+  [data-density="compact"] { --row-h: 24px; --panel-pad: 8px; }
+
+  [data-accent="neutral"][data-theme="dark"] {
+    --accent: #ECEBE6;
+    --accent-hover: #F7F6F1;
+    --accent-pressed: #D8D6CF;
+    --accent-ink: #131518;
+  }
+
+  [data-accent="neutral"][data-theme="light"] {
+    --accent: #1B1C1E;
+    --accent-hover: #333437;
+    --accent-pressed: #101112;
+    --accent-ink: #FAF9F5;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--ui);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow: auto;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, select { font: inherit; color: inherit; }
+  svg { display: block; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  ::selection { background: var(--bg-active); }
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); }
+
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .icon { width: 16px; height: 16px; flex: 0 0 auto; }
+  .icon.sm { width: 12px; height: 12px; }
+  .icon.lg { width: 20px; height: 20px; }
+
+  .app {
+    display: grid;
+    grid-template-rows: 40px minmax(0, 1fr) 26px;
+    height: 100vh;
+    min-height: 800px;
+    min-width: 1280px;
+    background: var(--bg-canvas);
+  }
+
+  /* ---------- title bar ---------- */
+  .titlebar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    min-width: 0;
+    background: var(--bg-app);
+    border-bottom: 1px solid var(--border-subtle);
+    user-select: none;
+  }
+  .titlebar-left {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    min-width: 0;
+  }
+  .titlebar-right {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    height: 100%;
+    min-width: 0;
+  }
+  .brand-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    padding: 0 14px 0 12px;
+    flex: 0 0 auto;
+  }
+  .brand-mark { width: 24px; height: 24px; color: var(--text-secondary); }
+  .brand-cn { font-size: 13px; font-weight: 600; letter-spacing: .02em; color: var(--text-primary); white-space: nowrap; }
+  .brand-en { margin-left: 1px; font-size: 9px; letter-spacing: .04em; color: var(--text-tertiary); white-space: nowrap; }
+  .title-divider { width: 1px; height: 16px; background: var(--border-subtle); flex: 0 0 1px; }
+  .project-switcher {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    margin-left: 6px;
+    padding: 0 7px 0 4px;
+    border-radius: 2px;
+    flex: 0 0 auto;
+    text-align: left;
+  }
+  .project-switcher:hover { background: var(--bg-hover); }
+  .project-mark {
+    width: 21px;
+    height: 21px;
+    flex: 0 0 21px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .project-name { font-size: 12px; font-weight: 500; color: var(--text-primary); white-space: nowrap; }
+  .project-switcher .chevron { width: 11px; height: 11px; color: var(--text-tertiary); flex: 0 0 11px; }
+  .menu-wrap { position: relative; display: flex; align-items: center; height: 100%; flex: 0 0 auto; }
+  .menu-trigger {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    margin: 0 4px 0 2px;
+    padding: 0 7px;
+    border-radius: 2px;
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+  .menu-trigger:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .menu-trigger .icon { width: 14px; height: 14px; }
+  .menu-trigger .chevron { width: 10px; height: 10px; color: var(--text-tertiary); }
+  .app-menu {
+    position: absolute;
+    top: 38px;
+    left: 8px;
+    width: 248px;
+    z-index: 90;
+    padding: 4px 0;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  .menu-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .menu-item .icon { width: 14px; height: 14px; color: var(--text-tertiary); }
+  .menu-item .shortcut { margin-left: auto; font-size: 9.5px; color: var(--text-tertiary); }
+  .menu-sep { height: 1px; margin: 4px 0; background: var(--border-subtle); }
+  .dirty-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); flex: 0 0 4px; }
+  .command-trigger {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    justify-self: center;
+    width: min(340px, 34vw);
+    min-width: 220px;
+    height: 24px;
+    padding: 0 7px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    color: var(--text-tertiary);
+    font-size: 11px;
+    text-align: left;
+  }
+  .command-trigger:hover { border-color: var(--border-strong); color: var(--text-secondary); }
+  .command-trigger .icon { width: 13px; height: 13px; }
+  .command-trigger span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  kbd {
+    font-family: var(--ui);
+    font-size: 10px;
+    line-height: 14px;
+    padding: 0 3px;
+    color: var(--text-tertiary);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    background: transparent;
+    white-space: nowrap;
+  }
+  .title-status { display: flex; align-items: center; gap: 12px; padding: 0 10px; flex: 0 0 auto; }
+  .title-chip { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex: 0 0 6px; }
+  .dot.ok { background: var(--success); }
+  .dot.run { background: var(--warning); }
+  .dot.fail { background: var(--danger); }
+  .dot.accent { background: var(--accent); }
+  .title-actions { display: flex; align-items: center; height: 100%; flex: 0 0 auto; }
+  .title-icon-btn {
+    width: 32px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+  }
+  .title-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .title-icon-btn .icon { width: 14px; height: 14px; }
+  .window-controls { display: flex; height: 100%; flex: 0 0 auto; }
+  .win-btn { width: 46px; height: 40px; display: grid; place-items: center; color: var(--text-secondary); }
+  .win-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .win-btn.close:hover { background: #C42B1C; color: #FFFFFF; }
+  .win-btn svg { width: 10px; height: 10px; }
+
+  /* ---------- workspace ---------- */
+  .workspace {
+    display: grid;
+    grid-template-columns: 56px 280px minmax(0, 1fr) 320px;
+    grid-template-rows: minmax(0, 1fr) 260px;
+    grid-template-areas:
+      "rail left viewport inspector"
+      "rail left bottom inspector";
+    min-height: 0;
+  }
+  .app.bottom-collapsed .workspace { grid-template-rows: minmax(0, 1fr) 32px; }
+  .app.bottom-collapsed .bottom-body { display: none; }
+  .app.focus .workspace { grid-template-columns: 0 0 minmax(0, 1fr) 0; grid-template-rows: minmax(0, 1fr) 0; }
+  .app.focus .rail,
+  .app.focus .left-panel,
+  .app.focus .inspector,
+  .app.focus .bottom-panel { display: none; }
+
+  /* ---------- rail ---------- */
+  .rail {
+    grid-area: rail;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 0;
+    background: var(--bg-app);
+    border-right: 1px solid var(--border-subtle);
+    min-height: 0;
+  }
+  .rail-btn {
+    position: relative;
+    width: 48px;
+    height: 50px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-tertiary);
+    border-radius: 2px;
+  }
+  .rail-btn:hover { background: var(--bg-hover); color: var(--text-secondary); }
+  .rail-btn.active { color: var(--accent); background: var(--bg-active); }
+  .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 4px;
+    width: 12px;
+    height: 2px;
+    transform: translateX(-50%);
+    background: var(--accent);
+  }
+  .rail-btn .icon { width: 18px; height: 18px; }
+  .rail-label { font-size: 10px; line-height: 1; letter-spacing: .02em; color: inherit; }
+  .rail-btn:hover .rail-label { color: var(--text-secondary); }
+  .rail-btn.active .rail-label { color: var(--accent); }
+  .rail-bottom { margin-top: auto; }
+  [data-tooltip] { position: relative; }
+  [data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 4px 8px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease 400ms;
+    z-index: 60;
+  }
+  [data-tooltip]:hover::after { opacity: 1; }
+
+  /* ---------- left panel ---------- */
+  .left-panel {
+    grid-area: left;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border-subtle);
+  }
+  .left-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .panel-head {
+    flex: 0 0 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .panel-title { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+  .panel-head.scene-head {
+    flex: 0 0 52px;
+    height: 52px;
+    padding: 0 8px 0 10px;
+    gap: 9px;
+  }
+  .scene-thumb {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    overflow: hidden;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    background: #0A0B0D;
+  }
+  .scene-thumb svg { width: 100%; height: 100%; }
+  .scene-id { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
+  .scene-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scene-meta { margin-top: 2px; font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .panel-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .icon-btn {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+    border-radius: 2px;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .icon-btn .icon { width: 16px; height: 16px; }
+  .panel-search { flex: 0 0 36px; display: flex; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); }
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    color: var(--text-tertiary);
+  }
+  .search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .search-field .icon { width: 14px; height: 14px; }
+  .search-field input { width: 100%; min-width: 0; background: none; border: 0; outline: 0; font-size: 12px; color: var(--text-primary); }
+  .search-field input::placeholder { color: var(--text-tertiary); }
+  .panel-body { flex: 1; min-height: 0; overflow: auto; padding: var(--panel-pad) 0; }
+  .panel-foot {
+    flex: 0 0 28px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+
+  /* tree */
+  .tree { padding: 0 4px; }
+  .tree-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--row-h);
+    padding: 0 6px 0 calc(6px + var(--depth, 0) * 16px);
+    border-radius: 2px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tree-row:hover { background: var(--bg-hover); }
+  .tree-row.selected { background: var(--selection-bg); color: var(--text-primary); }
+  .tree-row.selected::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
+    background: var(--accent);
+  }
+  .tree-row .caret {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 12px;
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+  }
+  .tree-row .caret .icon { width: 12px; height: 12px; }
+  .tree-row .node-icon { width: 16px; height: 16px; flex: 0 0 16px; color: var(--text-tertiary); }
+  .tree-row.selected .node-icon { color: var(--text-secondary); }
+  .tree-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tree-row .row-actions { display: none; align-items: center; gap: 1px; margin-left: 4px; }
+  .tree-row:hover .row-actions { display: flex; }
+  .tree-row .row-actions .icon-btn { width: 18px; height: 18px; }
+  .tree-row .row-actions .icon { width: 12px; height: 12px; }
+  .badge-code {
+    padding: 0 4px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    font-size: 10px;
+    color: var(--text-tertiary);
+  }
+  .tree-row.opaque .node-icon { opacity: .55; }
+  .tree-row.opaque .name { color: var(--text-secondary); }
+  .tree-empty { padding: 12px; font-size: 11px; color: var(--text-tertiary); }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+  .section-head .actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .mini-btn {
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    font-size: 10px;
+    color: var(--text-secondary);
+  }
+  .mini-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+  .asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 8px 8px; }
+  .asset-card {
+    position: relative;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-subtle);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .asset-card:hover { border-color: var(--border-strong); }
+  .asset-card.selected { border-color: var(--accent); }
+  .asset-thumb {
+    height: 56px;
+    display: grid;
+    place-items: center;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .asset-thumb svg { width: 76px; height: 42px; }
+  .asset-grid.large .asset-thumb { height: 74px; }
+  .asset-grid.large .asset-thumb svg { width: 88px; height: 52px; }
+  .asset-info { display: flex; align-items: center; gap: 5px; padding: 4px 6px; }
+  .asset-name { flex: 1; min-width: 0; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .asset-meta { font-size: 9px; color: var(--text-tertiary); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex: 0 0 6px; }
+  .status-dot.ok { background: var(--success); }
+  .status-dot.run { background: var(--warning); }
+  .status-dot.fail { background: var(--danger); }
+
+  /* left panel: assets / jobs / build / audit / ai / settings */
+  .filter-row { display: flex; gap: 4px; padding: 6px 8px 0; flex-wrap: wrap; }
+  .chip {
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    font-size: 10px;
+    color: var(--text-tertiary);
+  }
+  .chip.active { background: var(--bg-active); color: var(--text-primary); }
+  .chip:hover { color: var(--text-secondary); border-color: var(--border-strong); }
+
+  .mini-list { padding: 0 8px; }
+  .mini-job { padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .mini-job-top { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .mini-job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-job-sub { margin-top: 3px; display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-tertiary); }
+  .progress { height: 2px; background: var(--border-subtle); overflow: hidden; }
+  .progress > i { display: block; height: 100%; background: var(--accent); }
+  .mini-job .progress { margin-top: 6px; }
+
+  .side-build { padding: 12px; }
+  .side-summary { padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
+  .side-summary .label { font-size: 10px; color: var(--text-tertiary); }
+  .side-summary .value { margin-top: 2px; font-family: var(--mono); font-size: 22px; color: var(--text-primary); }
+  .side-summary .sub { margin-top: 2px; font-size: 10px; color: var(--text-tertiary); }
+  .side-metric { margin-top: 10px; }
+  .side-metric-top { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-tertiary); }
+  .side-metric-top b { font-weight: 400; color: var(--text-secondary); font-family: var(--mono); }
+  .side-metric .progress { margin-top: 5px; }
+
+  .audit-list { padding: 0 8px; }
+  .audit-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .audit-time { width: 34px; flex: 0 0 34px; font-size: 10px; color: var(--text-tertiary); padding-top: 1px; }
+  .audit-main { flex: 1; min-width: 0; }
+  .audit-action { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .audit-meta { margin-top: 2px; font-size: 9px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ai-badge { display: inline-flex; align-items: center; height: 14px; padding: 0 3px; border: 1px solid var(--border-default); border-radius: 2px; font-size: 9px; color: var(--text-tertiary); }
+
+  .ai-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .guard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 8px; border: 1px solid var(--border-subtle); background: var(--border-subtle); }
+  .guard {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--bg-panel);
+    font-size: 10px;
+    color: var(--text-secondary);
+  }
+  .guard .dot { width: 5px; height: 5px; }
+  .ai-tasks { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; }
+  .ai-task { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+  .ai-task-top { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+  .ai-task-top .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ai-task-sub { margin-top: 3px; font-size: 9px; color: var(--text-tertiary); }
+  .ai-task-actions { margin-top: 5px; display: flex; gap: 6px; }
+  .ai-input { flex: 0 0 38px; display: flex; align-items: center; padding: 5px 8px; border-top: 1px solid var(--border-subtle); }
+  .ai-input input {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    outline: none;
+    font-size: 11px;
+    color: var(--text-primary);
+  }
+  .ai-input input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .ai-input input::placeholder { color: var(--text-tertiary); }
+
+  .settings { padding: 8px 12px 16px; }
+  .setting-group { padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+  .setting-label { font-size: 11px; color: var(--text-tertiary); margin-bottom: 6px; }
+  .segmented {
+    display: inline-flex;
+    height: 26px;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--bg-input);
+  }
+  .segmented.full { display: flex; width: 100%; }
+  .segmented button {
+    flex: 1;
+    height: 24px;
+    padding: 0 8px;
+    border-right: 1px solid var(--border-subtle);
+    font-size: 10px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+  .segmented button:last-child { border-right: 0; }
+  .segmented button.active { background: var(--bg-active); color: var(--text-primary); }
+  .segmented button:hover { color: var(--text-secondary); }
+  .swatch-row { display: flex; gap: 8px; }
+  .swatch-option { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-tertiary); }
+  .swatch-option .sw { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 2px; }
+  .swatch-option.active { color: var(--text-primary); }
+  .swatch-option.active .sw { box-shadow: 0 0 0 1px var(--bg-panel), 0 0 0 2px var(--accent); }
+  .settings-note { margin-top: 12px; font-size: 10px; line-height: 1.6; color: var(--text-tertiary); }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: transparent;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.ghost { border-color: transparent; }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .btn.small { height: 22px; padding: 0 7px; font-size: 10px; }
+  .btn.block { width: 100%; }
+
+  /* ---------- viewport ---------- */
+  .viewport {
+    grid-area: viewport;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--viewport-bg);
+  }
+  .viewport-head {
+    flex: 0 0 36px;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    background: var(--bg-app);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .doc-tabs { display: flex; align-items: stretch; height: 100%; min-width: 0; overflow: hidden; }
+  .doc-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 0 10px;
+    border-right: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+  .doc-tab.active { color: var(--text-primary); background: var(--bg-panel); }
+  .doc-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+  .doc-tab .tab-close { width: 14px; height: 14px; display: grid; place-items: center; color: var(--text-tertiary); }
+  .doc-tab .tab-close:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .doc-tab .tab-close .icon { width: 10px; height: 10px; }
+  .viewport-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; flex: 0 0 auto; }
+  .viewport-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--viewport-bg); }
+  .viewport-stage svg.scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .viewport-stage.draft svg.scene { filter: saturate(.72) contrast(.96) brightness(.92); }
+  .hud {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: #0E1012;
+    border: 1px solid #33373D;
+    border-radius: 2px;
+    color: #A8A8A2;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .hud .strong { color: #ECEBE6; }
+  .hud .mono { color: #ECEBE6; font-family: var(--mono); font-size: 10px; }
+  .hud .dim { color: #85877F; }
+  .hud-tl { left: 12px; top: 12px; }
+  .hud-tr { right: 12px; top: 12px; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .hud-bl { left: 12px; bottom: 12px; }
+  .hud-br { right: 12px; bottom: 12px; padding: 3px; }
+  .hud-center { left: 50%; bottom: 12px; transform: translateX(-50%); color: #85877F; font-size: 10px; }
+  .draft-badge {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    bottom: 36px;
+    transform: translateX(-50%);
+    padding: 3px 8px;
+    background: #0E1012;
+    border: 1px solid #6A5530;
+    border-radius: 2px;
+    color: #D3A055;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .focus-hint {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    background: #0E1012;
+    border: 1px solid #33373D;
+    border-radius: 2px;
+    color: #A8A8A2;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .app.focus .focus-hint { display: flex; }
+
+  /* ---------- inspector ---------- */
+  .inspector {
+    grid-area: inspector;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border-subtle);
+  }
+  .inspector-head {
+    flex: 0 0 40px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .inspector-title { font-size: 14px; font-weight: 600; line-height: 1.2; }
+  .inspector-sub { margin-top: 1px; font-size: 10px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inspector-head .panel-actions { flex: 0 0 auto; }
+  .inspector-body { flex: 1; min-height: 0; overflow: auto; }
+  .section { border-bottom: 1px solid var(--border-subtle); }
+  .section > .section-head {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+  .section > .section-head:hover { background: var(--bg-hover); }
+  .section > .section-head .icon { width: 12px; height: 12px; color: var(--text-tertiary); transition: transform 120ms ease; }
+  .section.collapsed > .section-head .icon { transform: rotate(-90deg); }
+  .section.collapsed .section-body { display: none; }
+  .section-body { padding: 2px 12px 8px; }
+  .prop-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .prop-label { width: 64px; flex: 0 0 64px; font-size: 11px; color: var(--text-tertiary); }
+  .vec { display: flex; gap: 4px; flex: 1; min-width: 0; }
+  .num-field {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+  }
+  .num-field:hover { border-color: var(--border-strong); }
+  .num-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .num-field .axis { font-size: 10px; color: var(--text-tertiary); flex: 0 0 auto; }
+  .num-field input {
+    width: 100%;
+    min-width: 0;
+    background: none;
+    border: 0;
+    outline: 0;
+    font-size: 12px;
+    color: var(--text-primary);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .wide-field {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    outline: 0;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+  .wide-field:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .select-wrap { position: relative; flex: 1; min-width: 0; }
+  .select-wrap select {
+    appearance: none;
+    width: 100%;
+    height: 28px;
+    padding: 0 24px 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    outline: 0;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+  .select-wrap select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .select-wrap::after {
+    content: "";
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-right: 1px solid var(--text-tertiary);
+    border-bottom: 1px solid var(--text-tertiary);
+    transform: translateY(-65%) rotate(45deg);
+    pointer-events: none;
+  }
+  .asset-link { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .asset-link .icon { width: 14px; height: 14px; color: var(--text-tertiary); }
+  .asset-link span { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .swatch { width: 20px; height: 20px; border: 1px solid var(--border-strong); border-radius: 2px; background: var(--swatch, #C8B9A6); flex: 0 0 20px; }
+  .color-field { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .hex-field {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    outline: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    text-transform: uppercase;
+  }
+  .slider-row { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  .slider {
+    flex: 1;
+    min-width: 0;
+    height: 2px;
+    appearance: none;
+    background: var(--border-strong);
+    outline: 0;
+    border-radius: 0;
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    background: var(--bg-raised);
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    cursor: ew-resize;
+  }
+  .slider::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    background: var(--bg-raised);
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    cursor: ew-resize;
+  }
+  .slider-value { width: 32px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--text-secondary); }
+  .tag-list { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--border-default);
+    border-radius: 2px;
+    font-size: 10px;
+    color: var(--text-tertiary);
+  }
+
+  /* ---------- bottom panel ---------- */
+  .bottom-panel {
+    grid-area: bottom;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-subtle);
+  }
+  .bottom-tabs { flex: 0 0 32px; display: flex; align-items: stretch; padding-right: 8px; border-bottom: 1px solid var(--border-subtle); }
+  .bottom-tab {
+    position: relative;
+    height: 100%;
+    padding: 0 11px;
+    font-size: 12px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+  .bottom-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .bottom-tab.active { color: var(--text-primary); }
+  .bottom-tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--accent); }
+  .bottom-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .bottom-body { flex: 1; min-height: 0; position: relative; }
+  .bottom-view { position: absolute; inset: 0; display: flex; min-height: 0; overflow: hidden; }
+
+  .jobs-table-wrap { flex: 1.55; min-width: 0; overflow: auto; border-right: 1px solid var(--border-subtle); }
+  .jobs-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .jobs-table th {
+    height: 28px;
+    padding: 0 8px;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    border-bottom: 1px solid var(--border-subtle);
+    white-space: nowrap;
+  }
+  .jobs-table td {
+    height: var(--row-h);
+    padding: 0 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .jobs-table tbody tr:hover td { background: var(--bg-hover); }
+  .jobs-table tbody tr.selected td { background: var(--selection-bg); }
+  .jobs-table tbody tr.selected td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+  .job-status { display: flex; align-items: center; gap: 5px; }
+  .job-progress { display: flex; align-items: center; gap: 6px; }
+  .job-progress .progress { width: 52px; flex: 0 0 52px; }
+  .job-progress .pct { width: 28px; text-align: right; font-family: var(--mono); font-size: 10px; color: var(--text-tertiary); }
+  .job-detail { flex: 1; min-width: 0; overflow: auto; padding: 10px 12px; }
+  .detail-head { display: flex; align-items: baseline; gap: 8px; }
+  .detail-title { font-size: 13px; font-weight: 500; }
+  .detail-sub { font-size: 10px; color: var(--text-tertiary); }
+  .detail-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 7px; font-size: 10px; }
+  .detail-grid dt { color: var(--text-tertiary); }
+  .detail-grid dd { margin: 0; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stages { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+  .stage { display: flex; align-items: center; gap: 6px; height: 17px; font-size: 10px; color: var(--text-tertiary); }
+  .stage .s-icon { width: 12px; height: 12px; display: grid; place-items: center; flex: 0 0 12px; }
+  .stage .s-icon .icon { width: 10px; height: 10px; }
+  .stage.done { color: var(--text-secondary); }
+  .stage.done .s-icon { color: var(--success); }
+  .stage.current { color: var(--text-primary); }
+  .stage.current .s-icon { color: var(--accent); }
+  .log-tail {
+    margin-top: 6px;
+    padding: 5px 7px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 1.5;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .detail-actions { display: flex; gap: 6px; margin-top: 5px; }
+
+  .build-wrap { display: flex; width: 100%; min-width: 0; padding: 12px; gap: 24px; }
+  .build-summary { width: 220px; flex: 0 0 220px; }
+  .build-summary .label { font-size: 10px; color: var(--text-tertiary); }
+  .build-summary .value { margin-top: 1px; font-family: var(--mono); font-size: 24px; color: var(--text-primary); }
+  .build-summary .sub { margin-top: 2px; font-size: 10px; color: var(--text-tertiary); }
+  .build-summary .actions { margin-top: 10px; display: flex; gap: 6px; }
+  .budget-list { flex: 1; min-width: 0; }
+  .budget-row { display: flex; align-items: center; gap: 10px; height: 30px; font-size: 11px; }
+  .budget-label { width: 66px; flex: 0 0 66px; color: var(--text-tertiary); }
+  .budget-value { width: 94px; flex: 0 0 94px; color: var(--text-secondary); font-family: var(--mono); font-size: 10px; }
+  .budget-bar { flex: 1; height: 2px; background: var(--border-subtle); overflow: hidden; }
+  .budget-bar > i { display: block; height: 100%; background: var(--accent); }
+  .budget-status { width: 34px; flex: 0 0 34px; text-align: right; color: var(--success); }
+  .budget-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-subtle); font-size: 10px; color: var(--text-tertiary); }
+
+  .timeline { display: flex; width: 100%; min-width: 0; padding: 8px 12px; }
+  .tl-headers { width: 140px; flex: 0 0 140px; border-right: 1px solid var(--border-subtle); }
+  .tl-head { height: 24px; display: flex; align-items: center; font-size: 10px; color: var(--text-tertiary); }
+  .tl-label { height: 40px; display: flex; align-items: center; font-size: 11px; color: var(--text-secondary); border-top: 1px solid var(--border-subtle); }
+  .tl-canvas { position: relative; flex: 1; min-width: 0; }
+  .tl-ruler { height: 24px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-subtle); font-size: 10px; color: var(--text-tertiary); }
+  .tl-track { position: relative; height: 40px; border-top: 1px solid var(--border-subtle); }
+  .kf { position: absolute; top: 17px; width: 6px; height: 6px; background: var(--text-tertiary); transform: rotate(45deg); }
+  .kf.active { background: var(--accent); }
+  .playhead { position: absolute; top: 0; bottom: 0; left: 38%; width: 1px; background: var(--accent); z-index: 2; }
+  .playhead::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -3px;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-top: 5px solid var(--accent);
+  }
+
+  .console { width: 100%; min-width: 0; overflow: auto; padding: 4px 0; }
+  .log-row { display: flex; align-items: center; gap: 10px; height: 22px; padding: 0 12px; border-left: 2px solid transparent; font-size: 11px; }
+  .log-row:hover { background: var(--bg-hover); }
+  .log-row .t { width: 58px; flex: 0 0 58px; color: var(--text-tertiary); font-family: var(--mono); font-size: 10px; }
+  .log-row .src { width: 72px; flex: 0 0 72px; color: var(--text-tertiary); }
+  .log-row .msg { flex: 1; min-width: 0; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log-row.warn { border-left-color: var(--warning); }
+  .log-row.error { border-left-color: var(--danger); }
+  .log-row.error .msg { color: var(--danger); }
+
+  .compare { display: flex; width: 100%; min-width: 0; padding: 10px 12px; gap: 12px; }
+  .compare-card { position: relative; flex: 1; min-width: 0; border: 1px solid var(--border-subtle); background: var(--bg-canvas); overflow: hidden; }
+  .compare-card svg { width: 100%; height: 100%; }
+  .compare-label {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    padding: 2px 6px;
+    background: #0E1012;
+    border: 1px solid #33373D;
+    border-radius: 2px;
+    color: #A8A8A2;
+    font-size: 9px;
+  }
+  .compare-badge {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    padding: 2px 6px;
+    background: #0E1012;
+    border: 1px solid #33373D;
+    border-radius: 2px;
+    color: #6FAE8B;
+    font-size: 9px;
+  }
+
+  .audit-table-wrap { width: 100%; min-width: 0; overflow: auto; }
+  .audit-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .audit-table th { height: 28px; padding: 0 10px; text-align: left; font-size: 10px; font-weight: 500; color: var(--text-tertiary); border-bottom: 1px solid var(--border-subtle); }
+  .audit-table td { height: 28px; padding: 0 10px; border-bottom: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .audit-table .hash { font-family: var(--mono); font-size: 10px; color: var(--text-tertiary); }
+
+  /* ---------- status bar ---------- */
+  .statusbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--bg-app);
+    border-top: 1px solid var(--border-subtle);
+    color: var(--text-tertiary);
+    font-size: 11px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .status-item { display: flex; align-items: center; gap: 5px; white-space: nowrap; flex: 0 0 auto; }
+  .status-item.path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .status-item.path span { overflow: hidden; text-overflow: ellipsis; }
+  .status-sep { width: 1px; height: 10px; background: var(--border-subtle); flex: 0 0 1px; }
+  .status-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+
+  /* ---------- command palette ---------- */
+  .palette-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 10vh;
+    background: rgba(0, 0, 0, .55);
+  }
+  .palette {
+    width: 640px;
+    max-width: calc(100vw - 40px);
+    background: var(--bg-raised);
+    border: 1px solid var(--border-default);
+    border-radius: 4px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, .55);
+    overflow: hidden;
+    opacity: 1;
+    animation: paletteIn 120ms cubic-bezier(.2, 0, 0, 1) both;
+  }
+  @keyframes paletteIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+  .palette-input {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .palette-input .icon { width: 16px; height: 16px; color: var(--text-tertiary); }
+  .palette-input input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    outline: 0;
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+  .palette-input input::placeholder { color: var(--text-tertiary); }
+  .palette-results { max-height: 52vh; overflow: auto; padding: 4px 0 6px; }
+  .palette-group { padding-top: 4px; }
+  .palette-group-label { padding: 4px 12px; font-size: 10px; font-weight: 500; color: var(--text-tertiary); }
+  .palette-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  .palette-row:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .palette-row.selected { background: var(--bg-active); color: var(--text-primary); }
+  .palette-row.selected::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--accent); }
+  .palette-row .icon { width: 16px; height: 16px; color: var(--text-tertiary); }
+  .palette-row span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .palette-row .hint { color: var(--text-tertiary); font-size: 10px; }
+  .palette-empty { padding: 20px 12px; font-size: 11px; color: var(--text-tertiary); }
+  .palette-foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 28px;
+    padding: 0 12px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 10px;
+    color: var(--text-tertiary);
+  }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: 38px;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 220px;
+    max-width: 360px;
+    padding: 8px 12px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-default);
+    border-left: 2px solid var(--accent);
+    border-radius: 2px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    color: var(--text-secondary);
+    font-size: 11px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast .dot { width: 6px; height: 6px; }
+
+  @media (max-width: 1420px) {
+    .brand-en { display: none; }
+    .status-item.path { display: none; }
+  }
+  @media (max-width: 1320px) {
+    .menu-trigger span { display: none; }
+    .command-trigger { width: min(300px, 28vw); min-width: 200px; }
+    .title-status { gap: 8px; padding: 0 6px; }
+    .bottom-tab { padding: 0 8px; }
+  }
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <defs>
+    <linearGradient id="wallGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B1C1F"/>
+      <stop offset="1" stop-color="#141517"/>
+    </linearGradient>
+    <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17181A"/>
+      <stop offset="1" stop-color="#0D0E10"/>
+    </linearGradient>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24252A"/>
+      <stop offset=".55" stop-color="#4B4037"/>
+      <stop offset="1" stop-color="#8A6A48"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D2A55C" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#D2A55C" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="lampCone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D2A55C" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#D2A55C" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sideWallGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#15161A"/>
+      <stop offset="1" stop-color="#0C0D0F"/>
+    </linearGradient>
+    <linearGradient id="sideWallGradR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#15161A"/>
+      <stop offset="1" stop-color="#0C0D0F"/>
+    </linearGradient>
+    <linearGradient id="sofaBackGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7B7266"/>
+      <stop offset="1" stop-color="#5D554C"/>
+    </linearGradient>
+    <linearGradient id="sofaSeatGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8C8174"/>
+      <stop offset="1" stop-color="#6B6257"/>
+    </linearGradient>
+    <linearGradient id="tableTopGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4A4038"/>
+      <stop offset="1" stop-color="#322B24"/>
+    </linearGradient>
+    <linearGradient id="sideboardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#332E29"/>
+      <stop offset="1" stop-color="#211E1B"/>
+    </linearGradient>
+    <linearGradient id="lampShadeGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D9B97C"/>
+      <stop offset="1" stop-color="#A87E45"/>
+    </linearGradient>
+    <linearGradient id="rugGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A241E"/>
+      <stop offset="1" stop-color="#1A1713"/>
+    </linearGradient>
+    <radialGradient id="lampGlow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#E0B56C" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#E0B56C" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur8"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="blur16"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="blur24"><feGaussianBlur stdDeviation="24"/></filter>
+    <clipPath id="floorClip">
+      <polygon points="0,560 160,470 840,470 1000,560 1000,700 0,700"/>
+    </clipPath>
+
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-min" viewBox="0 0 10 10"><path d="M2 5h6" fill="none" stroke="currentColor" stroke-width="1"/></symbol>
+    <symbol id="i-max" viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2 14 5 8 8 2 5 8 2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 8l6 3 6-3M2 11l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 6.5h1M7 6.5h1M9.5 6.5h1M12 6.5h.1M4.5 9.5h7" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></symbol>
+    <symbol id="room-thumb" viewBox="0 0 30 30">
+      <rect width="30" height="30" fill="#0A0B0D"/>
+      <rect x="4" y="6" width="8" height="13" fill="#3B3026" stroke="#6B5A48" stroke-width=".7"/>
+      <path d="M4 10h8M8 6v13" stroke="#6B5A48" stroke-width=".5" opacity=".8"/>
+      <path d="M3 27h24" stroke="#2A2D33" stroke-width=".8"/>
+      <rect x="13" y="17" width="13" height="6" rx="1" fill="#7A7064"/>
+      <rect x="12" y="15" width="15" height="3" rx="1" fill="#8C8174"/>
+      <path d="M14 23v2M25 23v2" stroke="#5D554C" stroke-width="1"/>
+      <circle cx="25" cy="7" r="2" fill="#D2A55C" opacity=".65"/>
+    </symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.8 8s2.2-3.5 6.2-3.5S14.2 8 14.2 8s-2.2 3.5-6.2 3.5S1.8 8 1.8 8Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-scene" viewBox="0 0 16 16"><path d="M8 2 14 5.5v5L8 14 2 10.5v-5L8 2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 5.5 8 9l6-3.5M8 9v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-group" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 6h11" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-mesh" viewBox="0 0 16 16"><path d="M8 2 14 5v6l-6 3-6-3V5l6-3Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 5l6 3 6-3M8 8v6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-light" viewBox="0 0 16 16"><path d="M8 2v2M3.8 3.8l1.4 1.4M2 8h2M12 8h2M10.8 5.2l1.4-1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5.5 10.5a3 3 0 1 1 5 0c-.5.6-.7 1-.7 1.5H6.2c0-.5-.2-.9-.7-1.5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.5 14h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 16 16"><rect x="2.5" y="5" width="11" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5l1-1.5h2L10 5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="9" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-material" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".5"/></symbol>
+    <symbol id="i-asset" viewBox="0 0 16 16"><path d="M2.5 4.5h4l1 1.5h6v7h-11v-8.5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-import" viewBox="0 0 16 16"><path d="M8 2v7M5 6l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 11v2h11v-2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.5 3h11l-4.2 5v4.5l-2.6 1V8L2.5 3Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="4.5" height="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M5 4h8M5 8h8M5 12h8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="2.5" cy="4" r=".8" fill="currentColor"/><circle cx="2.5" cy="8" r=".8" fill="currentColor"/><circle cx="2.5" cy="12" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5V3Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3v10M10.5 3v10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M13 2.5V6h-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.5 4.5h4l1 1.5h6v7h-11v-8.5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-build" viewBox="0 0 16 16"><path d="M3 13V8l5-5 5 5v5H3Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.5 13V9.5h3V13" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-budget" viewBox="0 0 16 16"><path d="M2.5 13V3M2.5 13h11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5 10V7M8 10V4.5M11 10V6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-screenshot" viewBox="0 0 16 16"><rect x="2.5" y="4" width="11" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 6h11M5.5 4l1-1.5h3L10.5 4" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="9" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 16 16"><rect x="2.5" y="3" width="4.5" height="10" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="3" width="4.5" height="10" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-audit" viewBox="0 0 16 16"><path d="M4 2.5h8v11H4v-11Z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5h4M6 8h4M6 11h2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-ai" viewBox="0 0 16 16"><path d="M8 2.5l1.2 3.3L12.5 7l-3.3 1.2L8 11.5 6.8 8.2 3.5 7l3.3-1.2L8 2.5Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M12.5 10.5l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5.5-1.4Z" fill="currentColor" opacity=".6"/></symbol>
+    <symbol id="i-job" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.5v1.3M8 12.2v1.3M2.5 8h1.3M12.2 8h1.3M4.1 4.1l.9.9M11 11l.9.9M11.9 4.1L11 5M5 11l-.9.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2L8 2.5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6v3.2M8 11.2v.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-error" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v4M8 11v.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10.5 5.5v-2h-8v8h2" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7 9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9v3.5H3.5V4H7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="8" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11v-11Z" fill="currentColor"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 16 16"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-node" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="4" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 8l4-3M6 8l4 3" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+
+    <symbol id="room-art" viewBox="0 0 1000 700">
+      <rect width="1000" height="700" fill="#0A0B0D"/>
+      <polygon points="0,0 1000,0 840,60 160,60" fill="#121315"/>
+      <rect x="160" y="60" width="680" height="410" fill="url(#wallGrad)"/>
+      <polygon points="0,0 160,60 160,470 0,560" fill="url(#sideWallGrad)"/>
+      <polygon points="1000,0 840,60 840,470 1000,560" fill="url(#sideWallGradR)"/>
+      <polygon points="0,560 160,470 840,470 1000,560 1000,700 0,700" fill="url(#floorGrad)"/>
+      <path d="M0 560 L160 470 L840 470 L1000 560" fill="none" stroke="#2A2D33" stroke-width="1"/>
+      <g clip-path="url(#floorClip)" stroke="#22252A" stroke-width=".6" opacity=".45">
+        <path d="M0 578 L1000 578"/>
+        <path d="M0 604 L1000 604"/>
+        <path d="M0 640 L1000 640"/>
+        <path d="M0 682 L1000 682"/>
+        <path d="M500 470 L-200 700"/>
+        <path d="M500 470 L100 700"/>
+        <path d="M500 470 L300 700"/>
+        <path d="M500 470 L500 700"/>
+        <path d="M500 470 L700 700"/>
+        <path d="M500 470 L900 700"/>
+        <path d="M500 470 L1200 700"/>
+      </g>
+
+      <g id="window">
+        <rect x="204" y="104" width="202" height="282" fill="#0D0E10" stroke="#2E3136" stroke-width="8"/>
+        <rect x="210" y="110" width="190" height="270" fill="url(#skyGrad)"/>
+        <circle cx="330" cy="300" r="16" fill="#D2A55C" opacity=".35" filter="url(#blur8)"/>
+        <path d="M210 320 L400 320" stroke="#B08A5C" stroke-width="1" opacity=".25"/>
+        <g opacity=".72">
+          <rect x="210" y="340" width="190" height="40" fill="#1A1B1D"/>
+          <rect x="240" y="330" width="26" height="30" fill="#151618"/>
+          <rect x="300" y="325" width="18" height="35" fill="#151618"/>
+          <rect x="350" y="335" width="30" height="25" fill="#151618"/>
+        </g>
+        <path d="M305 110 L305 380 M210 245 L400 245" stroke="#2E3136" stroke-width="5"/>
+        <rect x="198" y="384" width="214" height="8" fill="#2A2C30"/>
+      </g>
+
+      <polygon points="210,380 400,380 560,660 260,660" fill="url(#beamGrad)" opacity=".55" filter="url(#blur16)"/>
+      <ellipse cx="430" cy="610" rx="180" ry="36" fill="#D2A55C" opacity=".08" filter="url(#blur24)"/>
+
+      <polygon points="300,545 700,545 765,665 235,665" fill="url(#rugGrad)" stroke="#3A322A" stroke-width="1"/>
+      <polygon points="316,557 684,557 738,653 262,653" fill="none" stroke="#332B23" stroke-width="1" opacity=".8"/>
+
+      <ellipse cx="510" cy="548" rx="205" ry="24" fill="#000" opacity=".5" filter="url(#blur16)"/>
+
+      <g id="sofa">
+        <rect x="380" y="360" width="270" height="115" rx="10" fill="url(#sofaBackGrad)"/>
+        <rect x="365" y="445" width="300" height="65" rx="10" fill="url(#sofaSeatGrad)"/>
+        <rect x="345" y="405" width="38" height="108" rx="10" fill="#6D6459"/>
+        <rect x="647" y="405" width="38" height="108" rx="10" fill="#6D6459"/>
+        <rect x="395" y="372" width="115" height="72" rx="8" fill="#7E7468"/>
+        <rect x="520" y="372" width="115" height="72" rx="8" fill="#786E62"/>
+        <rect x="392" y="447" width="118" height="48" rx="8" fill="#8A8073"/>
+        <rect x="520" y="447" width="118" height="48" rx="8" fill="#857B6E"/>
+        <path d="M451 447 L451 495 M579 447 L579 495" stroke="#6F665B" stroke-width="1" opacity=".6"/>
+        <rect x="356" y="400" width="16" height="60" rx="6" fill="#7E7468" opacity=".7"/>
+        <rect x="658" y="400" width="16" height="60" rx="6" fill="#7E7468" opacity=".7"/>
+        <rect x="363" y="402" width="54" height="52" rx="8" transform="rotate(-8 390 428)" fill="#8A6A48"/>
+        <path d="M372 408 L408 430" stroke="#A57F57" stroke-width="1" opacity=".5"/>
+        <path d="M385 512 L385 536 M635 512 L635 536" stroke="#2E2A26" stroke-width="5" stroke-linecap="round"/>
+      </g>
+
+      <g id="coffee-table">
+        <ellipse cx="530" cy="622" rx="130" ry="16" fill="#000" opacity=".45" filter="url(#blur8)"/>
+        <polygon points="430,572 630,572 650,602 410,602" fill="url(#tableTopGrad)"/>
+        <path d="M430 572 L630 572 L650 602 L410 602 Z" fill="none" stroke="#57493C" stroke-width="1"/>
+        <path d="M450 602 L440 646 M610 602 L620 646" stroke="#2E2A26" stroke-width="4"/>
+        <rect x="470" y="556" width="62" height="9" rx="1" fill="#4A4038"/>
+        <rect x="476" y="548" width="50" height="8" rx="1" fill="#5A4C40"/>
+        <ellipse cx="580" cy="563" rx="16" ry="6" fill="#3A322A"/>
+        <path d="M580 563 L580 545" stroke="#6B5A48" stroke-width="1.5"/>
+      </g>
+
+      <g id="sideboard">
+        <ellipse cx="800" cy="540" rx="70" ry="14" fill="#000" opacity=".4" filter="url(#blur8)"/>
+        <rect x="740" y="425" width="120" height="105" rx="2" fill="url(#sideboardGrad)"/>
+        <rect x="740" y="425" width="120" height="5" fill="#4A4038"/>
+        <path d="M800 430 L800 525 M746 470 L854 470" stroke="#3A342C" stroke-width="1"/>
+        <path d="M752 530 L752 545 M848 530 L848 545" stroke="#2E2A26" stroke-width="3"/>
+        <rect x="770" y="392" width="18" height="31" rx="6" fill="#6B5A48"/>
+        <path d="M779 392 C779 375 790 370 796 362" fill="none" stroke="#5A4C40" stroke-width="1.5"/>
+        <ellipse cx="798" cy="360" rx="8" ry="4" fill="#4A4038" transform="rotate(-25 798 360)"/>
+      </g>
+
+      <g id="floor-lamp">
+        <ellipse cx="700" cy="560" rx="30" ry="9" fill="#000" opacity=".4" filter="url(#blur8)"/>
+        <ellipse cx="700" cy="558" rx="22" ry="6" fill="#24211E"/>
+        <path d="M700 558 L700 318" stroke="#6B6257" stroke-width="3"/>
+        <polygon points="670,318 730,318 742,372 658,372" fill="url(#lampShadeGrad)"/>
+        <ellipse cx="700" cy="372" rx="42" ry="6" fill="#E0B56C" opacity=".25"/>
+        <polygon points="660,372 740,372 790,560 610,560" fill="url(#lampCone)" opacity=".7" filter="url(#blur16)"/>
+        <circle cx="700" cy="340" r="60" fill="url(#lampGlow)" opacity=".35" filter="url(#blur16)"/>
+      </g>
+
+      <g id="pendant">
+        <path d="M500 60 L500 198" stroke="#3A3D42" stroke-width="2"/>
+        <path d="M474 198 Q500 180 526 198 L518 222 Q500 232 482 222 Z" fill="#B08A5C"/>
+        <ellipse cx="500" cy="222" rx="18" ry="4" fill="#E0B56C" opacity=".35"/>
+        <polygon points="482,222 518,222 566,450 434,450" fill="url(#lampCone)" opacity=".25" filter="url(#blur24)"/>
+      </g>
+
+      <g id="wall-art">
+        <rect x="660" y="150" width="96" height="126" fill="#191A1C" stroke="#2E3136" stroke-width="3"/>
+        <path d="M708 172 L708 254" stroke="#4A4038" stroke-width="1"/>
+        <circle cx="690" cy="200" r="14" fill="none" stroke="#6B5A48" stroke-width="1"/>
+        <rect x="724" y="214" width="16" height="24" fill="#3A322A"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="app" id="app">
+  <header class="titlebar">
+    <div class="titlebar-left">
+    <div class="brand-block">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-label="GloamingLegend">
+        <path d="M5.5 8h13" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".35"/>
+        <path d="M3.5 14.5h17" fill="none" stroke="currentColor" stroke-width="1.2"/>
+        <path d="M8 14.5a4 4 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="1.2"/>
+      </svg>
+      <span class="brand-cn">暮色传说</span>
+      <span class="brand-en">GloamingLegend</span>
+    </div>
+    <span class="title-divider"></span>
+    <button class="project-switcher" id="projectSwitcher" type="button" title="切换项目">
+      <span class="project-mark">暮</span>
+      <span class="project-name">暮色室内</span>
+      <span class="dirty-dot" title="有未保存更改"></span>
+      <svg class="chevron"><use href="#i-chevron-down"/></svg>
+    </button>
+    <div class="menu-wrap">
+      <button class="menu-trigger" id="menuTrigger" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">
+        <svg class="icon"><use href="#i-menu"/></svg>
+        <span>菜单</span>
+        <svg class="chevron"><use href="#i-chevron-down"/></svg>
+      </button>
+      <div class="app-menu" id="appMenu" hidden>
+        <button class="menu-item" type="button" data-menu-action="new"><svg class="icon"><use href="#i-plus"/></svg><span>新建场景</span><span class="shortcut">Ctrl N</span></button>
+        <button class="menu-item" type="button" data-menu-action="open"><svg class="icon"><use href="#i-folder"/></svg><span>打开项目</span><span class="shortcut">Ctrl O</span></button>
+        <button class="menu-item" type="button" data-menu-action="save"><svg class="icon"><use href="#i-check"/></svg><span>保存场景</span><span class="shortcut">Ctrl S</span></button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" type="button" data-menu-action="build"><svg class="icon"><use href="#i-layers"/></svg><span>构建场景</span><span class="shortcut">Ctrl B</span></button>
+        <button class="menu-item" type="button" data-menu-action="report"><svg class="icon"><use href="#i-budget"/></svg><span>打开构建报告</span><span class="shortcut">Ctrl Shift B</span></button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" type="button" data-menu-action="settings"><svg class="icon"><use href="#i-settings"/></svg><span>偏好设置</span><span class="shortcut">Ctrl ,</span></button>
+        <button class="menu-item" type="button" data-menu-action="shortcuts"><svg class="icon"><use href="#i-keyboard"/></svg><span>快捷键</span><span class="shortcut">F1</span></button>
+      </div>
+    </div>
+    </div>
+    <button class="command-trigger" id="openPalette" type="button">
+      <svg class="icon"><use href="#i-search"/></svg>
+      <span>搜索或输入命令</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+    <div class="titlebar-right">
+    <div class="title-status">
+      <span class="title-chip"><span class="dot ok"></span>WebGPU</span>
+      <span class="title-chip"><span class="dot ok"></span>已构建</span>
+    </div>
+    <div class="title-actions">
+      <button class="title-icon-btn" id="themeToggle" type="button" title="切换主题">
+        <svg class="icon"><use href="#i-theme"/></svg>
+      </button>
+      <div class="window-controls">
+        <button class="win-btn" type="button" data-win="min" title="最小化"><svg viewBox="0 0 10 10"><path d="M2 5h6" fill="none" stroke="currentColor" stroke-width="1"/></svg></button>
+        <button class="win-btn" type="button" data-win="max" title="最大化"><svg viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1"/></svg></button>
+        <button class="win-btn close" type="button" data-win="close" title="关闭"><svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1"/></svg></button>
+      </div>
+    </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="rail" aria-label="工作区导航">
+      <button class="rail-btn active" type="button" data-view="scene" data-tooltip="场景  Ctrl+1">
+        <svg class="icon"><use href="#i-scene"/></svg>
+        <span class="rail-label">场景</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="assets" data-tooltip="资产  Ctrl+2">
+        <svg class="icon"><use href="#i-asset"/></svg>
+        <span class="rail-label">资产</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="build" data-tooltip="构建  Ctrl+3">
+        <svg class="icon"><use href="#i-layers"/></svg>
+        <span class="rail-label">构建</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="jobs" data-tooltip="作业  Ctrl+4">
+        <svg class="icon"><use href="#i-job"/></svg>
+        <span class="rail-label">作业</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="audit" data-tooltip="审计  Ctrl+5">
+        <svg class="icon"><use href="#i-audit"/></svg>
+        <span class="rail-label">审计</span>
+      </button>
+      <button class="rail-btn" type="button" data-view="ai" data-tooltip="AI 协作  Ctrl+6">
+        <svg class="icon"><use href="#i-ai"/></svg>
+        <span class="rail-label">AI</span>
+      </button>
+      <div class="rail-bottom">
+        <button class="rail-btn" type="button" data-view="settings" data-tooltip="设置  Ctrl+,">
+          <svg class="icon"><use href="#i-settings"/></svg>
+          <span class="rail-label">设置</span>
+        </button>
+      </div>
+    </nav>
+
+    <aside class="left-panel">
+      <section class="left-view" data-view-panel="scene">
+        <div class="panel-head scene-head">
+          <div class="scene-thumb"><svg viewBox="0 0 30 30"><use href="#room-thumb"/></svg></div>
+          <div class="scene-id">
+            <div class="scene-name">客厅</div>
+            <div class="scene-meta">暮色室内 / 场景 · 128 个节点</div>
+          </div>
+          <div class="panel-actions">
+            <button class="icon-btn" type="button" title="新建节点"><svg class="icon"><use href="#i-plus"/></svg></button>
+            <button class="icon-btn" type="button" title="更多"><svg class="icon"><use href="#i-more"/></svg></button>
+          </div>
+        </div>
+        <div class="panel-search">
+          <label class="search-field">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input id="treeSearch" type="text" placeholder="搜索节点…" autocomplete="off">
+          </label>
+        </div>
+        <div class="panel-body">
+          <div class="tree" id="sceneTree">
+            <div class="tree-row" style="--depth:0">
+              <button class="caret" type="button"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+              <svg class="icon node-icon"><use href="#i-scene"/></svg>
+              <span class="name">场景</span>
+              <span class="asset-meta">128</span>
+            </div>
+            <div class="tree-row" style="--depth:1">
+              <button class="caret" type="button"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+              <svg class="icon node-icon"><use href="#i-group"/></svg>
+              <span class="name">客厅</span>
+            </div>
+            <div class="tree-row selected" style="--depth:2" data-node="sofa">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">沙发-01</span>
+              <div class="row-actions">
+                <button class="icon-btn" type="button" title="隐藏"><svg class="icon"><use href="#i-eye"/></svg></button>
+                <button class="icon-btn" type="button" title="锁定"><svg class="icon"><use href="#i-lock"/></svg></button>
+              </div>
+            </div>
+            <div class="tree-row" style="--depth:2" data-node="table">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">茶几</span>
+              <div class="row-actions">
+                <button class="icon-btn" type="button" title="隐藏"><svg class="icon"><use href="#i-eye"/></svg></button>
+                <button class="icon-btn" type="button" title="锁定"><svg class="icon"><use href="#i-lock"/></svg></button>
+              </div>
+            </div>
+            <div class="tree-row" style="--depth:2" data-node="rug">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">地毯</span>
+            </div>
+            <div class="tree-row" style="--depth:2">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-light"/></svg>
+              <span class="name">吊灯</span>
+            </div>
+            <div class="tree-row" style="--depth:2" data-node="lamp">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-light"/></svg>
+              <span class="name">落地灯</span>
+            </div>
+            <div class="tree-row" style="--depth:2">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">边柜</span>
+            </div>
+            <div class="tree-row" style="--depth:2">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">窗框</span>
+            </div>
+            <div class="tree-row" style="--depth:1">
+              <button class="caret" type="button"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+              <svg class="icon node-icon"><use href="#i-group"/></svg>
+              <span class="name">厨房</span>
+            </div>
+            <div class="tree-row" style="--depth:1">
+              <button class="caret" type="button"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+              <svg class="icon node-icon"><use href="#i-group"/></svg>
+              <span class="name">走廊</span>
+            </div>
+            <div class="tree-row" style="--depth:1">
+              <button class="caret" type="button"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+              <svg class="icon node-icon"><use href="#i-light"/></svg>
+              <span class="name">环境</span>
+            </div>
+            <div class="tree-row" style="--depth:2">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-light"/></svg>
+              <span class="name">天光</span>
+            </div>
+            <div class="tree-row" style="--depth:2">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-light"/></svg>
+              <span class="name">室内补光</span>
+            </div>
+            <div class="tree-row opaque" style="--depth:1">
+              <span class="caret"></span>
+              <svg class="icon node-icon"><use href="#i-mesh"/></svg>
+              <span class="name">程序化书架</span>
+              <span class="badge-code">代码生成</span>
+            </div>
+            <div class="tree-empty" hidden>没有匹配的节点</div>
+          </div>
+
+          <div class="section-head">
+            <span>资产</span>
+            <div class="actions">
+              <button class="mini-btn" type="button">导入</button>
+              <button class="icon-btn" type="button" title="筛选"><svg class="icon"><use href="#i-filter"/></svg></button>
+            </div>
+          </div>
+          <div class="asset-grid">
+            <article class="asset-card">
+              <div class="asset-thumb">
+                <svg viewBox="0 0 100 50" aria-hidden="true">
+                  <rect x="22" y="22" width="56" height="14" rx="2" fill="#6F665B"/>
+                  <rect x="16" y="30" width="68" height="8" rx="2" fill="#7A7064"/>
+                  <rect x="12" y="24" width="8" height="16" rx="2" fill="#6D6459"/>
+                  <rect x="80" y="24" width="8" height="16" rx="2" fill="#6D6459"/>
+                </svg>
+              </div>
+              <div class="asset-info"><span class="asset-name">sofa.glb</span><span class="status-dot ok"></span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb">
+                <svg viewBox="0 0 100 50" aria-hidden="true">
+                  <rect x="22" y="24" width="56" height="6" fill="#4A3F34"/>
+                  <path d="M28 30 L26 41 M72 30 L74 41" stroke="#3A322A" stroke-width="2"/>
+                  <rect x="44" y="18" width="18" height="5" rx="1" fill="#5A4C40"/>
+                </svg>
+              </div>
+              <div class="asset-info"><span class="asset-name">table.glb</span><span class="status-dot ok"></span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb">
+                <svg viewBox="0 0 100 50" aria-hidden="true">
+                  <path d="M50 10 L50 38" stroke="#6B6257" stroke-width="2"/>
+                  <path d="M40 12 L60 12 L64 20 L36 20 Z" fill="#C9A66B"/>
+                  <ellipse cx="50" cy="40" rx="12" ry="3" fill="#24211E"/>
+                </svg>
+              </div>
+              <div class="asset-info"><span class="asset-name">lamp.glb</span><span class="status-dot run"></span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb">
+                <svg viewBox="0 0 100 50" aria-hidden="true">
+                  <ellipse cx="50" cy="28" rx="30" ry="12" fill="#221E1A" stroke="#3A322A"/>
+                  <ellipse cx="50" cy="28" rx="21" ry="7" fill="none" stroke="#332B23"/>
+                </svg>
+              </div>
+              <div class="asset-info"><span class="asset-name">rug.glb</span><span class="status-dot fail"></span></div>
+            </article>
+          </div>
+        </div>
+        <div class="panel-foot"><span class="dot ok"></span>128 个节点 · 3 个隐藏</div>
+      </section>
+
+      <section class="left-view" data-view-panel="assets" hidden>
+        <div class="panel-head">
+          <span class="panel-title">资产</span>
+          <div class="panel-actions">
+            <button class="btn primary small" type="button">导入资产</button>
+          </div>
+        </div>
+        <div class="panel-search">
+          <label class="search-field">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input type="text" placeholder="搜索资产…" autocomplete="off">
+          </label>
+        </div>
+        <div class="filter-row">
+          <button class="chip active" type="button">全部</button>
+          <button class="chip" type="button">网格</button>
+          <button class="chip" type="button">材质</button>
+          <button class="chip" type="button">纹理</button>
+        </div>
+        <div class="panel-body">
+          <div class="asset-grid large">
+            <article class="asset-card selected">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><rect x="22" y="22" width="56" height="14" rx="2" fill="#6F665B"/><rect x="16" y="30" width="68" height="8" rx="2" fill="#7A7064"/><rect x="12" y="24" width="8" height="16" rx="2" fill="#6D6459"/><rect x="80" y="24" width="8" height="16" rx="2" fill="#6D6459"/></svg></div>
+              <div class="asset-info"><span class="asset-name">sofa.glb</span><span class="status-dot ok"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">L0–L3 · 8.2MB</span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><rect x="22" y="24" width="56" height="6" fill="#4A3F34"/><path d="M28 30 L26 41 M72 30 L74 41" stroke="#3A322A" stroke-width="2"/><rect x="44" y="18" width="18" height="5" rx="1" fill="#5A4C40"/></svg></div>
+              <div class="asset-info"><span class="asset-name">table.glb</span><span class="status-dot ok"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">L0 · 1.4MB</span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><path d="M50 10 L50 38" stroke="#6B6257" stroke-width="2"/><path d="M40 12 L60 12 L64 20 L36 20 Z" fill="#C9A66B"/><ellipse cx="50" cy="40" rx="12" ry="3" fill="#24211E"/></svg></div>
+              <div class="asset-info"><span class="asset-name">lamp.glb</span><span class="status-dot run"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">作业中 · 62%</span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><ellipse cx="50" cy="28" rx="30" ry="12" fill="#221E1A" stroke="#3A322A"/><ellipse cx="50" cy="28" rx="21" ry="7" fill="none" stroke="#332B23"/></svg></div>
+              <div class="asset-info"><span class="asset-name">rug.glb</span><span class="status-dot fail"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">作业失败 · 重试</span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><rect x="30" y="14" width="40" height="26" fill="#3A322A"/><path d="M30 22 L70 22 M45 14 L45 40 M58 14 L58 40" stroke="#5A4C40" stroke-width="1"/></svg></div>
+              <div class="asset-info"><span class="asset-name">shelf.glb</span><span class="status-dot ok"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">代码生成 · 只读</span></div>
+            </article>
+            <article class="asset-card">
+              <div class="asset-thumb"><svg viewBox="0 0 100 50"><rect x="24" y="18" width="52" height="24" rx="1" fill="#2A2622" stroke="#4A4038"/><path d="M32 18 L32 42 M68 18 L68 42" stroke="#3A342C"/></svg></div>
+              <div class="asset-info"><span class="asset-name">window.glb</span><span class="status-dot ok"></span></div>
+              <div class="asset-info" style="padding-top:0"><span class="asset-meta">L0 · 0.8MB</span></div>
+            </article>
+          </div>
+        </div>
+        <div class="panel-foot"><span class="dot ok"></span>86 个资产 · 4 个作业中 · 2 个失败</div>
+      </section>
+
+      <section class="left-view" data-view-panel="jobs" hidden>
+        <div class="panel-head">
+          <span class="panel-title">作业</span>
+          <div class="panel-actions">
+            <button class="icon-btn" type="button" title="暂停队列"><svg class="icon"><use href="#i-pause"/></svg></button>
+            <button class="icon-btn" type="button" title="筛选"><svg class="icon"><use href="#i-filter"/></svg></button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding-top:0">
+          <div class="mini-list">
+            <div class="mini-job">
+              <div class="mini-job-top"><span class="dot run"></span><span class="mini-job-name">lod-sofa-01</span><span class="mono" style="font-size:10px">62%</span></div>
+              <div class="mini-job-sub"><span>lod_chain@1.0.0</span><span>·</span><span>1m 12s</span></div>
+              <div class="progress"><i style="width:62%"></i></div>
+            </div>
+            <div class="mini-job">
+              <div class="mini-job-top"><span class="dot"></span><span class="mini-job-name">floor-02</span><span class="mono" style="font-size:10px">排队</span></div>
+              <div class="mini-job-sub"><span>normalize@1.0.0</span></div>
+              <div class="progress"><i style="width:0%"></i></div>
+            </div>
+            <div class="mini-job">
+              <div class="mini-job-top"><span class="dot run"></span><span class="mini-job-name">chair-03</span><span class="mono" style="font-size:10px">28%</span></div>
+              <div class="mini-job-sub"><span>boolean@1.0.0</span><span>·</span><span>0m 41s</span></div>
+              <div class="progress"><i style="width:28%"></i></div>
+            </div>
+            <div class="mini-job">
+              <div class="mini-job-top"><span class="dot fail"></span><span class="mini-job-name">lamp-04</span><span class="mono" style="font-size:10px">失败</span></div>
+              <div class="mini-job-sub"><span>material_clean@1.0.0</span><span>·</span><span>0m 18s</span></div>
+              <div class="progress"><i style="width:0%"></i></div>
+            </div>
+            <div class="mini-job">
+              <div class="mini-job-top"><span class="dot ok"></span><span class="mini-job-name">rug-05</span><span class="mono" style="font-size:10px">缓存</span></div>
+              <div class="mini-job-sub"><span>lod_chain@1.0.0</span><span>·</span><span>命中</span></div>
+              <div class="progress"><i style="width:100%"></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-foot"><span class="dot run"></span>2 运行 · 1 排队 · 1 失败</div>
+      </section>
+
+      <section class="left-view" data-view-panel="build" hidden>
+        <div class="panel-head">
+          <span class="panel-title">构建</span>
+          <div class="panel-actions">
+            <button class="icon-btn" type="button" title="构建报告"><svg class="icon"><use href="#i-budget"/></svg></button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div class="side-build">
+            <div class="side-summary">
+              <div class="label">上次构建</div>
+              <div class="value">9.2s</div>
+              <div class="sub">4.8MB · WebGPU · 1280 × 800</div>
+            </div>
+            <div class="side-metric">
+              <div class="side-metric-top"><span>Draw calls</span><b>84 / 150</b></div>
+              <div class="progress"><i style="width:56%"></i></div>
+            </div>
+            <div class="side-metric">
+              <div class="side-metric-top"><span>三角形</span><b>1.24M / 1.5M</b></div>
+              <div class="progress"><i style="width:82%"></i></div>
+            </div>
+            <div class="side-metric">
+              <div class="side-metric-top"><span>纹理内存</span><b>182 / 256MB</b></div>
+              <div class="progress"><i style="width:71%"></i></div>
+            </div>
+            <div class="side-metric">
+              <div class="side-metric-top"><span>首帧估算</span><b>2.1s / 3.0s</b></div>
+              <div class="progress"><i style="width:70%"></i></div>
+            </div>
+            <button class="btn primary block" type="button" style="margin-top:14px">构建场景</button>
+            <button class="btn block" type="button" style="margin-top:6px">打开构建报告</button>
+            <div class="settings-note">比上一版 +6 draw calls · +0.2MB<br>截图差异 0.8%</div>
+          </div>
+        </div>
+        <div class="panel-foot"><span class="dot ok"></span>预算通过 · 9.2s</div>
+      </section>
+
+      <section class="left-view" data-view-panel="audit" hidden>
+        <div class="panel-head">
+          <span class="panel-title">审计</span>
+          <div class="panel-actions">
+            <button class="icon-btn" type="button" title="导出"><svg class="icon"><use href="#i-external"/></svg></button>
+          </div>
+        </div>
+        <div class="panel-search">
+          <label class="search-field">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input type="text" placeholder="搜索文件、操作或哈希…" autocomplete="off">
+          </label>
+        </div>
+        <div class="panel-body" style="padding-top:4px">
+          <div class="audit-list">
+            <div class="audit-row"><div class="audit-time mono">15:02</div><div class="audit-main"><div class="audit-action">写入 interior.designer.cs</div><div class="audit-meta"><span class="ai-badge">AI</span> snap-20261206-1502 · 8f2c41…</div></div><span class="status-dot ok"></span></div>
+            <div class="audit-row"><div class="audit-time mono">14:32</div><div class="audit-main"><div class="audit-action">手动快照</div><div class="audit-meta">人工 · 50 个文件 · 1.2MB</div></div><span class="status-dot ok"></span></div>
+            <div class="audit-row"><div class="audit-time mono">14:18</div><div class="audit-main"><div class="audit-action">重建 LOD sofa-01</div><div class="audit-meta">作业 · lod_chain@1.0.0 · 内容一致</div></div><span class="status-dot ok"></span></div>
+            <div class="audit-row"><div class="audit-time mono">12:10</div><div class="audit-main"><div class="audit-action">构建前快照</div><div class="audit-meta">构建 · 50 个文件 · 1.2MB</div></div><span class="status-dot ok"></span></div>
+            <div class="audit-row"><div class="audit-time mono">11:46</div><div class="audit-main"><div class="audit-action">AI 写入已回滚</div><div class="audit-meta"><span class="ai-badge">AI</span> 重建一致性失败 · 已恢复</div></div><span class="status-dot fail"></span></div>
+          </div>
+        </div>
+        <div class="panel-foot">只追加 · 不可删除</div>
+      </section>
+
+      <section class="left-view" data-view-panel="ai" hidden>
+        <div class="panel-head">
+          <span class="panel-title">AI 协作</span>
+          <div class="panel-actions"><span class="title-chip"><span class="dot ok"></span>已连接 MCP</span></div>
+        </div>
+        <div class="ai-wrap">
+          <div class="guard-grid">
+            <div class="guard"><span class="dot ok"></span>快照</div>
+            <div class="guard"><span class="dot ok"></span>hash</div>
+            <div class="guard"><span class="dot ok"></span>重建</div>
+            <div class="guard"><span class="dot ok"></span>审计</div>
+          </div>
+          <div class="ai-tasks">
+            <div class="ai-task">
+              <div class="ai-task-top"><span class="dot ok"></span><span class="name">调整客厅灯光</span><span class="mono" style="font-size:9px">15:02</span></div>
+              <div class="ai-task-sub">修改 2 个文件 · 快照 snap-20261206-1502</div>
+              <div class="ai-task-actions"><button class="mini-btn" type="button">查看差异</button><button class="mini-btn" type="button">回滚</button></div>
+            </div>
+            <div class="ai-task">
+              <div class="ai-task-top"><span class="dot run"></span><span class="name">为沙发生成 LOD</span><span class="mono" style="font-size:9px">14:58</span></div>
+              <div class="ai-task-sub">等待 Blender 作业 · lod-sofa-01</div>
+            </div>
+            <div class="ai-task">
+              <div class="ai-task-top"><span class="dot fail"></span><span class="name">批量重命名材质槽</span><span class="mono" style="font-size:9px">11:46</span></div>
+              <div class="ai-task-sub">重建一致性失败 · 已回滚</div>
+            </div>
+          </div>
+          <div class="ai-input"><input type="text" placeholder="输入指令，或按 Ctrl+K 选择 AI 命令"></div>
+        </div>
+      </section>
+
+      <section class="left-view" data-view-panel="settings" hidden>
+        <div class="panel-head">
+          <span class="panel-title">设置</span>
+          <div class="panel-actions"><span class="asset-meta">仅本机</span></div>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div class="settings">
+            <div class="setting-group">
+              <div class="setting-label">主题</div>
+              <div class="segmented full">
+                <button type="button" data-theme-set="dark" class="active">深色</button>
+                <button type="button" data-theme-set="light">浅色</button>
+                <button type="button" data-theme-set="system">跟随系统</button>
+              </div>
+            </div>
+            <div class="setting-group">
+              <div class="setting-label">密度</div>
+              <div class="segmented full">
+                <button type="button" data-density-set="immersive" class="active">沉浸</button>
+                <button type="button" data-density-set="standard">标准</button>
+                <button type="button" data-density-set="compact">紧凑</button>
+              </div>
+            </div>
+            <div class="setting-group">
+              <div class="setting-label">强调色</div>
+              <div class="swatch-row">
+                <button class="swatch-option active" type="button" data-accent-set="brass"><span class="sw" style="background:#D2A55C"></span>暮光铜</button>
+                <button class="swatch-option" type="button" data-accent-set="neutral"><span class="sw" style="background:#ECEBE6"></span>石墨</button>
+              </div>
+            </div>
+            <div class="setting-group">
+              <div class="setting-label">视口快捷键</div>
+              <div class="segmented full">
+                <button type="button" class="active">引擎 QWER</button>
+                <button type="button">Blender GRS</button>
+              </div>
+            </div>
+            <div class="setting-group">
+              <div class="setting-label">界面缩放</div>
+              <div class="select-wrap">
+                <select><option>100%</option><option>125%</option><option>150%</option><option>200%</option></select>
+              </div>
+            </div>
+            <button class="btn block" type="button" style="margin-top:14px">恢复默认布局</button>
+            <div class="settings-note">本页只演示主题、密度与强调色切换。窗口、字体与渲染路径等完整设置项见设计文档第 7.10 节。</div>
+          </div>
+        </div>
+        <div class="panel-foot">设置即时生效</div>
+      </section>
+    </aside>
+
+    <section class="viewport">
+      <div class="viewport-head">
+        <div class="doc-tabs">
+          <button class="doc-tab active" type="button">interior.scene.cs <span class="tab-close"><svg class="icon"><use href="#i-close"/></svg></span></button>
+          <button class="doc-tab" type="button">客厅 <span class="tab-close"><svg class="icon"><use href="#i-close"/></svg></span></button>
+          <button class="icon-btn" type="button" title="新建场景"><svg class="icon"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="viewport-actions">
+          <div class="segmented" id="rendererToggle">
+            <button type="button" class="active" data-renderer="faithful">保真</button>
+            <button type="button" data-renderer="draft">草稿</button>
+          </div>
+          <button class="icon-btn" type="button" title="视口设置"><svg class="icon"><use href="#i-more"/></svg></button>
+        </div>
+      </div>
+      <div class="viewport-stage" id="viewportStage">
+        <svg class="scene" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" aria-label="室内场景预览">
+          <use href="#room-art" width="1000" height="700"/>
+          <g id="sceneSelection">
+            <rect x="332" y="348" width="368" height="196" fill="none" stroke="var(--accent)" stroke-width="1.2" opacity=".9"/>
+            <rect x="329" y="345" width="6" height="6" fill="var(--accent)"/>
+            <rect x="697" y="345" width="6" height="6" fill="var(--accent)"/>
+            <rect x="329" y="541" width="6" height="6" fill="var(--accent)"/>
+            <rect x="697" y="541" width="6" height="6" fill="var(--accent)"/>
+            <rect x="332" y="326" width="58" height="16" fill="#0E1012" stroke="#33373D"/>
+            <text x="338" y="337.5" fill="var(--accent)" font-size="10" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">沙发-01</text>
+            <g transform="translate(516,470)">
+              <line x1="0" y1="0" x2="46" y2="0" stroke="#B45A52" stroke-width="1.5"/>
+              <polygon points="46,0 40,-3 40,3" fill="#B45A52"/>
+              <line x1="0" y1="0" x2="0" y2="-46" stroke="#6F9E6B" stroke-width="1.5"/>
+              <polygon points="0,-46 -3,-40 3,-40" fill="#6F9E6B"/>
+              <line x1="0" y1="0" x2="34" y2="30" stroke="#5F7FA8" stroke-width="1.5"/>
+              <polygon points="34,30 30,23 37,25" fill="#5F7FA8"/>
+              <circle cx="0" cy="0" r="3" fill="none" stroke="#ECEBE6" stroke-width="1"/>
+            </g>
+          </g>
+        </svg>
+
+        <div class="hud hud-tl">
+          <span class="dot accent"></span>
+          <span class="strong">客厅</span>
+          <span class="dim">已更新 0.9s</span>
+        </div>
+        <div class="hud hud-tr">
+          <span><span class="dot ok"></span> WebGPU · 60 fps</span>
+          <span class="mono">DC 84 · TRI 1.24M</span>
+        </div>
+        <div class="hud hud-bl">
+          <svg class="icon" style="width:12px;height:12px"><use href="#i-camera"/></svg>
+          <span>相机书签 1</span>
+        </div>
+        <div class="hud hud-br" aria-hidden="true">
+          <svg width="54" height="54" viewBox="0 0 54 54">
+            <line x1="27" y1="27" x2="45" y2="27" stroke="#B45A52" stroke-width="1"/>
+            <text x="47" y="30" fill="#B45A52" font-size="8" font-family="Segoe UI, sans-serif">X</text>
+            <line x1="27" y1="27" x2="27" y2="9" stroke="#6F9E6B" stroke-width="1"/>
+            <text x="24" y="7" fill="#6F9E6B" font-size="8" font-family="Segoe UI, sans-serif">Y</text>
+            <line x1="27" y1="27" x2="14" y2="40" stroke="#5F7FA8" stroke-width="1"/>
+            <text x="8" y="46" fill="#5F7FA8" font-size="8" font-family="Segoe UI, sans-serif">Z</text>
+            <circle cx="27" cy="27" r="2" fill="none" stroke="#ECEBE6" stroke-width="1"/>
+          </svg>
+        </div>
+        <div class="hud hud-center">F 框选 · 中键环绕 · Shift+中键平移</div>
+        <div class="draft-badge" id="draftBadge" hidden>草稿视图 · 仅编辑期</div>
+        <div class="focus-hint">专注模式 · Esc 退出</div>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <div class="inspector-head">
+        <div style="min-width:0;flex:1">
+          <div class="inspector-title" id="inspectorTitle">沙发</div>
+          <div class="inspector-sub" id="inspectorType">网格 · 来自 assets/library/sofa.glb</div>
+        </div>
+        <div class="panel-actions">
+          <button class="icon-btn" type="button" title="在视口中定位"><svg class="icon"><use href="#i-locate"/></svg></button>
+          <button class="icon-btn" type="button" title="更多"><svg class="icon"><use href="#i-more"/></svg></button>
+        </div>
+      </div>
+      <div class="inspector-body">
+        <section class="section">
+          <div class="section-head"><svg class="icon"><use href="#i-chevron-down"/></svg>变换</div>
+          <div class="section-body">
+            <div class="prop-row">
+              <div class="prop-label">位置</div>
+              <div class="vec">
+                <label class="num-field"><span class="axis">X</span><input type="text" value="0.00"></label>
+                <label class="num-field"><span class="axis">Y</span><input type="text" value="-2.40"></label>
+                <label class="num-field"><span class="axis">Z</span><input type="text" value="0.00"></label>
+              </div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">旋转</div>
+              <div class="vec">
+                <label class="num-field"><span class="axis">X</span><input type="text" value="0°"></label>
+                <label class="num-field"><span class="axis">Y</span><input type="text" value="0°"></label>
+                <label class="num-field"><span class="axis">Z</span><input type="text" value="0°"></label>
+              </div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">缩放</div>
+              <div class="vec">
+                <label class="num-field"><span class="axis">X</span><input type="text" value="1.00"></label>
+                <label class="num-field"><span class="axis">Y</span><input type="text" value="1.00"></label>
+                <label class="num-field"><span class="axis">Z</span><input type="text" value="1.00"></label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-head"><svg class="icon"><use href="#i-chevron-down"/></svg>几何</div>
+          <div class="section-body">
+            <div class="prop-row">
+              <div class="prop-label">资产</div>
+              <div class="asset-link">
+                <svg class="icon"><use href="#i-mesh"/></svg>
+                <span>sofa.glb</span>
+              </div>
+              <button class="icon-btn" type="button" title="定位资产"><svg class="icon"><use href="#i-locate"/></svg></button>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">LOD</div>
+              <div class="select-wrap">
+                <select><option>自动（L0）</option><option>L1 · 50%</option><option>L2 · 25%</option><option>L3 · 10%</option></select>
+              </div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">面数</div>
+              <div class="wide-field mono" style="display:flex;align-items:center;color:var(--text-tertiary);font-size:11px">18,420 三角形</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-head"><svg class="icon"><use href="#i-chevron-down"/></svg>材质</div>
+          <div class="section-body">
+            <div class="prop-row">
+              <div class="prop-label">材质</div>
+              <div class="color-field"><span class="swatch" style="--swatch:#C8B9A6"></span><span style="font-size:12px;color:var(--text-secondary)">linen</span></div>
+              <button class="icon-btn" type="button" title="编辑材质"><svg class="icon"><use href="#i-material"/></svg></button>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">基础色</div>
+              <div class="color-field"><span class="swatch" style="--swatch:#C8B9A6"></span><input class="hex-field" type="text" value="#C8B9A6"></div>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">粗糙度</div>
+              <div class="slider-row">
+                <input class="slider" type="range" min="0" max="1" step="0.01" value="0.62">
+                <span class="slider-value">0.62</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-head"><svg class="icon"><use href="#i-chevron-down"/></svg>元数据</div>
+          <div class="section-body">
+            <div class="prop-row">
+              <div class="prop-label">id</div>
+              <input class="wide-field mono" type="text" value="sofa-01" readonly>
+            </div>
+            <div class="prop-row">
+              <div class="prop-label">tags</div>
+              <div class="tag-list"><span class="tag">furniture</span><span class="tag">seating</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section collapsed">
+          <div class="section-head"><svg class="icon"><use href="#i-chevron-down"/></svg>动画</div>
+          <div class="section-body">
+            <div class="prop-row"><div class="prop-label">轨道</div><div class="wide-field" style="display:flex;align-items:center;color:var(--text-tertiary);font-size:11px">无动画轨道</div></div>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <section class="bottom-panel">
+      <div class="bottom-tabs">
+        <button class="bottom-tab active" type="button" data-bottom="jobs">作业队列</button>
+        <button class="bottom-tab" type="button" data-bottom="build">构建与预算</button>
+        <button class="bottom-tab" type="button" data-bottom="timeline">时间轴</button>
+        <button class="bottom-tab" type="button" data-bottom="console">控制台</button>
+        <button class="bottom-tab" type="button" data-bottom="compare">截图对比</button>
+        <button class="bottom-tab" type="button" data-bottom="audit">审计日志</button>
+        <div class="bottom-actions">
+          <button class="btn ghost small" type="button" id="pauseQueue"><svg class="icon" style="width:12px;height:12px"><use href="#i-pause"/></svg>暂停队列</button>
+          <button class="btn ghost small" type="button"><svg class="icon" style="width:12px;height:12px"><use href="#i-filter"/></svg>筛选</button>
+        </div>
+      </div>
+      <div class="bottom-body">
+        <div class="bottom-view" data-bottom-panel="jobs">
+          <div class="jobs-table-wrap">
+            <table class="jobs-table">
+              <thead>
+                <tr><th style="width:22%">作业</th><th style="width:30%">配方</th><th style="width:15%">状态</th><th style="width:21%">进度</th><th style="width:12%">耗时</th></tr>
+              </thead>
+              <tbody>
+                <tr class="selected">
+                  <td>lod-sofa-01</td>
+                  <td class="mono" style="font-size:10px">lod_chain@1.0.0</td>
+                  <td><span class="job-status"><span class="status-dot run"></span>运行中</span></td>
+                  <td><span class="job-progress"><span class="progress"><i style="width:62%"></i></span><span class="pct">62%</span></span></td>
+                  <td class="mono" style="font-size:10px">1m 12s</td>
+                </tr>
+                <tr>
+                  <td>floor-02</td>
+                  <td class="mono" style="font-size:10px">normalize@1.0.0</td>
+                  <td><span class="job-status"><span class="status-dot"></span>排队</span></td>
+                  <td><span class="job-progress"><span class="progress"><i style="width:0%"></i></span><span class="pct">—</span></span></td>
+                  <td class="mono" style="font-size:10px">—</td>
+                </tr>
+                <tr>
+                  <td>chair-03</td>
+                  <td class="mono" style="font-size:10px">boolean@1.0.0</td>
+                  <td><span class="job-status"><span class="status-dot run"></span>运行中</span></td>
+                  <td><span class="job-progress"><span class="progress"><i style="width:28%"></i></span><span class="pct">28%</span></span></td>
+                  <td class="mono" style="font-size:10px">0m 41s</td>
+                </tr>
+                <tr>
+                  <td>lamp-04</td>
+                  <td class="mono" style="font-size:10px">material_clean@1.0.0</td>
+                  <td><span class="job-status"><span class="status-dot fail"></span>失败</span></td>
+                  <td><span class="job-progress"><span class="progress"><i style="width:0%"></i></span><span class="pct">—</span></span></td>
+                  <td class="mono" style="font-size:10px">0m 18s</td>
+                </tr>
+                <tr>
+                  <td>rug-05</td>
+                  <td class="mono" style="font-size:10px">lod_chain@1.0.0</td>
+                  <td><span class="job-status"><span class="status-dot ok"></span>缓存</span></td>
+                  <td><span class="job-progress"><span class="progress"><i style="width:100%"></i></span><span class="pct">命中</span></span></td>
+                  <td class="mono" style="font-size:10px">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="job-detail">
+            <div class="detail-head"><span class="detail-title">lod-sofa-01</span><span class="detail-sub">运行中 · 62% · 缓存未命中</span></div>
+            <dl class="detail-grid">
+              <dt>配方</dt><dd class="mono">lod_chain@1.0.0</dd>
+              <dt>Blender</dt><dd class="mono">4.5.3 · build 8f2c41</dd>
+              <dt>输入</dt><dd class="mono">sofa.blend · sha256 8f2c…</dd>
+            </dl>
+            <div class="stages">
+              <div class="stage done"><span class="s-icon"><svg class="icon"><use href="#i-check"/></svg></span>载入源文件</div>
+              <div class="stage done"><span class="s-icon"><svg class="icon"><use href="#i-check"/></svg></span>应用修改器</div>
+              <div class="stage current"><span class="s-icon"><svg class="icon"><use href="#i-job"/></svg></span>Decimate L1 · 48%</div>
+              <div class="stage"><span class="s-icon"><svg class="icon"><use href="#i-node"/></svg></span>导出 GLB 并归一化</div>
+            </div>
+            <div class="log-tail mono">14:32:11 decimate L1 48% · 18,420 tris</div>
+            <div class="detail-actions">
+              <button class="btn small" type="button">取消作业</button>
+              <button class="btn ghost small" type="button"><svg class="icon" style="width:12px;height:12px"><use href="#i-external"/></svg>打开日志</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-view" data-bottom-panel="build" hidden>
+          <div class="build-wrap">
+            <div class="build-summary">
+              <div class="label">上次构建</div>
+              <div class="value">9.2s</div>
+              <div class="sub">4.8MB · WebGPU · 1280 × 800</div>
+              <div class="actions">
+                <button class="btn primary small" type="button">重新构建</button>
+                <button class="btn small" type="button">打开报告</button>
+              </div>
+            </div>
+            <div class="budget-list">
+              <div class="budget-row"><span class="budget-label">Draw calls</span><span class="budget-value">84 / 150</span><span class="budget-bar"><i style="width:56%"></i></span><span class="budget-status">通过</span></div>
+              <div class="budget-row"><span class="budget-label">三角形</span><span class="budget-value">1.24M / 1.5M</span><span class="budget-bar"><i style="width:82%"></i></span><span class="budget-status">通过</span></div>
+              <div class="budget-row"><span class="budget-label">纹理内存</span><span class="budget-value">182MB / 256MB</span><span class="budget-bar"><i style="width:71%"></i></span><span class="budget-status">通过</span></div>
+              <div class="budget-row"><span class="budget-label">首帧估算</span><span class="budget-value">2.1s / 3.0s</span><span class="budget-bar"><i style="width:70%"></i></span><span class="budget-status">通过</span></div>
+              <div class="budget-foot">比上一版 +6 draw calls · +0.2MB · 截图差异 0.8% · 最大来源 沙发-01（18 calls）· 吊灯（12 calls）</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-view" data-bottom-panel="timeline" hidden>
+          <div class="timeline">
+            <div class="tl-headers">
+              <div class="tl-head">轨道</div>
+              <div class="tl-label">客厅 / 相机</div>
+              <div class="tl-label">吊灯 / 灯光</div>
+              <div class="tl-label">沙发 / 变换</div>
+            </div>
+            <div class="tl-canvas">
+              <div class="tl-ruler"><span>0s</span><span>2s</span><span>4s</span><span>6s</span><span>8s</span></div>
+              <div class="tl-track">
+                <span class="kf" style="left:14%"></span><span class="kf active" style="left:38%"></span><span class="kf" style="left:72%"></span>
+              </div>
+              <div class="tl-track">
+                <span class="kf" style="left:22%"></span><span class="kf" style="left:48%"></span><span class="kf active" style="left:66%"></span>
+              </div>
+              <div class="tl-track">
+                <span class="kf active" style="left:30%"></span><span class="kf" style="left:58%"></span>
+              </div>
+              <div class="playhead"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-view" data-bottom-panel="console" hidden>
+          <div class="console">
+            <div class="log-row"><span class="t">14:32:08</span><span class="src">asset</span><span class="msg">loaded sofa.blend · 128 objects</span></div>
+            <div class="log-row"><span class="t">14:32:11</span><span class="src">blender</span><span class="msg">decimate L1 48% · 18,420 tris</span></div>
+            <div class="log-row"><span class="t">14:32:14</span><span class="src">watch</span><span class="msg">interior.scene.cs changed · rebuilding SceneModel</span></div>
+            <div class="log-row warn"><span class="t">14:32:16</span><span class="src">budget</span><span class="msg">texture memory 71% of budget · 182MB / 256MB</span></div>
+            <div class="log-row error"><span class="t">14:32:18</span><span class="src">job</span><span class="msg">lamp-04 failed · material slot not found · retry available</span></div>
+          </div>
+        </div>
+
+        <div class="bottom-view" data-bottom-panel="compare" hidden>
+          <div class="compare">
+            <div class="compare-card">
+              <svg viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice"><use href="#room-art" width="1000" height="700"/></svg>
+              <span class="compare-label">基线 · 12-05 21:10</span>
+            </div>
+            <div class="compare-card">
+              <svg viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" style="filter:saturate(1.05)"><use href="#room-art" width="1000" height="700"/></svg>
+              <span class="compare-label">当前 · 12-06 14:32</span>
+              <span class="compare-badge">差异 0.8%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-view" data-bottom-panel="audit" hidden>
+          <div class="audit-table-wrap">
+            <table class="audit-table">
+              <thead><tr><th style="width:12%">时间</th><th style="width:12%">来源</th><th style="width:30%">操作</th><th style="width:30%">文件</th><th style="width:16%">后哈希</th></tr></thead>
+              <tbody>
+                <tr><td class="mono" style="font-size:10px">15:02</td><td><span class="ai-badge">AI</span></td><td>写入 designer.cs</td><td class="mono" style="font-size:10px">interior.designer.cs</td><td class="hash">8f2c41…</td></tr>
+                <tr><td class="mono" style="font-size:10px">14:32</td><td>人工</td><td>手动快照</td><td>50 个文件</td><td class="hash">snap-1502</td></tr>
+                <tr><td class="mono" style="font-size:10px">14:18</td><td>作业</td><td>重建 LOD</td><td class="mono" style="font-size:10px">sofa_L0.glb</td><td class="hash">4a7d09…</td></tr>
+                <tr><td class="mono" style="font-size:10px">12:10</td><td>构建</td><td>构建前快照</td><td>50 个文件</td><td class="hash">snap-1210</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="status-item"><span class="dot ok"></span>已保存</span>
+    <span class="status-sep"></span>
+    <span class="status-item path"><span>I:\scenes\interior</span></span>
+    <span class="status-sep"></span>
+    <span class="status-item"><span class="dot run"></span>2 个作业运行中 · 1 个排队</span>
+    <span class="status-right">
+      <span class="status-item"><span class="dot ok"></span>预算 84/150 通过</span>
+      <span class="status-item">Blender 4.5.3 已锁定</span>
+      <span class="status-item"><span class="dot ok"></span>WebGPU</span>
+      <span class="status-item mono" style="font-size:10px">60fps</span>
+    </span>
+  </footer>
+</div>
+
+<div class="palette-overlay" id="paletteOverlay" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+    <div class="palette-input">
+      <svg class="icon"><use href="#i-search"/></svg>
+      <input id="paletteInput" type="text" placeholder="输入命令、节点或资产…" autocomplete="off">
+      <kbd>Esc</kbd>
+    </div>
+    <div class="palette-results" id="paletteResults">
+      <div class="palette-group">
+        <div class="palette-group-label">最近</div>
+        <button class="palette-row" type="button" data-label="构建场景" data-action="build"><svg class="icon"><use href="#i-build"/></svg><span>构建场景</span><span class="hint">Ctrl B</span></button>
+        <button class="palette-row" type="button" data-label="打开预算报告" data-action="report"><svg class="icon"><use href="#i-budget"/></svg><span>打开预算报告</span><span class="hint">Ctrl Shift B</span></button>
+        <button class="palette-row" type="button" data-label="切换渲染路径 保真 草稿" data-action="renderer"><svg class="icon"><use href="#i-compare"/></svg><span>切换渲染路径：保真 / 草稿</span><span class="hint">Ctrl Alt R</span></button>
+      </div>
+      <div class="palette-group">
+        <div class="palette-group-label">命令</div>
+        <button class="palette-row" type="button" data-label="专注模式" data-action="focus"><svg class="icon"><use href="#i-focus"/></svg><span>专注模式</span><span class="hint">Ctrl Shift \</span></button>
+        <button class="palette-row" type="button" data-label="切换主题 深色 浅色" data-action="theme"><svg class="icon"><use href="#i-theme"/></svg><span>切换主题</span><span class="hint">Ctrl Shift T</span></button>
+        <button class="palette-row" type="button" data-label="重建选中资产的 LOD" data-action="lod"><svg class="icon"><use href="#i-job"/></svg><span>重建选中资产的 LOD</span><span class="hint">Ctrl Alt L</span></button>
+      </div>
+      <div class="palette-group">
+        <div class="palette-group-label">节点</div>
+        <button class="palette-row" type="button" data-label="沙发-01 场景 客厅" data-action="node-sofa"><svg class="icon"><use href="#i-mesh"/></svg><span>沙发-01</span><span class="hint">场景 / 客厅</span></button>
+        <button class="palette-row" type="button" data-label="落地灯 场景 客厅" data-action="node-lamp"><svg class="icon"><use href="#i-light"/></svg><span>落地灯</span><span class="hint">场景 / 客厅</span></button>
+      </div>
+      <div class="palette-empty" id="paletteEmpty" hidden>没有匹配的命令</div>
+    </div>
+    <div class="palette-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span class="dot accent"></span><span id="toastText"></span></div>
+
+<script>
+  const root = document.documentElement;
+  const app = document.getElementById('app');
+  const paletteOverlay = document.getElementById('paletteOverlay');
+  const paletteInput = document.getElementById('paletteInput');
+  const paletteEmpty = document.getElementById('paletteEmpty');
+  const paletteRows = Array.from(document.querySelectorAll('.palette-row'));
+  const menuTrigger = document.getElementById('menuTrigger');
+  const appMenu = document.getElementById('appMenu');
+  let paletteIndex = 0;
+  let toastTimer = null;
+  let themeMode = 'dark';
+
+  function setMenuOpen(open) {
+    appMenu.hidden = !open;
+    menuTrigger.setAttribute('aria-expanded', String(open));
+  }
+
+  menuTrigger.addEventListener('click', event => {
+    event.stopPropagation();
+    setMenuOpen(appMenu.hidden);
+  });
+
+  document.getElementById('projectSwitcher').addEventListener('click', () => {
+    showToast('项目切换面板（演示）');
+  });
+
+  document.querySelectorAll('[data-menu-action]').forEach(item => {
+    item.addEventListener('click', () => {
+      const action = item.dataset.menuAction;
+      setMenuOpen(false);
+      if (action === 'build') { switchBottom('build'); showToast('构建已开始（演示）'); return; }
+      if (action === 'report') { switchBottom('build'); showToast('已打开构建报告'); return; }
+      if (action === 'settings') { activateView('settings'); showToast('已打开偏好设置'); return; }
+      if (action === 'shortcuts') { showToast('快捷键面板（演示）'); return; }
+      if (action === 'save') { showToast('场景已保存（演示）'); return; }
+      if (action === 'new') { showToast('新建场景（演示）'); return; }
+      if (action === 'open') { showToast('打开项目（演示）'); return; }
+    });
+  });
+
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.menu-wrap')) setMenuOpen(false);
+  });
+
+  function showToast(text) {
+    const toast = document.getElementById('toast');
+    document.getElementById('toastText').textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+  }
+
+  function applyTheme(mode) {
+    themeMode = mode;
+    const resolved = mode === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : mode;
+    root.dataset.theme = resolved;
+    document.querySelectorAll('[data-theme-set]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.themeSet === mode);
+    });
+  }
+
+  function setDensity(mode) {
+    root.dataset.density = mode;
+    document.querySelectorAll('[data-density-set]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.densitySet === mode);
+    });
+  }
+
+  function setAccent(mode) {
+    root.dataset.accent = mode;
+    document.querySelectorAll('[data-accent-set]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.accentSet === mode);
+    });
+  }
+
+  function activateView(name) {
+    document.querySelectorAll('.rail-btn[data-view]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.view === name);
+    });
+    document.querySelectorAll('.left-view').forEach(view => {
+      view.hidden = view.dataset.viewPanel !== name;
+    });
+  }
+
+  function switchBottom(name) {
+    document.querySelectorAll('.bottom-tab').forEach(tab => {
+      tab.classList.toggle('active', tab.dataset.bottom === name);
+    });
+    document.querySelectorAll('.bottom-view').forEach(view => {
+      view.hidden = view.dataset.bottomPanel !== name;
+    });
+  }
+
+  function setRenderer(mode) {
+    document.querySelectorAll('[data-renderer]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.renderer === mode);
+    });
+    const draft = mode === 'draft';
+    document.getElementById('draftBadge').hidden = !draft;
+    document.getElementById('viewportStage').classList.toggle('draft', draft);
+    showToast(draft ? '已切换到草稿视口' : '已切换到保真视口');
+  }
+
+  function openPalette() {
+    paletteOverlay.hidden = false;
+    paletteInput.value = '';
+    filterPalette('');
+    paletteInput.focus();
+    paletteIndex = 0;
+    updatePaletteSelection();
+  }
+
+  function closePalette() {
+    paletteOverlay.hidden = true;
+  }
+
+  function visiblePaletteRows() {
+    return paletteRows.filter(row => !row.hidden && !row.closest('.palette-group').hidden);
+  }
+
+  function updatePaletteSelection() {
+    const rows = visiblePaletteRows();
+    rows.forEach((row, i) => row.classList.toggle('selected', i === paletteIndex));
+    if (rows[paletteIndex]) {
+      rows[paletteIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function filterPalette(query) {
+    const q = query.trim().toLowerCase();
+    paletteRows.forEach(row => {
+      const match = !q || row.dataset.label.toLowerCase().includes(q) || row.textContent.toLowerCase().includes(q);
+      row.hidden = !match;
+    });
+    document.querySelectorAll('.palette-group').forEach(group => {
+      group.hidden = !Array.from(group.querySelectorAll('.palette-row')).some(row => !row.hidden);
+    });
+    paletteEmpty.hidden = visiblePaletteRows().length > 0;
+    paletteIndex = 0;
+    updatePaletteSelection();
+  }
+
+  function executeAction(action) {
+    closePalette();
+    if (action === 'build') { switchBottom('build'); showToast('构建已开始（演示）'); return; }
+    if (action === 'report') { switchBottom('build'); showToast('已打开构建报告'); return; }
+    if (action === 'renderer') {
+      const draft = document.querySelector('[data-renderer="draft"]').classList.contains('active');
+      setRenderer(draft ? 'faithful' : 'draft');
+      return;
+    }
+    if (action === 'focus') {
+      app.classList.toggle('focus');
+      showToast(app.classList.contains('focus') ? '已进入专注模式 · Esc 退出' : '已退出专注模式');
+      return;
+    }
+    if (action === 'theme') {
+      applyTheme(themeMode === 'dark' ? 'light' : 'dark');
+      showToast('已切换到' + (themeMode === 'light' ? '浅色' : '深色') + '主题');
+      return;
+    }
+    if (action === 'lod') { switchBottom('jobs'); showToast('已排队：lod-sofa-01（演示）'); return; }
+    if (action === 'node-sofa') { selectNode('sofa'); showToast('已定位到 沙发-01'); return; }
+    if (action === 'node-lamp') { selectNode('lamp'); showToast('已定位到 落地灯'); return; }
+  }
+
+  const nodeMap = {
+    sofa: { title: '沙发', type: '网格 · 来自 assets/library/sofa.glb' },
+    table: { title: '茶几', type: '网格 · 来自 assets/library/table.glb' },
+    rug: { title: '地毯', type: '网格 · 来自 assets/library/rug.glb' },
+    lamp: { title: '落地灯', type: '灯光 · 暖白 3200K' }
+  };
+
+  function selectNode(key) {
+    const row = document.querySelector('.tree-row[data-node="' + key + '"]');
+    if (!row) return;
+    document.querySelectorAll('.tree-row').forEach(item => item.classList.remove('selected'));
+    row.classList.add('selected');
+    const info = nodeMap[key];
+    if (info) {
+      document.getElementById('inspectorTitle').textContent = info.title;
+      document.getElementById('inspectorType').textContent = info.type;
+    }
+  }
+
+  document.querySelectorAll('.rail-btn[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => activateView(btn.dataset.view));
+  });
+
+  document.querySelectorAll('.bottom-tab').forEach(tab => {
+    tab.addEventListener('click', () => switchBottom(tab.dataset.bottom));
+  });
+
+  document.querySelectorAll('.section > .section-head').forEach(head => {
+    head.addEventListener('click', () => head.closest('.section').classList.toggle('collapsed'));
+  });
+
+  document.querySelectorAll('.tree-row[data-node]').forEach(row => {
+    row.addEventListener('click', event => {
+      if (event.target.closest('.row-actions') || event.target.closest('.caret')) return;
+      document.querySelectorAll('.tree-row').forEach(item => item.classList.remove('selected'));
+      row.classList.add('selected');
+      const info = nodeMap[row.dataset.node];
+      if (info) {
+        document.getElementById('inspectorTitle').textContent = info.title;
+        document.getElementById('inspectorType').textContent = info.type;
+      }
+    });
+  });
+
+  document.getElementById('treeSearch').addEventListener('input', event => {
+    const q = event.target.value.trim();
+    let shown = 0;
+    document.querySelectorAll('#sceneTree .tree-row').forEach(row => {
+      const name = row.querySelector('.name')?.textContent || '';
+      const match = !q || name.includes(q);
+      row.hidden = !match;
+      if (match) shown += 1;
+    });
+    document.querySelector('.tree-empty').hidden = shown > 0;
+  });
+
+  document.querySelectorAll('[data-renderer]').forEach(btn => {
+    btn.addEventListener('click', () => setRenderer(btn.dataset.renderer));
+  });
+
+  document.querySelectorAll('[data-theme-set]').forEach(btn => {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+  });
+
+  document.querySelectorAll('[data-density-set]').forEach(btn => {
+    btn.addEventListener('click', () => setDensity(btn.dataset.densitySet));
+  });
+
+  document.querySelectorAll('[data-accent-set]').forEach(btn => {
+    btn.addEventListener('click', () => setAccent(btn.dataset.accentSet));
+  });
+
+  document.getElementById('themeToggle').addEventListener('click', () => {
+    applyTheme(themeMode === 'dark' ? 'light' : 'dark');
+    showToast('已切换到' + (themeMode === 'light' ? '浅色' : '深色') + '主题');
+  });
+
+  document.getElementById('openPalette').addEventListener('click', openPalette);
+
+  paletteInput.addEventListener('input', event => filterPalette(event.target.value));
+
+  paletteInput.addEventListener('keydown', event => {
+    const rows = visiblePaletteRows();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      paletteIndex = Math.min(paletteIndex + 1, rows.length - 1);
+      updatePaletteSelection();
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      paletteIndex = Math.max(paletteIndex - 1, 0);
+      updatePaletteSelection();
+    }
+    if (event.key === 'Enter' && rows[paletteIndex]) {
+      event.preventDefault();
+      executeAction(rows[paletteIndex].dataset.action);
+    }
+  });
+
+  paletteRows.forEach(row => {
+    row.addEventListener('click', () => executeAction(row.dataset.action));
+    row.addEventListener('mousemove', () => {
+      const rows = visiblePaletteRows();
+      paletteIndex = rows.indexOf(row);
+      updatePaletteSelection();
+    });
+  });
+
+  paletteOverlay.addEventListener('click', event => {
+    if (event.target === paletteOverlay) closePalette();
+  });
+
+  document.querySelectorAll('[data-win]').forEach(btn => {
+    btn.addEventListener('click', () => showToast('窗口控制仅在桌面编辑器中可用'));
+  });
+
+  document.getElementById('pauseQueue').addEventListener('click', () => showToast('队列已暂停（演示）'));
+
+  document.addEventListener('keydown', event => {
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      paletteOverlay.hidden ? openPalette() : closePalette();
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (!appMenu.hidden) { setMenuOpen(false); return; }
+      if (!paletteOverlay.hidden) { closePalette(); return; }
+      if (app.classList.contains('focus')) {
+        app.classList.remove('focus');
+        showToast('已退出专注模式');
+      }
+      return;
+    }
+    if (mod && event.shiftKey && event.code === 'Backslash') {
+      event.preventDefault();
+      app.classList.toggle('focus');
+      showToast(app.classList.contains('focus') ? '已进入专注模式 · Esc 退出' : '已退出专注模式');
+      return;
+    }
+    if (mod && event.key.toLowerCase() === 'j') {
+      event.preventDefault();
+      app.classList.toggle('bottom-collapsed');
+      return;
+    }
+    if (mod && event.shiftKey && event.key.toLowerCase() === 't') {
+      event.preventDefault();
+      applyTheme(themeMode === 'dark' ? 'light' : 'dark');
+      showToast('已切换到' + (themeMode === 'light' ? '浅色' : '深色') + '主题');
+      return;
+    }
+    if (mod && !event.shiftKey && ['1', '2', '3', '4', '5', '6'].includes(event.key)) {
+      event.preventDefault();
+      const views = ['scene', 'assets', 'build', 'jobs', 'audit', 'ai'];
+      activateView(views[Number(event.key) - 1]);
+      return;
+    }
+    if (mod && event.key === ',') {
+      event.preventDefault();
+      activateView('settings');
+    }
+  });
+
+  applyTheme('dark');
+  setDensity('immersive');
+  setAccent('brass');
+</script>
+</body>
+</html>
