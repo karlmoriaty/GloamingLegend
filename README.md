@@ -11,21 +11,22 @@
 
 ## 项目状态
 
-**M1-A 场景管线与 M1-B C# 场景输入已完成；完整 M1 仍在进行。**
+**M1-A 场景管线、M1-B C# 输入与 M1-C watch 已完成；完整 M1 仍在进行。**
 
-- 决策：20 / 20 已拍板；M1-A C01–C14 与 M1-B B01–B05 已确认。
-- M1-A 验收：287 个测试通过；SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%；样例 GLB 通过 Khronos validator；Native AOT 与托管构建产物字节一致。
-- M1-B 验收：316 个测试通过；SceneModel 当前行覆盖率 97.58%、分支覆盖率 97.20%；C#/JSON 在托管/AOT 下的四份 GLB 均保持 M1-A SHA-256。
+- M1-A：287 个测试通过；M1-B：316 个测试通过。
+- M1-C：341 个测试通过，其中 25 个真实 watch 文件系统/进程测试；同一套 watch 测试还用于 AOT CLI 与随附 SceneHost。
+- SceneModel 分支覆盖率持续由 CI 强制 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 - 网页预览仅为视觉设计展示，不代表 runtime 或交互功能已经实现。
 
-## 场景管线（M1-A + M1-B）
+## 场景管线（M1-A 至 M1-C）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
 .scene.json ────────────────────────────────────────↗
     → SharpGLTF 导出 → GLB + 回读 + Khronos validator
+    ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
 ```
 
 | 路径 | 内容 |
@@ -33,10 +34,10 @@
 | `src/GloamingLegend.SceneModel/` | POCO、SceneDefinition、Builder、严格校验、canonical JSON |
 | `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置几何、namespaced extras |
 | `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
-| `src/GloamingLegend.Cli/` | `gloaming` CLI、子进程编排、win-x64 Native AOT 发布 |
+| `src/GloamingLegend.Cli/` | `gloaming` CLI、watch 状态机、子进程编排、Native AOT |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12 机器可读契约（`schemaVersion = 1`） |
-| `tests/` | xUnit 测试与 coverlet 分支覆盖率配置 |
+| `tests/` | xUnit 测试、真实 watch 进程测试与 coverlet 覆盖率配置 |
 | `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
 | `tools/validate-glb.mjs` | Khronos glTF Validator 封装（Node 24） |
 
@@ -48,14 +49,19 @@ gloaming validate <scene.json|scene.cs> [--format text|json]
 
 gloaming build <scene.json|scene.cs> --output <scene.glb>
     [--diagnostics <diagnostics.json>] [--cache-dir <path>] [--scene-timeout <seconds>]
+
+gloaming watch <scene.json|scene.cs> --output <scene.glb>
+    [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]
 ```
 
-退出码：`0` 成功；`1` 输入、编译或语义校验失败；`2` 用法、I/O、宿主执行或超时失败。
-`build` 先完整校验再生成 GLB，使用同目录临时文件 + 原子替换，失败不会破坏上一份成功产物。
+退出码：`0` 成功或用户停止 watch；`1` 输入、编译或语义校验失败；`2` 用法、I/O、宿主执行或超时失败。
+构建使用同目录临时文件 + 原子替换，失败不会破坏上一份成功产物。
+
+watch 默认 500ms trailing-edge 防抖，串行重建并合并构建期间变化。初始/后续构建失败会保留旧 GLB 并继续监听；删除后可重建恢复。Ctrl+C/Ctrl+Break 正常退出并终止在途 SceneHost 进程树。
 
 C# 输入需要 .NET 10 SDK，并由随 CLI 发布的 `scene-host/` 托管负载编译。默认缓存为 `cache/scene-csharp`，可用 `--cache-dir` 或 `GLOAMING_CACHE_DIR` 覆盖；`GLOAMING_SCENE_HOST` 用于非标准部署和测试。
 
-**安全边界：`.scene.cs` 是以当前用户权限运行的受信任代码，SceneHost 不是沙箱。** 不支持自定义 `.csproj`、额外 NuGet、多文件编译或 watch。
+**安全边界：`.scene.cs` 是以当前用户权限运行的受信任代码，SceneHost 不是沙箱。** 不支持自定义 `.csproj`、额外 NuGet、多文件编译、依赖递归监听或 WebSocket 热更。
 
 ### 构建与测试
 
@@ -88,6 +94,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - `external` 几何只参与 Schema 与资源校验，导出返回 `GL2101`；GLB 不是 SceneModel 的可逆事实源（反向导入归 F14）。
 - 坐标固定右手 Y-up、米、弧度、xyzw 四元数；四元数不静默归一，缩放仅允许正值。
 - C# 场景可包含时间、随机数或 I/O；只有纯样例保证跨次 hash 一致，不对任意 C# 做纯度承诺。
+- watch 只监听主输入文件，不推送浏览器，不提供结构化 JSON 流协议。
 - SharpGLTF 的 extras JSON DOM 存在 IL2026/IL2104/IL3053 分析警告，CLI 中显式抑制并以 AOT 真实执行 + validator 作为运行验收。
 
 ## 文档
@@ -96,8 +103,10 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [决策清单 v0.2](docs/GloamingLegend-Decisions-v0.2.md)
 - [M1-A 实现契约](docs/milestones/M1-A-Implementation-Contract-v0.1.md) / [验收报告](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
 - [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md) / [验收报告](docs/milestones/M1-B-Acceptance-Report-v0.1.md)
+- [M1-C watch 契约](docs/milestones/M1-C-Watch-Contract-v0.1.md) / [验收报告](docs/milestones/M1-C-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
+- [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
 
 ## 命名与包
 

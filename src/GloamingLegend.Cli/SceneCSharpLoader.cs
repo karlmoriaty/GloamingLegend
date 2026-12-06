@@ -5,7 +5,8 @@ namespace GloamingLegend.Cli;
 
 internal static class SceneCSharpLoader
 {
-    internal static SceneDocument Load(string input, string cacheDirectory, int timeoutSeconds)
+    internal static SceneDocument Load(string input, string cacheDirectory, int timeoutSeconds,
+        CancellationToken cancellationToken = default)
     {
         var sourcePath = Path.GetFullPath(input);
         if (!File.Exists(sourcePath))
@@ -28,7 +29,8 @@ internal static class SceneCSharpLoader
         var resultPath = Path.Combine(runDirectory, "result.json");
         try
         {
-            var result = ExecuteHost(hostPath, sourcePath, outputPath, resultPath, cacheRoot, timeoutSeconds);
+            var result = ExecuteHost(hostPath, sourcePath, outputPath, resultPath, cacheRoot, timeoutSeconds,
+                cancellationToken);
             if (result.ExitCode != 0)
             {
                 var diagnostics = ReadDiagnostics(resultPath, result);
@@ -50,7 +52,7 @@ internal static class SceneCSharpLoader
     }
 
     private static HostProcessResult ExecuteHost(string hostPath, string sourcePath, string outputPath,
-        string resultPath, string cacheRoot, int timeoutSeconds)
+        string resultPath, string cacheRoot, int timeoutSeconds, CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -82,17 +84,30 @@ internal static class SceneCSharpLoader
                 $"Unable to start dotnet SceneHost: {exception.Message}");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
+        void KillProcessTree()
+        {
+
+            try
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) { }
+            catch (NotSupportedException) { }
+        }
+        using var cancellationRegistration = cancellationToken.Register(KillProcessTree);
         if (!process.WaitForExit(timeoutSeconds * 1000))
         {
-            process.Kill(entireProcessTree: true);
+            KillProcessTree();
             process.WaitForExit();
             Task.WaitAll(standardOutput, standardError);
             throw Execute(DiagnosticCodes.CSharpTimeout,
                 $"C# scene execution exceeded {timeoutSeconds} seconds; the process tree was terminated.");
         }
         Task.WaitAll(standardOutput, standardError);
+        cancellationToken.ThrowIfCancellationRequested();
         return new HostProcessResult(process.ExitCode, standardOutput.Result, standardError.Result);
     }
 

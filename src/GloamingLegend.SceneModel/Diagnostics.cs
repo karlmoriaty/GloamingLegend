@@ -87,4 +87,6 @@ public static class DiagnosticCodes
     public const string CSharpEntryError = "GL2203";
     public const string CSharpTimeout = "GL2204";
     public const string CSharpHostUnavailable = "GL2205";
+    public const string WatchError = "GL2301";
+    public const string WatchLifecycle = "GL2302";
 }
