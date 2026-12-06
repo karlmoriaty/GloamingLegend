@@ -14,9 +14,9 @@
 - 新增 `gloaming` CLI（`validate` / `build`），语义退出码 0/1/2、JSON 诊断输出、同目录临时文件 + 原子替换、同路径拒绝。
 - 新增 InteriorScene 样例（C# Builder + canonical `interior.scene.json`，覆盖五类节点、三种内置几何、三类灯光与两种相机）。
 - 新增 `schemas/scene.schema.json`（JSON Schema 2020-12）及 POCO↔Schema 防漂移契约测试。
-- 新增 287 个 xUnit 测试（Release 执行），SceneModel 行覆盖率 99.25%、分支覆盖率 98.57%（排除 source-gen 生成代码）。
+- 新增 287 个 xUnit 测试（Release 执行），SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%（排除 source-gen 生成代码）。
 - 新增 Windows CI：locked-mode 还原、Release 测试（TRX + 分支覆盖率）、跨进程确定性 SHA-256 对比、Khronos validator、win-x64 Native AOT 发布与真实执行。
-- 新增 `tools/validate-glb.mjs`（Node 24 + gltf-validator），样例 GLB 0 error / 0 warning；托管与 AOT 构建 GLB 字节一致。
+- 新增 `tools/validate-scene.mjs`（Ajv 2020）与 `tools/validate-glb.mjs`（gltf-validator），Node 24 锁定依赖；样例 Schema 与 GLB 均为 0 error / 0 warning，托管与 AOT 构建 GLB 字节一致。
 - 新增 M1-A 验收报告，记录交付证据、实现期修复与已知风险。
 
 ### BREAKING

@@ -14,7 +14,7 @@
 **M1-A 场景管线已完成；完整 M1 仍在进行。**
 
 - 决策：20 / 20 已拍板；M1-A 的 C01–C14 已于 2026-12-06 全部确认。
-- M1-A 验收：287 个测试全部通过；SceneModel 行覆盖率 99.25%、分支覆盖率 98.57%（排除 source-gen 生成代码）；样例 GLB 通过 Khronos validator（0 error / 0 warning）；win-x64 Native AOT 与托管构建产出字节一致。
+- M1-A 验收：287 个测试全部通过；SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%（排除 source-gen 生成代码）；样例 GLB 通过 Khronos validator（0 error / 0 warning）；win-x64 Native AOT 与托管构建产出字节一致。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 - 网页预览仅为视觉设计展示，不代表 runtime 或交互功能已经实现。
@@ -34,6 +34,7 @@ C# Builder / canonical JSON → SceneModel POCO → 严格校验 + 确定性序�
 | `samples/InteriorScene/` | C# Builder 样例 + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12 机器可读契约（`schemaVersion = 1`） |
 | `tests/` | xUnit 测试与 coverlet 分支覆盖率配置 |
+| `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
 | `tools/validate-glb.mjs` | Khronos glTF Validator 封装（Node 24） |
 
 ### CLI 用法

@@ -11,16 +11,16 @@
 | `dotnet build GloamingLegend.slnx -c Release` | 成功，0 警告 0 错误（`TreatWarningsAsErrors` 开启） |
 | 测试总数 | **287**（SceneModel 248、Gltf 16、Cli 23），全部 Release 执行 |
 | 失败 / 跳过 | 0 / 0 |
-| SceneModel 行覆盖率 | **99.25%** |
-| SceneModel 分支覆盖率 | **98.57%**（门槛 ≥80%） |
+| SceneModel 行覆盖率 | **98.11%** |
+| SceneModel 分支覆盖率 | **97.59%**（门槛 ≥80%） |
 | Khronos validator（样例 GLB） | **0 error / 0 warning**，3 info（info 不属于必须披露的 warning） |
 | win-x64 Native AOT | 发布成功；AOT 二进制真实执行 `validate` / `build` 退出码均为 0 |
 
 ### 覆盖率口径
 
 - 统计使用 `tests/coverlet.runsettings`，排除带 `GeneratedCodeAttribute` 的 System.Text.Json source-gen 代码（`SceneJsonContext`）。这些为序列化样板，不是手写分支逻辑。
-- 不排除生成代码的原始口径为行 83.14% / 分支 76.13%；手写代码中 `SceneValidator` 内部类分支 99.6%、canonical writer 96.6%、serializer 100%、Builder 100%。
-- 唯一低于 90% 的手写项：`SceneValidator` 静态入口类分支 50%，来自诊断排序中 `Path ?? "￿"` 的防御性 null 分支——校验器产生的诊断均带 path，公开 API 无法触发该分支，保留作为防御。
+- 最终报告为 886/903 行、487/499 分支；CI 对 SceneModel 分支覆盖率 <80% 强制失败。
+- 三个测试项目分别保存 TRX 与 Cobertura，避免 solution 级并行测试使用同名文件而覆盖证据。
 
 ## 2. 确定性与 roundtrip 证据
 
@@ -56,6 +56,7 @@
 | F-02 | perspective 无限 zfar 使用 `float.NaN`，SharpGLTF Guard 直接拒绝 | 改用 `float.PositiveInfinity`（SharpGLTF 的无限哨兵），测试验证 zfar 省略且回读正常 |
 | F-03 | `JsonArray.Add<T>` 泛型重载触发 IL3050，AOT 编译失败 | 显式走非泛型 `Add(JsonNode)` 重载 |
 | F-04 | JSON Schema `light.required` 含 `intensity`，与 POCO/canonical 默认省略规则冲突 | required 改为 `["kind"]`，`intensity` 增加 `default: 1`；契约测试防回归 |
+| F-05 | 判别分支禁止字段的显式 `null` 被 POCO 反序列化当作未设置，与 Schema 不一致 | 增加反序列化前形状校验；用 group.geometry=null、sphere.radius=null、box 携带 uri、perspective 携带 xmag、directional 携带锥角五个独立反例验证，均返回 GL1003 和精确 RFC 6901 path |
 
 ## 5. Native AOT 风险处置（契约 C13 / 第 19 条）
 
@@ -79,7 +80,7 @@ tests/GloamingLegend.SceneModel.Tests/  （8 个测试文件 + 工厂）
 tests/GloamingLegend.Gltf.Tests/        （GLB 容器辅助 + 导出测试）
 tests/GloamingLegend.Cli.Tests/         （CLI 与跨进程确定性测试）
 tests/coverlet.runsettings
-tools/validate-glb.mjs
+tools/validate-scene.mjs / tools/validate-glb.mjs
 README.md / CHANGELOG.md / docs/milestones/M1-A-Acceptance-Report-v0.1.md
 ```
 
