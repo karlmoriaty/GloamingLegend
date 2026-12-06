@@ -27,6 +27,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
           dotnet build GloamingLegend.slnx -c Release --no-restore | Tee-Object artifacts/build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
