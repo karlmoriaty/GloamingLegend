@@ -11,11 +11,11 @@
 
 ## 项目状态
 
-**M1-A 已完成；M1-B C# 场景入口实施中；完整 M1 尚未完成。**
+**M1-A 场景管线与 M1-B C# 场景输入已完成；完整 M1 仍在进行。**
 
 - 决策：20 / 20 已拍板；M1-A C01–C14 与 M1-B B01–B05 已确认。
 - M1-A 验收：287 个测试通过；SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%；样例 GLB 通过 Khronos validator；Native AOT 与托管构建产物字节一致。
-- M1-B 当前本地验收：316 个测试通过；C# 与 JSON 样例的 GLB 均保持 M1-A SHA-256。
+- M1-B 验收：316 个测试通过；SceneModel 当前行覆盖率 97.58%、分支覆盖率 97.20%；C#/JSON 在托管/AOT 下的四份 GLB 均保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 - 网页预览仅为视觉设计展示，不代表 runtime 或交互功能已经实现。
@@ -95,7 +95,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [PRD v0.4](docs/GloamingLegend-PRD-v0.4.md)
 - [决策清单 v0.2](docs/GloamingLegend-Decisions-v0.2.md)
 - [M1-A 实现契约](docs/milestones/M1-A-Implementation-Contract-v0.1.md) / [验收报告](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
-- [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md)
+- [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md) / [验收报告](docs/milestones/M1-B-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 
