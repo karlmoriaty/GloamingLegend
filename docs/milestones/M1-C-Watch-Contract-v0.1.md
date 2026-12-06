@@ -1,6 +1,6 @@
-# M1-C watch 本地重建实现契约 v0.1（待确认）
+# M1-C watch 本地重建实现契约 v0.1
 
-> 状态：**待用户确认；确认前不实现功能代码**  
+> 状态：**已确认（2026-12-06，W01–W10 全部确认）**
 > 上游：PRD F4、M1-A/M1-B、ADR-015/016  
 > 分支：`m1-c-watch`  
 > 估算：40h；独立 PR。
@@ -72,7 +72,7 @@ watcher 创建失败、输出目录无法创建等启动执行错误退出 2。
 
 ## 5. 事件与防抖状态机
 
-监听 `Changed`、`Created`、`Renamed`；NotifyFilter 至少包含 LastWrite、FileName、Size、CreationTime。
+监听 `Changed`、`Created`、`Deleted`、`Renamed`；NotifyFilter 至少包含 LastWrite、FileName、Size、CreationTime。
 
 - 所有事件先规范化目标路径，只接受与主输入相同的文件。
 - 每次有效事件重置 500ms trailing-edge timer。

@@ -22,6 +22,9 @@
 - 新增 C# 编译缓存（源码/路径/SceneModel/runtime 联合 hash）、并发锁、损坏重建、60 秒默认超时与进程树终止。
 - C# 编译诊断支持原始 CS 错误码、绝对文件路径和 1-based 行列；执行/宿主错误使用 GL2202–GL2205。
 - 新增 29 个 C# 场景契约/集成测试，覆盖并发缓存、2MiB 双向输出、异常协议、超时和失败原子性；C# 与 JSON 样例 GLB 哈希保持 M1-A 基线。
+- 新增 M1-C `gloaming watch`：单输入监听、500ms trailing-edge 防抖、串行重建、变化合并、删除/重建恢复和失败保留旧 GLB。
+- watch 支持 Ctrl+C/Ctrl+Break 正常退出，Windows 原生控制台处理会启用进程组 Ctrl+C 并终止在途 SceneHost 进程树。
+- 新增 25 个真实 watch 文件系统/进程测试，包括原子保存、慢构建串行、watcher Error 恢复及 AOT CLI/SceneHost 复用验收。
 
 ### BREAKING
 

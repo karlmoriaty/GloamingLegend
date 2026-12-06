@@ -26,6 +26,7 @@ public static class GloamingCli
             {
                 "validate" => Validate(args.Skip(1).ToArray(), standardOutput),
                 "build" => Build(args.Skip(1).ToArray(), standardOutput),
+                "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
         }
@@ -55,6 +56,81 @@ public static class GloamingCli
             standardError.WriteLine($"GL2002: {exception.GetType().Name}: {exception.Message}");
             return 2;
         }
+    }
+
+    private static int Watch(string[] args, TextWriter output, TextWriter error)
+    {
+        string? input = null;
+        string? outputPath = null;
+        var cacheDirectory = DefaultCacheDirectory();
+        var timeoutSeconds = 60;
+        var debounceMilliseconds = 500;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--output" or "-o":
+                    outputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--cache-dir":
+                    cacheDirectory = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--scene-timeout":
+                    timeoutSeconds = ParseTimeout(RequireValue(args, ref index, "--scene-timeout"));
+                    break;
+                case "--debounce-ms":
+                    debounceMilliseconds = ParseDebounce(RequireValue(args, ref index, "--debounce-ms"));
+                    break;
+                default:
+                    if (args[index].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException($"Unknown option '{args[index]}'.");
+                    }
+                    if (input is not null) throw new ArgumentException("watch accepts exactly one scene file.");
+                    input = args[index];
+                    break;
+            }
+        }
+        if (input is null || outputPath is null)
+        {
+            throw new ArgumentException("watch requires a scene file and --output.");
+        }
+        if (!Path.GetExtension(outputPath).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Watch output must use the .glb extension.");
+        }
+        if (Path.GetFullPath(input).Equals(Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Input and output paths must be different.");
+        }
+        var extension = Path.GetExtension(input);
+        if (!extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SceneValidationException([new SceneDiagnostic(
+                DiagnosticCodes.CSharpInputError, DiagnosticSeverity.Error,
+                $"Unsupported scene extension '{extension}'; expected .json or .cs.", null)]);
+        }
+        if (!File.Exists(input))
+        {
+            throw new SceneValidationException([new SceneDiagnostic(
+                DiagnosticCodes.CSharpInputError, DiagnosticSeverity.Error,
+                $"Scene file '{Path.GetFullPath(input)}' was not found.", null)
+            {
+                File = Path.GetFullPath(input),
+            }]);
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        using var consoleCancellation = ConsoleCancellation.Register(cancellation);
+        return WatchRunner.Run(new WatchOptions
+        {
+            Input = input,
+            Output = outputPath,
+            CacheDirectory = cacheDirectory,
+            TimeoutSeconds = timeoutSeconds,
+            DebounceMilliseconds = debounceMilliseconds,
+        }, output, error, cancellation.Token);
     }
 
     private static int Validate(string[] args, TextWriter output)
@@ -178,13 +254,14 @@ public static class GloamingCli
         }
     }
 
-    private static SceneDocument LoadScene(string input, string cacheDirectory, int timeoutSeconds)
+    internal static SceneDocument LoadScene(string input, string cacheDirectory, int timeoutSeconds,
+        CancellationToken cancellationToken = default)
     {
         var extension = Path.GetExtension(input);
         if (extension.Equals(".json", StringComparison.OrdinalIgnoreCase)) return SceneJsonSerializer.Load(input);
         if (extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            return SceneCSharpLoader.Load(input, cacheDirectory, timeoutSeconds);
+            return SceneCSharpLoader.Load(input, cacheDirectory, timeoutSeconds, cancellationToken);
         }
         throw new SceneValidationException([new SceneDiagnostic(
             DiagnosticCodes.CSharpInputError,
@@ -208,13 +285,23 @@ public static class GloamingCli
         return seconds;
     }
 
+    private static int ParseDebounce(string value)
+    {
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds)
+            || milliseconds is < 50 or > 10000)
+        {
+            throw new ArgumentException("--debounce-ms must be an integer between 50 and 10000.");
+        }
+        return milliseconds;
+    }
+
     private static string RequireValue(string[] args, ref int index, string option)
     {
         if (++index >= args.Length) throw new ArgumentException($"{option} requires a value.");
         return args[index];
     }
 
-    private static void WriteDiagnostics(TextWriter output, IEnumerable<SceneDiagnostic> diagnostics)
+    internal static void WriteDiagnostics(TextWriter output, IEnumerable<SceneDiagnostic> diagnostics)
     {
         foreach (var diagnostic in diagnostics)
         {
@@ -230,7 +317,7 @@ public static class GloamingCli
         }
     }
 
-    private static void WriteAllBytesAtomically(string path, byte[] bytes)
+    internal static void WriteAllBytesAtomically(string path, byte[] bytes)
     {
         WriteAtomically(path, temporary => File.WriteAllBytes(temporary, bytes));
     }
@@ -259,9 +346,11 @@ public static class GloamingCli
 
     private static void WriteHelp(TextWriter output)
     {
-        output.WriteLine("GloamingLegend scene pipeline (M1-B)");
+        output.WriteLine("GloamingLegend scene pipeline (M1-C)");
         output.WriteLine("  gloaming validate <scene.json|scene.cs> [--format text|json] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming build <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
+        output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
+        output.WriteLine("      [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
     }
 }

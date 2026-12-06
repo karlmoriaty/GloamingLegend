@@ -40,13 +40,13 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
-    public void HelpListsOnlyImplementedCommands()
+    public void HelpListsImplementedCommands()
     {
         var (exit, stdout, _) = RunCli("--help");
         Assert.Equal(0, exit);
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
-        Assert.DoesNotContain("watch", stdout, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class GloamingCliTests
     [Fact]
     public void UnknownCommandReturnsUsageError()
     {
-        var (exit, _, stderr) = RunCli("watch", "scene.json");
+        var (exit, _, stderr) = RunCli("unknown-command");
         Assert.Equal(2, exit);
         Assert.Contains("Unknown command", stderr, StringComparison.Ordinal);
     }
