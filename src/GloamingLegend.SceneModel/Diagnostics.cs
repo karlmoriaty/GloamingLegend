@@ -9,7 +9,17 @@ public sealed record SceneDiagnostic(
     string Code,
     DiagnosticSeverity Severity,
     string Message,
-    string? Path);
+    string? Path)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? File { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Line { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Column { get; init; }
+}
 
 public sealed class SceneValidationException : Exception
 {
@@ -72,4 +82,9 @@ public static class DiagnosticCodes
     public const string IoError = "GL2001";
     public const string ExportError = "GL2002";
     public const string UnsupportedCapability = "GL2101";
+    public const string CSharpInputError = "GL2200";
+    public const string CSharpExecutionError = "GL2202";
+    public const string CSharpEntryError = "GL2203";
+    public const string CSharpTimeout = "GL2204";
+    public const string CSharpHostUnavailable = "GL2205";
 }

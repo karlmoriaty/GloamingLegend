@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
@@ -30,8 +31,13 @@ public static class GloamingCli
         }
         catch (SceneValidationException exception)
         {
-            WriteDiagnostics(standardError, exception.Diagnostics, false);
+            WriteDiagnostics(standardError, exception.Diagnostics);
             return 1;
+        }
+        catch (SceneCSharpExecutionException exception)
+        {
+            WriteDiagnostics(standardError, exception.Diagnostics);
+            return 2;
         }
         catch (ArgumentException exception)
         {
@@ -55,12 +61,22 @@ public static class GloamingCli
     {
         string? input = null;
         var format = "text";
+        var cacheDirectory = DefaultCacheDirectory();
+        var timeoutSeconds = 60;
         for (var index = 0; index < args.Length; index++)
         {
             if (args[index] == "--format")
             {
                 format = RequireValue(args, ref index, "--format");
                 if (format is not "text" and not "json") throw new ArgumentException("--format must be text or json.");
+            }
+            else if (args[index] == "--cache-dir")
+            {
+                cacheDirectory = RequireValue(args, ref index, "--cache-dir");
+            }
+            else if (args[index] == "--scene-timeout")
+            {
+                timeoutSeconds = ParseTimeout(RequireValue(args, ref index, "--scene-timeout"));
             }
             else if (args[index].StartsWith("-", StringComparison.Ordinal))
             {
@@ -79,7 +95,7 @@ public static class GloamingCli
 
         try
         {
-            var scene = SceneJsonSerializer.Load(input);
+            var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
             if (format == "json") output.Write("[]\n");
             else output.WriteLine($"Valid: {Path.GetFullPath(input)} ({scene.Nodes.Count} nodes, {scene.Materials.Count} materials)");
             return 0;
@@ -89,6 +105,11 @@ public static class GloamingCli
             output.Write(SceneJsonSerializer.SerializeDiagnostics(exception.Diagnostics));
             return 1;
         }
+        catch (SceneCSharpExecutionException exception) when (format == "json")
+        {
+            output.Write(SceneJsonSerializer.SerializeDiagnostics(exception.Diagnostics));
+            return 2;
+        }
     }
 
     private static int Build(string[] args, TextWriter output)
@@ -96,6 +117,8 @@ public static class GloamingCli
         string? input = null;
         string? outputPath = null;
         string? diagnosticsPath = null;
+        var cacheDirectory = DefaultCacheDirectory();
+        var timeoutSeconds = 60;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -105,6 +128,12 @@ public static class GloamingCli
                     break;
                 case "--diagnostics":
                     diagnosticsPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--cache-dir":
+                    cacheDirectory = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--scene-timeout":
+                    timeoutSeconds = ParseTimeout(RequireValue(args, ref index, "--scene-timeout"));
                     break;
                 default:
                     if (args[index].StartsWith("-", StringComparison.Ordinal))
@@ -128,7 +157,7 @@ public static class GloamingCli
 
         try
         {
-            var scene = SceneJsonSerializer.Load(input);
+            var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
             var bytes = GltfExporter.Export(scene);
             WriteAllBytesAtomically(outputPath, bytes);
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -142,6 +171,41 @@ public static class GloamingCli
             WriteTextAtomically(diagnosticsPath, SceneJsonSerializer.SerializeDiagnostics(exception.Diagnostics));
             throw;
         }
+        catch (SceneCSharpExecutionException exception) when (diagnosticsPath is not null)
+        {
+            WriteTextAtomically(diagnosticsPath, SceneJsonSerializer.SerializeDiagnostics(exception.Diagnostics));
+            throw;
+        }
+    }
+
+    private static SceneDocument LoadScene(string input, string cacheDirectory, int timeoutSeconds)
+    {
+        var extension = Path.GetExtension(input);
+        if (extension.Equals(".json", StringComparison.OrdinalIgnoreCase)) return SceneJsonSerializer.Load(input);
+        if (extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return SceneCSharpLoader.Load(input, cacheDirectory, timeoutSeconds);
+        }
+        throw new SceneValidationException([new SceneDiagnostic(
+            DiagnosticCodes.CSharpInputError,
+            DiagnosticSeverity.Error,
+            $"Unsupported scene extension '{extension}'; expected .json or .cs.",
+            null)]);
+    }
+
+    private static string DefaultCacheDirectory()
+    {
+        return Environment.GetEnvironmentVariable("GLOAMING_CACHE_DIR") ?? "cache/scene-csharp";
+    }
+
+    private static int ParseTimeout(string value)
+    {
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            || seconds is < 1 or > 600)
+        {
+            throw new ArgumentException("--scene-timeout must be an integer between 1 and 600.");
+        }
+        return seconds;
     }
 
     private static string RequireValue(string[] args, ref int index, string option)
@@ -150,16 +214,19 @@ public static class GloamingCli
         return args[index];
     }
 
-    private static void WriteDiagnostics(TextWriter output, IEnumerable<SceneDiagnostic> diagnostics, bool json)
+    private static void WriteDiagnostics(TextWriter output, IEnumerable<SceneDiagnostic> diagnostics)
     {
-        if (json)
-        {
-            output.Write(SceneJsonSerializer.SerializeDiagnostics(diagnostics));
-            return;
-        }
         foreach (var diagnostic in diagnostics)
         {
-            output.WriteLine($"{diagnostic.Code} {diagnostic.Path}: {diagnostic.Message}");
+            if (diagnostic.File is not null)
+            {
+                output.WriteLine($"{diagnostic.File}({diagnostic.Line ?? 0},{diagnostic.Column ?? 0}): "
+                    + $"{diagnostic.Code} {diagnostic.Message}");
+            }
+            else
+            {
+                output.WriteLine($"{diagnostic.Code} {diagnostic.Path}: {diagnostic.Message}");
+            }
         }
     }
 
@@ -192,8 +259,9 @@ public static class GloamingCli
 
     private static void WriteHelp(TextWriter output)
     {
-        output.WriteLine("GloamingLegend scene pipeline (M1-A)");
-        output.WriteLine("  gloaming validate <scene.scene.json> [--format text|json]");
-        output.WriteLine("  gloaming build <scene.scene.json> --output <scene.glb> [--diagnostics <diagnostics.json>]");
+        output.WriteLine("GloamingLegend scene pipeline (M1-B)");
+        output.WriteLine("  gloaming validate <scene.json|scene.cs> [--format text|json] [--cache-dir <path>] [--scene-timeout <seconds>]");
+        output.WriteLine("  gloaming build <scene.json|scene.cs> --output <scene.glb>");
+        output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
     }
 }

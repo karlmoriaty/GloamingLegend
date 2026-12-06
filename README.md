@@ -11,27 +11,30 @@
 
 ## 项目状态
 
-**M1-A 场景管线已完成；完整 M1 仍在进行。**
+**M1-A 已完成；M1-B C# 场景入口实施中；完整 M1 尚未完成。**
 
-- 决策：20 / 20 已拍板；M1-A 的 C01–C14 已于 2026-12-06 全部确认。
-- M1-A 验收：287 个测试全部通过；SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%（排除 source-gen 生成代码）；样例 GLB 通过 Khronos validator（0 error / 0 warning）；win-x64 Native AOT 与托管构建产出字节一致。
+- 决策：20 / 20 已拍板；M1-A C01–C14 与 M1-B B01–B05 已确认。
+- M1-A 验收：287 个测试通过；SceneModel 行覆盖率 98.11%、分支覆盖率 97.59%；样例 GLB 通过 Khronos validator；Native AOT 与托管构建产物字节一致。
+- M1-B 当前本地验收：316 个测试通过；C# 与 JSON 样例的 GLB 均保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 - 网页预览仅为视觉设计展示，不代表 runtime 或交互功能已经实现。
 
-## M1-A 场景管线
+## 场景管线（M1-A + M1-B）
 
 ```text
-C# Builder / canonical JSON → SceneModel POCO → 严格校验 + 确定性序列化
+.scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
+.scene.json ────────────────────────────────────────↗
     → SharpGLTF 导出 → GLB + 回读 + Khronos validator
 ```
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/GloamingLegend.SceneModel/` | POCO、Builder、严格校验（GL1xxx 诊断）、canonical JSON |
-| `src/GloamingLegend.Gltf/` | SharpGLTF 导出、box/plane/sphere 内置几何、namespaced extras |
-| `src/GloamingLegend.Cli/` | `gloaming` CLI，win-x64 Native AOT 发布 |
-| `samples/InteriorScene/` | C# Builder 样例 + canonical `interior.scene.json` |
+| `src/GloamingLegend.SceneModel/` | POCO、SceneDefinition、Builder、严格校验、canonical JSON |
+| `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置几何、namespaced extras |
+| `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
+| `src/GloamingLegend.Cli/` | `gloaming` CLI、子进程编排、win-x64 Native AOT 发布 |
+| `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12 机器可读契约（`schemaVersion = 1`） |
 | `tests/` | xUnit 测试与 coverlet 分支覆盖率配置 |
 | `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
@@ -40,13 +43,19 @@ C# Builder / canonical JSON → SceneModel POCO → 严格校验 + 确定性序�
 ### CLI 用法
 
 ```text
-gloaming validate <scene.scene.json> [--format text|json]
-gloaming build <scene.scene.json> --output <scene.glb> [--diagnostics <diagnostics.json>]
+gloaming validate <scene.json|scene.cs> [--format text|json]
+    [--cache-dir <path>] [--scene-timeout <seconds>]
+
+gloaming build <scene.json|scene.cs> --output <scene.glb>
+    [--diagnostics <diagnostics.json>] [--cache-dir <path>] [--scene-timeout <seconds>]
 ```
 
-退出码：`0` 成功；`1` 输入/JSON/Schema/资源/语义校验失败；`2` 用法错误、I/O 或导出执行失败。
+退出码：`0` 成功；`1` 输入、编译或语义校验失败；`2` 用法、I/O、宿主执行或超时失败。
 `build` 先完整校验再生成 GLB，使用同目录临时文件 + 原子替换，失败不会破坏上一份成功产物。
-本切片不提供 `watch`，也不直接编译 `.scene.cs`（见实现契约偏离 D-M1A-01/02）。
+
+C# 输入需要 .NET 10 SDK，并由随 CLI 发布的 `scene-host/` 托管负载编译。默认缓存为 `cache/scene-csharp`，可用 `--cache-dir` 或 `GLOAMING_CACHE_DIR` 覆盖；`GLOAMING_SCENE_HOST` 用于非标准部署和测试。
+
+**安全边界：`.scene.cs` 是以当前用户权限运行的受信任代码，SceneHost 不是沙箱。** 不支持自定义 `.csproj`、额外 NuGet、多文件编译或 watch。
 
 ### 构建与测试
 
@@ -62,6 +71,10 @@ dotnet test GloamingLegend.slnx -c Release --settings tests/coverlet.runsettings
 # 重建样例 canonical JSON（输出应与仓库样例字节一致）
 dotnet run --project samples/InteriorScene -c Release -- <output.scene.json>
 
+# 从 C# 场景直接构建 GLB
+dotnet exec src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll build `
+  samples/InteriorScene/interior.scene.cs --output artifacts/interior.glb
+
 # Khronos GLB 合规校验
 npm ci
 node tools/validate-glb.mjs <scene.glb> [report.json]
@@ -74,15 +87,17 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 
 - `external` 几何只参与 Schema 与资源校验，导出返回 `GL2101`；GLB 不是 SceneModel 的可逆事实源（反向导入归 F14）。
 - 坐标固定右手 Y-up、米、弧度、xyzw 四元数；四元数不静默归一，缩放仅允许正值。
-- SharpGLTF 的 extras JSON DOM 存在 IL2026/IL2104/IL3053 分析警告，CLI 中显式抑制并以 AOT 真实执行 + validator 作为运行验收（详见验收报告）。
+- C# 场景可包含时间、随机数或 I/O；只有纯样例保证跨次 hash 一致，不对任意 C# 做纯度承诺。
+- SharpGLTF 的 extras JSON DOM 存在 IL2026/IL2104/IL3053 分析警告，CLI 中显式抑制并以 AOT 真实执行 + validator 作为运行验收。
 
 ## 文档
 
 - [PRD v0.4](docs/GloamingLegend-PRD-v0.4.md)
 - [决策清单 v0.2](docs/GloamingLegend-Decisions-v0.2.md)
-- [M1-A 实现契约 v0.1](docs/milestones/M1-A-Implementation-Contract-v0.1.md)
-- [M1-A 验收报告 v0.1](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
+- [M1-A 实现契约](docs/milestones/M1-A-Implementation-Contract-v0.1.md) / [验收报告](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
+- [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
+- [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 
 ## 命名与包
 

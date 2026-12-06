@@ -84,6 +84,17 @@ public static class SceneJsonSerializer
         return JsonSerializer.Serialize(diagnostics.ToArray(), SceneJsonContext.Default.SceneDiagnosticArray) + "\n";
     }
 
+    public static string SerializeExecutionResult(SceneExecutionResult result)
+    {
+        return JsonSerializer.Serialize(result, SceneJsonContext.Default.SceneExecutionResult) + "\n";
+    }
+
+    public static SceneExecutionResult DeserializeExecutionResult(string json)
+    {
+        return JsonSerializer.Deserialize(json, SceneJsonContext.Default.SceneExecutionResult)
+            ?? throw new JsonException("SceneHost result cannot be null.");
+    }
+
     private static SceneValidationException Error(string code, string message, string? path, Exception? inner = null)
     {
         var diagnostic = new SceneDiagnostic(code, DiagnosticSeverity.Error, message, path);
@@ -130,4 +141,5 @@ public static class SceneJsonSerializer
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(SceneDocument))]
 [JsonSerializable(typeof(SceneDiagnostic[]))]
+[JsonSerializable(typeof(SceneExecutionResult))]
 internal sealed partial class SceneJsonContext : JsonSerializerContext;

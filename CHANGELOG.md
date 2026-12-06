@@ -18,6 +18,10 @@
 - 新增 Windows CI：locked-mode 还原、Release 测试（TRX + 分支覆盖率）、跨进程确定性 SHA-256 对比、Khronos validator、win-x64 Native AOT 发布与真实执行。
 - 新增 `tools/validate-scene.mjs`（Ajv 2020）与 `tools/validate-glb.mjs`（gltf-validator），Node 24 锁定依赖；样例 Schema 与 GLB 均为 0 error / 0 warning，托管与 AOT 构建 GLB 字节一致。
 - 新增 M1-A 验收报告，记录交付证据、实现期修复与已知风险。
+- 新增 M1-B `SceneDefinition` 与 `.scene.cs` 输入；AOT CLI 通过托管 SceneHost 子进程执行 Roslyn 编译和场景入口。
+- 新增 C# 编译缓存（源码/路径/SceneModel/runtime 联合 hash）、并发锁、损坏重建、60 秒默认超时与进程树终止。
+- C# 编译诊断支持原始 CS 错误码、绝对文件路径和 1-based 行列；执行/宿主错误使用 GL2202–GL2205。
+- 新增 29 个 C# 场景契约/集成测试，覆盖并发缓存、2MiB 双向输出、异常协议、超时和失败原子性；C# 与 JSON 样例 GLB 哈希保持 M1-A 基线。
 
 ### BREAKING
 
