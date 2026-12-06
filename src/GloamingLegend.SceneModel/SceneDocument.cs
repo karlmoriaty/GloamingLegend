@@ -1,0 +1,121 @@
+using System.Text.Json.Serialization;
+
+namespace GloamingLegend.SceneModel;
+
+public sealed class SceneDocument
+{
+    public required int SchemaVersion { get; set; } = SceneSchema.CurrentVersion;
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public required IReadOnlyList<SceneNode> Nodes { get; set; } = [];
+    public required IReadOnlyList<Material> Materials { get; set; } = [];
+    public required EnvironmentSettings Environment { get; set; } = new();
+}
+
+public sealed class SceneNode
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public required NodeKind Kind { get; set; }
+    public string? ParentId { get; set; }
+    public Transform Transform { get; set; } = new();
+    public GeometryRef? Geometry { get; set; }
+    public string? MaterialId { get; set; }
+    public LightSettings? Light { get; set; }
+    public CameraSettings? Camera { get; set; }
+    public IReadOnlyList<string> Tags { get; set; } = [];
+    public bool Opaque { get; set; }
+    public IReadOnlyList<Anchor> Anchors { get; set; } = [];
+    public IReadOnlyList<SlotReference> Slots { get; set; } = [];
+}
+
+public sealed class Transform
+{
+    public IReadOnlyList<double> Translation { get; set; } = [0, 0, 0];
+    public IReadOnlyList<double> Rotation { get; set; } = [0, 0, 0, 1];
+    public IReadOnlyList<double> Scale { get; set; } = [1, 1, 1];
+}
+
+public sealed class GeometryRef
+{
+    public required GeometryKind Kind { get; set; }
+    public IReadOnlyList<double>? Size { get; set; }
+    public double? Radius { get; set; }
+    public int? Segments { get; set; }
+    public string? Uri { get; set; }
+    public string? Node { get; set; }
+}
+
+public sealed class Material
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public IReadOnlyList<double> BaseColor { get; set; } = [1, 1, 1, 1];
+    public double Metallic { get; set; }
+    public double Roughness { get; set; } = 1;
+    public IReadOnlyList<double> Emissive { get; set; } = [0, 0, 0];
+    public bool DoubleSided { get; set; }
+    public AlphaMode AlphaMode { get; set; }
+    public double? AlphaCutoff { get; set; }
+}
+
+public sealed class LightSettings
+{
+    public required LightKind Kind { get; set; }
+    public IReadOnlyList<double> Color { get; set; } = [1, 1, 1];
+    public double Intensity { get; set; } = 1;
+    public double? Range { get; set; }
+    public double? InnerConeAngle { get; set; }
+    public double? OuterConeAngle { get; set; }
+}
+
+public sealed class CameraSettings
+{
+    public required CameraKind Kind { get; set; }
+    public double? AspectRatio { get; set; }
+    public double? Yfov { get; set; }
+    public double? Znear { get; set; }
+    public double? Zfar { get; set; }
+    public double? Xmag { get; set; }
+    public double? Ymag { get; set; }
+}
+
+public sealed class EnvironmentSettings
+{
+    public IReadOnlyList<double> BackgroundColor { get; set; } = [0.02, 0.022, 0.025];
+    public IReadOnlyList<double> AmbientColor { get; set; } = [1, 1, 1];
+    public double AmbientIntensity { get; set; } = 0.2;
+}
+
+public sealed class Anchor
+{
+    public required string Name { get; set; }
+    public IReadOnlyList<double> Translation { get; set; } = [0, 0, 0];
+    public IReadOnlyList<double> Rotation { get; set; } = [0, 0, 0, 1];
+}
+
+public sealed class SlotReference
+{
+    public required string Name { get; set; }
+    public required string TargetNodeId { get; set; }
+}
+
+public static class SceneSchema
+{
+    public const int CurrentVersion = 1;
+}
+
+[JsonConverter(typeof(LowercaseEnumConverter<NodeKind>))]
+public enum NodeKind { Group, Mesh, Light, Camera, Anchor }
+
+[JsonConverter(typeof(LowercaseEnumConverter<GeometryKind>))]
+public enum GeometryKind { Box, Plane, Sphere, External }
+
+[JsonConverter(typeof(LowercaseEnumConverter<AlphaMode>))]
+public enum AlphaMode { Opaque, Mask, Blend }
+
+[JsonConverter(typeof(LowercaseEnumConverter<LightKind>))]
+public enum LightKind { Directional, Point, Spot }
+
+[JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
+public enum CameraKind { Perspective, Orthographic }

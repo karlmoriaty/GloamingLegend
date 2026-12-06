@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/InteriorScene/InteriorScene.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/GloamingLegend.Cli/GloamingLegend.Cli.csproj" />
+    <Project Path="src/GloamingLegend.Gltf/GloamingLegend.Gltf.csproj" />
+    <Project Path="src/GloamingLegend.SceneModel/GloamingLegend.SceneModel.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GloamingLegend.Cli.Tests/GloamingLegend.Cli.Tests.csproj" />
+    <Project Path="tests/GloamingLegend.Gltf.Tests/GloamingLegend.Gltf.Tests.csproj" />
+    <Project Path="tests/GloamingLegend.SceneModel.Tests/GloamingLegend.SceneModel.Tests.csproj" />
+  </Folder>
+</Solution>

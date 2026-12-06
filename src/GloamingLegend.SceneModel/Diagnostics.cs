@@ -1,0 +1,75 @@
+using System.Text.Json.Serialization;
+
+namespace GloamingLegend.SceneModel;
+
+[JsonConverter(typeof(LowercaseEnumConverter<DiagnosticSeverity>))]
+public enum DiagnosticSeverity { Error, Warning }
+
+public sealed record SceneDiagnostic(
+    string Code,
+    DiagnosticSeverity Severity,
+    string Message,
+    string? Path);
+
+public sealed class SceneValidationException : Exception
+{
+    public SceneValidationException(IEnumerable<SceneDiagnostic> diagnostics)
+        : base("Scene validation failed.")
+    {
+        Diagnostics = diagnostics.ToArray();
+        if (Diagnostics.Count == 0)
+        {
+            throw new ArgumentException("At least one diagnostic is required.", nameof(diagnostics));
+        }
+    }
+
+    public IReadOnlyList<SceneDiagnostic> Diagnostics { get; }
+}
+
+public sealed class ValidationResult
+{
+    internal ValidationResult(IReadOnlyList<SceneDiagnostic> diagnostics)
+    {
+        Diagnostics = diagnostics;
+    }
+
+    public IReadOnlyList<SceneDiagnostic> Diagnostics { get; }
+    public bool IsValid => Diagnostics.All(static item => item.Severity != DiagnosticSeverity.Error);
+
+    public void ThrowIfInvalid()
+    {
+        if (!IsValid)
+        {
+            throw new SceneValidationException(Diagnostics);
+        }
+    }
+}
+
+public static class DiagnosticCodes
+{
+    public const string JsonSyntax = "GL1001";
+    public const string DuplicateField = "GL1002";
+    public const string JsonStructure = "GL1003";
+    public const string SchemaVersion = "GL1004";
+    public const string RequiredValue = "GL1101";
+    public const string InvalidId = "GL1102";
+    public const string DuplicateId = "GL1103";
+    public const string MissingParent = "GL1104";
+    public const string InvalidPayload = "GL1105";
+    public const string MissingReference = "GL1106";
+    public const string InvalidMetadata = "GL1107";
+    public const string InvalidTransform = "GL1201";
+    public const string InvalidNumber = "GL1202";
+    public const string InvalidQuaternion = "GL1203";
+    public const string InvalidScale = "GL1204";
+    public const string InvalidGeometry = "GL1301";
+    public const string InvalidResourcePath = "GL1302";
+    public const string MissingResource = "GL1303";
+    public const string InvalidMaterial = "GL1401";
+    public const string InvalidLight = "GL1501";
+    public const string InvalidCamera = "GL1601";
+    public const string InvalidEnvironment = "GL1701";
+    public const string IoError = "GL2001";
+    public const string ExportError = "GL2002";
+    public const string UnsupportedCapability = "GL2101";
+}

@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\GloamingLegend.Gltf\GloamingLegend.Gltf.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>gloaming</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>gloaming</ToolCommandName>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!--
+      IL2026/IL2104/IL3053 originate only from SharpGLTF.IO.UnknownNode (extras JSON DOM),
+      which calls JsonValue.Create<T>/JsonNode APIs annotated with RequiresUnreferencedCode
+      or RequiresDynamicCode. GloamingLegend extras are restricted to primitives, arrays and
+      objects, which use the trimming-safe specialization paths; our own JsonArray usage goes
+      through the non-generic Add(JsonNode) overload. Acceptance requires executing the
+      published AOT binary against the sample scene (validate + build + Khronos validator),
+      so any real runtime regression fails the gate instead of being hidden.
+    -->
+    <NoWarn>$(NoWarn);IL2026;IL2104;IL3053</NoWarn>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

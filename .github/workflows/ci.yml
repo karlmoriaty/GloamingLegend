@@ -1,0 +1,113 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  m1-a-scene-pipeline:
+    name: M1-A scene pipeline (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Restore (locked mode)
+        run: dotnet restore GloamingLegend.slnx --locked-mode
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build GloamingLegend.slnx -c Release --no-restore | Tee-Object artifacts/build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test (separate TRX + branch coverage per project)
+        shell: pwsh
+        run: |
+          $projects = @("SceneModel", "Gltf", "Cli")
+          foreach ($name in $projects) {
+            dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
+              --settings tests/coverlet.runsettings `
+              --collect:"XPlat Code Coverage" `
+              --logger "trx;LogFileName=results.trx" `
+              --results-directory "artifacts/test-results/$name"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Enforce SceneModel branch coverage
+        shell: pwsh
+        run: |
+          $coverage = Get-ChildItem artifacts/test-results/SceneModel -Recurse -Filter coverage.cobertura.xml | Select-Object -First 1
+          if ($null -eq $coverage) { throw "SceneModel coverage report was not generated." }
+          [xml]$xml = Get-Content $coverage.FullName
+          $branchRate = [double]$xml.coverage.'branch-rate'
+          $lineRate = [double]$xml.coverage.'line-rate'
+          Write-Host ("SceneModel coverage: lines {0:P2}, branches {1:P2}" -f $lineRate, $branchRate)
+          if ($branchRate -lt 0.8) { throw "SceneModel branch coverage is below 80%." }
+
+      - name: Install locked Node validation tools
+        run: npm ci
+
+      - name: Validate canonical sample and Schema
+        run: |
+          dotnet exec src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll validate samples/InteriorScene/interior.scene.json
+          node tools/validate-scene.mjs samples/InteriorScene/interior.scene.json
+
+      - name: Build twice across processes and compare SHA-256
+        shell: pwsh
+        run: |
+          dotnet exec src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll build samples/InteriorScene/interior.scene.json --output artifacts/first.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll build samples/InteriorScene/interior.scene.json --output artifacts/second.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $first = (Get-FileHash artifacts/first.glb -Algorithm SHA256).Hash
+          $second = (Get-FileHash artifacts/second.glb -Algorithm SHA256).Hash
+          if ($first -ne $second) { throw "Determinism failure: $first != $second" }
+          Write-Host "Deterministic GLB SHA-256: $first"
+
+      - name: Khronos glTF Validator
+        run: node tools/validate-glb.mjs artifacts/first.glb artifacts/validator.json
+
+      - name: Publish CLI (win-x64 Native AOT)
+        shell: pwsh
+        run: |
+          dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r win-x64 --self-contained true -o artifacts/aot | Tee-Object artifacts/aot-publish.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Execute AOT binary and re-validate GLB
+        shell: pwsh
+        run: |
+          artifacts/aot/gloaming.exe validate samples/InteriorScene/interior.scene.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          artifacts/aot/gloaming.exe build samples/InteriorScene/interior.scene.json --output artifacts/aot-interior.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/validate-glb.mjs artifacts/aot-interior.glb artifacts/validator-aot.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $managed = (Get-FileHash artifacts/first.glb -Algorithm SHA256).Hash
+          $aot = (Get-FileHash artifacts/aot-interior.glb -Algorithm SHA256).Hash
+          if ($managed -ne $aot) { throw "Managed/AOT determinism failure: $managed != $aot" }
+          Write-Host "Managed and AOT builds are byte-identical: $aot"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-a-evidence
+          path: |
+            artifacts/build.log
+            artifacts/aot-publish.log
+            artifacts/test-results/**
+            artifacts/m1-a/schema-validation.json
+            artifacts/validator*.json
+            artifacts/first.glb
+            artifacts/aot-interior.glb
+          if-no-files-found: error
