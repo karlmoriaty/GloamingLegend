@@ -1,0 +1,652 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GloamingLegend SceneDocument",
+  "description": "Machine-readable contract for GloamingLegend schemaVersion 1 scene documents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "nodes",
+    "materials",
+    "environment"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "name": {
+      "$ref": "#/$defs/displayName"
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sceneNode"
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/material"
+      }
+    },
+    "environment": {
+      "$ref": "#/$defs/environment"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z](?:[a-z0-9]|-(?=[a-z0-9])){0,63}$"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "\\S"
+    },
+    "translation": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "default": [0, 0, 0]
+    },
+    "rotation": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "default": [0, 0, 0, 1]
+    },
+    "scale": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "default": [1, 1, 1]
+    },
+    "rgbColor": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "translation": {
+          "$ref": "#/$defs/translation"
+        },
+        "rotation": {
+          "$ref": "#/$defs/rotation"
+        },
+        "scale": {
+          "$ref": "#/$defs/scale"
+        }
+      }
+    },
+    "sceneNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "kind": {
+          "enum": ["group", "mesh", "light", "camera", "anchor"]
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "transform": {
+          "$ref": "#/$defs/transform"
+        },
+        "geometry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/geometry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "materialId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "light": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/light"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/camera"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "opaque": {
+          "type": "boolean",
+          "default": false
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anchor"
+          },
+          "default": []
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slotReference"
+          },
+          "default": []
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "mesh"
+              }
+            }
+          },
+          "then": {
+            "required": ["geometry"],
+            "properties": {
+              "geometry": {
+                "$ref": "#/$defs/geometry"
+              },
+              "light": false,
+              "camera": false
+            }
+          },
+          "else": {
+            "properties": {
+              "geometry": false,
+              "materialId": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "light"
+              }
+            }
+          },
+          "then": {
+            "required": ["light"],
+            "properties": {
+              "light": {
+                "$ref": "#/$defs/light"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "light": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "camera"
+              }
+            }
+          },
+          "then": {
+            "required": ["camera"],
+            "properties": {
+              "camera": {
+                "$ref": "#/$defs/camera"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "camera": false
+            }
+          }
+        }
+      ]
+    },
+    "geometry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "box"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "default": [1, 1, 1]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "plane"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [1, 1]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "sphere"
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 0.5
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 256,
+              "default": 32
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "uri"],
+          "properties": {
+            "kind": {
+              "const": "external"
+            },
+            "uri": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!^[A-Za-z][A-Za-z0-9+.-]*:)(?!.*(?:^|/)\\.\\.(?:/|$)).+\\.(?:[gG][lL][bB]|[gG][lL][tT][fF])$"
+            },
+            "node": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "baseColor": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "default": [1, 1, 1, 1]
+        },
+        "metallic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "roughness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "emissive": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [0, 0, 0]
+        },
+        "doubleSided": {
+          "type": "boolean",
+          "default": false
+        },
+        "alphaMode": {
+          "enum": ["opaque", "mask", "blend"],
+          "default": "opaque"
+        },
+        "alphaCutoff": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["alphaCutoff"],
+            "properties": {
+              "alphaCutoff": true
+            }
+          },
+          "then": {
+            "required": ["alphaMode"],
+            "properties": {
+              "alphaMode": {
+                "const": "mask"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "light": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["directional", "point", "spot"]
+        },
+        "color": {
+          "$ref": "#/$defs/rgbColor",
+          "default": [1, 1, 1]
+        },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1
+        },
+        "range": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "innerConeAngle": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1.5707963267948966,
+          "default": 0
+        },
+        "outerConeAngle": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.5707963267948966,
+          "default": 0.7853981633974483
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "directional"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "range": false,
+              "innerConeAngle": false,
+              "outerConeAngle": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "point"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "innerConeAngle": false,
+              "outerConeAngle": false
+            }
+          }
+        }
+      ]
+    },
+    "camera": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "perspective"
+            },
+            "aspectRatio": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "yfov": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 3.141592653589793,
+              "default": 0.7853981633974483
+            },
+            "znear": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 0.01
+            },
+            "zfar": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "orthographic"
+            },
+            "xmag": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1
+            },
+            "ymag": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1
+            },
+            "znear": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0
+            },
+            "zfar": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1000
+            }
+          }
+        }
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backgroundColor": {
+          "$ref": "#/$defs/rgbColor",
+          "default": [0.02, 0.022, 0.025]
+        },
+        "ambientColor": {
+          "$ref": "#/$defs/rgbColor",
+          "default": [1, 1, 1]
+        },
+        "ambientIntensity": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.2
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "translation": {
+          "$ref": "#/$defs/translation"
+        },
+        "rotation": {
+          "$ref": "#/$defs/rotation"
+        }
+      }
+    },
+    "slotReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "targetNodeId"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "targetNodeId": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    }
+  }
+}

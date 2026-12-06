@@ -1,0 +1,342 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using GloamingLegend.Cli;
+using Xunit;
+
+namespace GloamingLegend.Cli.Tests;
+
+public sealed class GloamingCliTests
+{
+    private static string SamplePath => Path.GetFullPath("interior.scene.json");
+
+    private static (int Exit, string Stdout, string Stderr) RunCli(params string[] args)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = GloamingCli.Run(args, stdout, stderr);
+        return (exit, stdout.ToString(), stderr.ToString());
+    }
+
+    private static string WriteTempScene(string directory, string content)
+    {
+        var path = Path.Combine(directory, "scene.scene.json");
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    private static string InvalidSceneJson(string id)
+    {
+        return $$"""
+            {
+              "schemaVersion": 1,
+              "id": "{{id}}",
+              "name": "Scene",
+              "nodes": [],
+              "materials": [],
+              "environment": {}
+            }
+            """;
+    }
+
+    [Fact]
+    public void HelpListsOnlyImplementedCommands()
+    {
+        var (exit, stdout, _) = RunCli("--help");
+        Assert.Equal(0, exit);
+        Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("watch", stdout, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void NoArgumentsReturnsUsageError()
+    {
+        var (exit, _, stderr) = RunCli();
+        Assert.Equal(2, exit);
+        Assert.Contains("gloaming validate", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnknownCommandReturnsUsageError()
+    {
+        var (exit, _, stderr) = RunCli("watch", "scene.json");
+        Assert.Equal(2, exit);
+        Assert.Contains("Unknown command", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateAcceptsRepositorySample()
+    {
+        var (exit, stdout, stderr) = RunCli("validate", SamplePath);
+        Assert.Equal(0, exit);
+        Assert.Contains("Valid:", stdout, StringComparison.Ordinal);
+        Assert.Contains("10 nodes", stdout, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, stderr);
+    }
+
+    [Fact]
+    public void ValidateJsonFormatOutputsEmptyDiagnosticArray()
+    {
+        var (exit, stdout, _) = RunCli("validate", SamplePath, "--format", "json");
+        Assert.Equal(0, exit);
+        Assert.Equal("[]\n", stdout);
+    }
+
+    [Fact]
+    public void ValidateSemanticErrorReturnsOneWithTextDiagnostics()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("BAD"));
+        var (exit, stdout, stderr) = RunCli("validate", scene);
+        Assert.Equal(1, exit);
+        Assert.Equal(string.Empty, stdout);
+        Assert.Contains("GL1102", stderr, StringComparison.Ordinal);
+        Assert.Contains("/id", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateJsonFormatWritesStructuredDiagnostics()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("BAD"));
+        var (exit, stdout, stderr) = RunCli("validate", scene, "--format", "json");
+        Assert.Equal(1, exit);
+        Assert.Equal(string.Empty, stderr);
+        var diagnostics = JsonNode.Parse(stdout)!.AsArray();
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("GL1102", diagnostic!["code"]!.GetValue<string>());
+        Assert.Equal("error", diagnostic["severity"]!.GetValue<string>());
+        Assert.Equal("/id", diagnostic["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ValidateSyntaxErrorReturnsOne()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, "{ not json");
+        var (exit, _, stderr) = RunCli("validate", scene);
+        Assert.Equal(1, exit);
+        Assert.Contains("GL1001", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateMissingFileReturnsTwo()
+    {
+        var (exit, _, stderr) = RunCli("validate", "does-not-exist.scene.json");
+        Assert.Equal(2, exit);
+        Assert.Contains("GL2001", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValidateRejectsUnknownOption()
+    {
+        var (exit, _, _) = RunCli("validate", SamplePath, "--wat");
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void ValidateRejectsMultipleInputs()
+    {
+        var (exit, _, _) = RunCli("validate", SamplePath, SamplePath);
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void ValidateRequiresInput()
+    {
+        var (exit, _, _) = RunCli("validate");
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void ValidateRejectsInvalidFormatValue()
+    {
+        var (exit, _, _) = RunCli("validate", SamplePath, "--format", "xml");
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void BuildCreatesGlbAndReportsHash()
+    {
+        using var directory = new TempDirectory();
+        var output = Path.Combine(directory.FullName, "out.glb");
+        var (exit, stdout, stderr) = RunCli("build", SamplePath, "--output", output);
+        Assert.Equal(0, exit);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Contains("Built:", stdout, StringComparison.Ordinal);
+        Assert.Contains("Bytes:", stdout, StringComparison.Ordinal);
+        Assert.Contains("SHA-256:", stdout, StringComparison.Ordinal);
+
+        var bytes = File.ReadAllBytes(output);
+        Assert.Equal(0x46546C67, BitConverter.ToInt32(bytes, 0));
+        var expectedHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        Assert.Contains(expectedHash, stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildRequiresOutputOption()
+    {
+        var (exit, _, _) = RunCli("build", SamplePath);
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void BuildRejectsNonGlbExtension()
+    {
+        var (exit, _, _) = RunCli("build", SamplePath, "--output", "scene.txt");
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void BuildRejectsSameInputAndOutputPath()
+    {
+        using var directory = new TempDirectory();
+        var scene = Path.Combine(directory.FullName, "scene.glb");
+        var content = InvalidSceneJson("scene");
+        File.WriteAllText(scene, content);
+        var (exit, _, stderr) = RunCli("build", scene, "--output", scene);
+        Assert.Equal(2, exit);
+        Assert.Contains("must be different", stderr, StringComparison.Ordinal);
+        Assert.Equal(content, File.ReadAllText(scene));
+    }
+
+    [Fact]
+    public void BuildValidationFailureLeavesNoOutput()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("BAD"));
+        var output = Path.Combine(directory.FullName, "out.glb");
+        var (exit, _, stderr) = RunCli("build", scene, "--output", output);
+        Assert.Equal(1, exit);
+        Assert.Contains("GL1102", stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void BuildWritesDiagnosticsFileWhenRequested()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("BAD"));
+        var output = Path.Combine(directory.FullName, "out.glb");
+        var diagnostics = Path.Combine(directory.FullName, "diagnostics.json");
+        var (exit, _, _) = RunCli("build", scene, "--output", output, "--diagnostics", diagnostics);
+        Assert.Equal(1, exit);
+        var content = JsonNode.Parse(File.ReadAllText(diagnostics))!.AsArray();
+        Assert.Equal("GL1102", content[0]!["code"]!.GetValue<string>());
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void FailedBuildPreservesPreviousSuccessfulOutput()
+    {
+        using var directory = new TempDirectory();
+        var output = Path.Combine(directory.FullName, "out.glb");
+        var (firstExit, _, _) = RunCli("build", SamplePath, "--output", output);
+        Assert.Equal(0, firstExit);
+        var previous = File.ReadAllBytes(output);
+
+        var invalidScene = WriteTempScene(directory.FullName, InvalidSceneJson("BAD"));
+        var (secondExit, _, _) = RunCli("build", invalidScene, "--output", output);
+        Assert.Equal(1, secondExit);
+        Assert.Equal(previous, File.ReadAllBytes(output));
+        Assert.Empty(Directory.GetFiles(directory.FullName, "*.tmp"));
+    }
+
+    [Fact]
+    public void BuildRejectsUnknownOption()
+    {
+        var (exit, _, _) = RunCli("build", SamplePath, "--output", "out.glb", "--watch");
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void InProcessBuildsAreDeterministicAcrossOutputNames()
+    {
+        using var directory = new TempDirectory();
+        var first = Path.Combine(directory.FullName, "first.glb");
+        var second = Path.Combine(directory.FullName, "second.glb");
+        Assert.Equal(0, RunCli("build", SamplePath, "--output", first).Exit);
+        Assert.Equal(0, RunCli("build", SamplePath, "--output", second).Exit);
+        Assert.Equal(SHA256.HashData(File.ReadAllBytes(first)), SHA256.HashData(File.ReadAllBytes(second)));
+    }
+
+    [Fact]
+    public void CrossProcessBuildsAreDeterministicAcrossWorkingDirectories()
+    {
+        var cliAssembly = LocateCliAssembly();
+        using var firstDirectory = new TempDirectory();
+        using var secondDirectory = new TempDirectory();
+
+        var first = RunCliProcess(cliAssembly, firstDirectory.FullName,
+            "build", SamplePath, "--output", "one.glb");
+        var second = RunCliProcess(cliAssembly, secondDirectory.FullName,
+            "build", SamplePath, "--output", "two.glb");
+
+        Assert.True(first.Exit == 0, first.Stderr);
+        Assert.True(second.Exit == 0, second.Stderr);
+
+        var firstBytes = File.ReadAllBytes(Path.Combine(firstDirectory.FullName, "one.glb"));
+        var secondBytes = File.ReadAllBytes(Path.Combine(secondDirectory.FullName, "two.glb"));
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(firstBytes)),
+            Convert.ToHexString(SHA256.HashData(secondBytes)));
+    }
+
+    private static string LocateCliAssembly()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "GloamingLegend.slnx")))
+        {
+            directory = directory.Parent;
+        }
+        Assert.NotNull(directory);
+        var path = Path.Combine(directory!.FullName,
+            "src", "GloamingLegend.Cli", "bin", "Release", "net10.0", "gloaming.dll");
+        Assert.True(File.Exists(path), $"CLI assembly not found at {path}; build the solution first.");
+        return path;
+    }
+
+    private static (int Exit, string Stdout, string Stderr) RunCliProcess(
+        string cliAssembly, string workingDirectory, params string[] args)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add("exec");
+        startInfo.ArgumentList.Add(cliAssembly);
+        foreach (var argument in args)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+        using var process = Process.Start(startInfo)!;
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(60_000), "CLI process did not exit within 60 seconds.");
+        return (process.ExitCode, stdout, stderr);
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public TempDirectory()
+        {
+            Info = Directory.CreateTempSubdirectory("gloaming-cli-");
+        }
+
+        private DirectoryInfo Info { get; }
+
+        public string FullName => Info.FullName;
+
+        public void Dispose()
+        {
+            if (Info.Exists)
+            {
+                Info.Delete(recursive: true);
+            }
+        }
+    }
+}

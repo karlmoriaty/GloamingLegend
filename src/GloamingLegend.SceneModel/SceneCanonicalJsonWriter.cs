@@ -1,0 +1,256 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace GloamingLegend.SceneModel;
+
+internal static class SceneCanonicalJsonWriter
+{
+    private static readonly double[] DefaultTranslation = [0, 0, 0];
+    private static readonly double[] DefaultRotation = [0, 0, 0, 1];
+    private static readonly double[] DefaultScale = [1, 1, 1];
+    private static readonly double[] DefaultBaseColor = [1, 1, 1, 1];
+    private static readonly double[] DefaultEmissive = [0, 0, 0];
+    private static readonly double[] DefaultLightColor = [1, 1, 1];
+    private static readonly double[] DefaultBackground = [0.02, 0.022, 0.025];
+
+    internal static string Write(SceneDocument scene)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+        {
+            Indented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            NewLine = "\n",
+        }))
+        {
+            WriteScene(writer, scene);
+        }
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    private static void WriteScene(Utf8JsonWriter writer, SceneDocument scene)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("schemaVersion", scene.SchemaVersion);
+        writer.WriteString("id", scene.Id);
+        writer.WriteString("name", scene.Name);
+        writer.WritePropertyName("nodes");
+        writer.WriteStartArray();
+        foreach (var node in scene.Nodes)
+        {
+            WriteNode(writer, node);
+        }
+        writer.WriteEndArray();
+        writer.WritePropertyName("materials");
+        writer.WriteStartArray();
+        foreach (var material in scene.Materials.OrderBy(static item => item.Id, StringComparer.Ordinal))
+        {
+            WriteMaterial(writer, material);
+        }
+        writer.WriteEndArray();
+        writer.WritePropertyName("environment");
+        WriteEnvironment(writer, scene.Environment);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteNode(Utf8JsonWriter writer, SceneNode node)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", node.Id);
+        writer.WriteString("name", node.Name);
+        writer.WriteString("kind", EnumName(node.Kind));
+        if (node.ParentId is not null) writer.WriteString("parentId", node.ParentId);
+        if (!IsIdentity(node.Transform))
+        {
+            writer.WritePropertyName("transform");
+            WriteTransform(writer, node.Transform);
+        }
+        if (node.Geometry is not null)
+        {
+            writer.WritePropertyName("geometry");
+            WriteGeometry(writer, node.Geometry);
+        }
+        if (node.MaterialId is not null) writer.WriteString("materialId", node.MaterialId);
+        if (node.Light is not null)
+        {
+            writer.WritePropertyName("light");
+            WriteLight(writer, node.Light);
+        }
+        if (node.Camera is not null)
+        {
+            writer.WritePropertyName("camera");
+            WriteCamera(writer, node.Camera);
+        }
+        if (node.Tags.Count > 0)
+        {
+            writer.WritePropertyName("tags");
+            writer.WriteStartArray();
+            foreach (var tag in node.Tags.OrderBy(static item => item, StringComparer.Ordinal)) writer.WriteStringValue(tag);
+            writer.WriteEndArray();
+        }
+        if (node.Opaque) writer.WriteBoolean("opaque", true);
+        if (node.Anchors.Count > 0)
+        {
+            writer.WritePropertyName("anchors");
+            writer.WriteStartArray();
+            foreach (var anchor in node.Anchors.OrderBy(static item => item.Name, StringComparer.Ordinal))
+            {
+                WriteAnchor(writer, anchor);
+            }
+            writer.WriteEndArray();
+        }
+        if (node.Slots.Count > 0)
+        {
+            writer.WritePropertyName("slots");
+            writer.WriteStartArray();
+            foreach (var slot in node.Slots.OrderBy(static item => item.Name, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name", slot.Name);
+                writer.WriteString("targetNodeId", slot.TargetNodeId);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTransform(Utf8JsonWriter writer, Transform transform)
+    {
+        writer.WriteStartObject();
+        WriteNumbersIfNotDefault(writer, "translation", transform.Translation, DefaultTranslation);
+        WriteNumbersIfNotDefault(writer, "rotation", transform.Rotation, DefaultRotation);
+        WriteNumbersIfNotDefault(writer, "scale", transform.Scale, DefaultScale);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteGeometry(Utf8JsonWriter writer, GeometryRef geometry)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("kind", EnumName(geometry.Kind));
+        switch (geometry.Kind)
+        {
+            case GeometryKind.Box:
+                WriteNumbersIfNotDefault(writer, "size", geometry.Size, DefaultScale);
+                break;
+            case GeometryKind.Plane:
+                WriteNumbersIfNotDefault(writer, "size", geometry.Size, [1, 1]);
+                break;
+            case GeometryKind.Sphere:
+                if (geometry.Radius is { } radius && radius != 0.5) writer.WriteNumber("radius", Normalize(radius));
+                if (geometry.Segments is { } segments && segments != 32) writer.WriteNumber("segments", segments);
+                break;
+            case GeometryKind.External:
+                writer.WriteString("uri", geometry.Uri);
+                if (geometry.Node is not null) writer.WriteString("node", geometry.Node);
+                break;
+            default:
+                throw new InvalidOperationException("Validated geometry has an unknown kind.");
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMaterial(Utf8JsonWriter writer, Material material)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", material.Id);
+        writer.WriteString("name", material.Name);
+        WriteNumbersIfNotDefault(writer, "baseColor", material.BaseColor, DefaultBaseColor);
+        if (material.Metallic != 0) writer.WriteNumber("metallic", Normalize(material.Metallic));
+        if (material.Roughness != 1) writer.WriteNumber("roughness", Normalize(material.Roughness));
+        WriteNumbersIfNotDefault(writer, "emissive", material.Emissive, DefaultEmissive);
+        if (material.DoubleSided) writer.WriteBoolean("doubleSided", true);
+        if (material.AlphaMode != AlphaMode.Opaque) writer.WriteString("alphaMode", EnumName(material.AlphaMode));
+        if (material.AlphaCutoff is { } cutoff && cutoff != 0.5) writer.WriteNumber("alphaCutoff", Normalize(cutoff));
+        writer.WriteEndObject();
+    }
+
+    private static void WriteLight(Utf8JsonWriter writer, LightSettings light)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("kind", EnumName(light.Kind));
+        WriteNumbersIfNotDefault(writer, "color", light.Color, DefaultLightColor);
+        if (light.Intensity != 1) writer.WriteNumber("intensity", Normalize(light.Intensity));
+        if (light.Range is { } range) writer.WriteNumber("range", Normalize(range));
+        if (light.InnerConeAngle is { } inner && inner != 0) writer.WriteNumber("innerConeAngle", Normalize(inner));
+        if (light.OuterConeAngle is { } outer && outer != Math.PI / 4)
+        {
+            writer.WriteNumber("outerConeAngle", Normalize(outer));
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteCamera(Utf8JsonWriter writer, CameraSettings camera)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("kind", EnumName(camera.Kind));
+        if (camera.Kind == CameraKind.Perspective)
+        {
+            if (camera.AspectRatio is { } aspect) writer.WriteNumber("aspectRatio", Normalize(aspect));
+            if (camera.Yfov is { } yfov && yfov != Math.PI / 4) writer.WriteNumber("yfov", Normalize(yfov));
+            if (camera.Znear is { } znear && znear != 0.01) writer.WriteNumber("znear", Normalize(znear));
+            if (camera.Zfar is { } zfar) writer.WriteNumber("zfar", Normalize(zfar));
+        }
+        else
+        {
+            if (camera.Xmag is { } xmag && xmag != 1) writer.WriteNumber("xmag", Normalize(xmag));
+            if (camera.Ymag is { } ymag && ymag != 1) writer.WriteNumber("ymag", Normalize(ymag));
+            if (camera.Znear is { } znear && znear != 0) writer.WriteNumber("znear", Normalize(znear));
+            if (camera.Zfar is { } zfar && zfar != 1000) writer.WriteNumber("zfar", Normalize(zfar));
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteEnvironment(Utf8JsonWriter writer, EnvironmentSettings environment)
+    {
+        writer.WriteStartObject();
+        WriteNumbersIfNotDefault(writer, "backgroundColor", environment.BackgroundColor, DefaultBackground);
+        WriteNumbersIfNotDefault(writer, "ambientColor", environment.AmbientColor, DefaultLightColor);
+        if (environment.AmbientIntensity != 0.2)
+        {
+            writer.WriteNumber("ambientIntensity", Normalize(environment.AmbientIntensity));
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteAnchor(Utf8JsonWriter writer, Anchor anchor)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", anchor.Name);
+        WriteNumbersIfNotDefault(writer, "translation", anchor.Translation, DefaultTranslation);
+        WriteNumbersIfNotDefault(writer, "rotation", anchor.Rotation, DefaultRotation);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteNumbersIfNotDefault(Utf8JsonWriter writer, string name,
+        IReadOnlyList<double>? values, IReadOnlyList<double> defaults)
+    {
+        if (values is null || ValuesEqual(values, defaults)) return;
+        writer.WritePropertyName(name);
+        writer.WriteStartArray();
+        foreach (var value in values) writer.WriteNumberValue(Normalize(value));
+        writer.WriteEndArray();
+    }
+
+    private static bool ValuesEqual(IReadOnlyList<double> left, IReadOnlyList<double> right)
+    {
+        if (left.Count != right.Count) return false;
+        for (var index = 0; index < left.Count; index++)
+        {
+            if (left[index] != right[index]) return false;
+        }
+        return true;
+    }
+
+    private static bool IsIdentity(Transform transform)
+    {
+        return ValuesEqual(transform.Translation, DefaultTranslation)
+            && ValuesEqual(transform.Rotation, DefaultRotation)
+            && ValuesEqual(transform.Scale, DefaultScale);
+    }
+
+    private static double Normalize(double value) => value == 0 ? 0 : value;
+
+    private static string EnumName<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
+}

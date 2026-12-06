@@ -1,0 +1,567 @@
+namespace GloamingLegend.SceneModel;
+
+public static class SceneValidator
+{
+    public static ValidationResult Validate(SceneDocument scene, string? sourceDirectory = null)
+    {
+        var validator = new Validator(sourceDirectory);
+        validator.Validate(scene);
+        return new ValidationResult(validator.Diagnostics
+            .OrderBy(static item => item.Path ?? "\uffff", StringComparer.Ordinal)
+            .ThenBy(static item => item.Code, StringComparer.Ordinal)
+            .ThenBy(static item => item.Message, StringComparer.Ordinal)
+            .ToArray());
+    }
+
+    private sealed class Validator
+    {
+        private readonly string? _sourceDirectory;
+        private readonly Dictionary<string, Material> _materials = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _nodeIds = new(StringComparer.Ordinal);
+
+        internal Validator(string? sourceDirectory)
+        {
+            _sourceDirectory = sourceDirectory;
+        }
+
+        internal List<SceneDiagnostic> Diagnostics { get; } = [];
+
+        internal void Validate(SceneDocument scene)
+        {
+            if (scene.SchemaVersion != SceneSchema.CurrentVersion)
+            {
+                Error(DiagnosticCodes.SchemaVersion, "/schemaVersion",
+                    $"Unsupported schema version {scene.SchemaVersion}; expected {SceneSchema.CurrentVersion}.");
+            }
+
+            ValidateId(scene.Id, "/id");
+            ValidateDisplayName(scene.Name, "/name");
+
+            for (var index = 0; index < scene.Materials.Count; index++)
+            {
+                ValidateMaterial(scene.Materials[index], index);
+            }
+
+            var seenNodes = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < scene.Nodes.Count; index++)
+            {
+                ValidateNode(scene.Nodes[index], index, seenNodes);
+            }
+
+            for (var index = 0; index < scene.Nodes.Count; index++)
+            {
+                ValidateSlots(scene.Nodes[index], index);
+            }
+
+            ValidateEnvironment(scene.Environment);
+        }
+
+        private void ValidateNode(SceneNode node, int index, HashSet<string> seenNodes)
+        {
+            var path = $"/nodes/{index}";
+            ValidateId(node.Id, path + "/id");
+            ValidateDisplayName(node.Name, path + "/name");
+            if (!_nodeIds.Add(node.Id))
+            {
+                Error(DiagnosticCodes.DuplicateId, path + "/id", $"Duplicate node ID '{node.Id}'.");
+            }
+
+            if (!Enum.IsDefined(node.Kind))
+            {
+                Error(DiagnosticCodes.InvalidPayload, path + "/kind", $"Unknown node kind '{node.Kind}'.");
+            }
+
+            if (node.ParentId is not null && !seenNodes.Contains(node.ParentId))
+            {
+                Error(DiagnosticCodes.MissingParent, path + "/parentId",
+                    $"Node '{node.Id}' must reference an earlier parent; '{node.ParentId}' was not found.");
+            }
+            seenNodes.Add(node.Id);
+
+            ValidateTransform(node.Transform, path + "/transform");
+            ValidateMetadata(node, path);
+
+            switch (node.Kind)
+            {
+                case NodeKind.Mesh:
+                    if (node.Geometry is null)
+                    {
+                        Error(DiagnosticCodes.RequiredValue, path + "/geometry", "Mesh nodes require geometry.");
+                    }
+                    else
+                    {
+                        ValidateGeometry(node.Geometry, path + "/geometry");
+                    }
+                    RequireNull(node.Light, path + "/light", "Mesh nodes cannot contain light settings.");
+                    RequireNull(node.Camera, path + "/camera", "Mesh nodes cannot contain camera settings.");
+                    break;
+                case NodeKind.Light:
+                    if (node.Light is null)
+                    {
+                        Error(DiagnosticCodes.RequiredValue, path + "/light", "Light nodes require light settings.");
+                    }
+                    else
+                    {
+                        ValidateLight(node.Light, path + "/light");
+                    }
+                    RequireNull(node.Geometry, path + "/geometry", "Light nodes cannot contain geometry.");
+                    RequireNull(node.Camera, path + "/camera", "Light nodes cannot contain camera settings.");
+                    break;
+                case NodeKind.Camera:
+                    if (node.Camera is null)
+                    {
+                        Error(DiagnosticCodes.RequiredValue, path + "/camera", "Camera nodes require camera settings.");
+                    }
+                    else
+                    {
+                        ValidateCamera(node.Camera, path + "/camera");
+                    }
+                    RequireNull(node.Geometry, path + "/geometry", "Camera nodes cannot contain geometry.");
+                    RequireNull(node.Light, path + "/light", "Camera nodes cannot contain light settings.");
+                    break;
+                default:
+                    RequireNull(node.Geometry, path + "/geometry", "Only mesh nodes can contain geometry.");
+                    RequireNull(node.Light, path + "/light", "Only light nodes can contain light settings.");
+                    RequireNull(node.Camera, path + "/camera", "Only camera nodes can contain camera settings.");
+                    break;
+            }
+
+            if (node.Kind != NodeKind.Mesh && node.MaterialId is not null)
+            {
+                Error(DiagnosticCodes.InvalidPayload, path + "/materialId", "Only mesh nodes can reference a material.");
+            }
+            else if (node.MaterialId is not null && !_materials.ContainsKey(node.MaterialId))
+            {
+                Error(DiagnosticCodes.MissingReference, path + "/materialId",
+                    $"Material '{node.MaterialId}' was not found.");
+            }
+        }
+
+        private void ValidateTransform(Transform transform, string path)
+        {
+            ValidateVector(transform.Translation, 3, path + "/translation", DiagnosticCodes.InvalidTransform);
+            ValidateVector(transform.Rotation, 4, path + "/rotation", DiagnosticCodes.InvalidTransform);
+            ValidateVector(transform.Scale, 3, path + "/scale", DiagnosticCodes.InvalidTransform);
+
+            if (transform.Rotation.Count == 4 && transform.Rotation.All(IsValidNumber))
+            {
+                var norm = Math.Sqrt(transform.Rotation.Sum(static value => value * value));
+                if (Math.Abs(norm - 1) > 0.0001)
+                {
+                    Error(DiagnosticCodes.InvalidQuaternion, path + "/rotation",
+                        $"Quaternion length must be 1 ± 0.0001; actual {norm}.");
+                }
+            }
+
+            if (transform.Scale.Count == 3)
+            {
+                for (var index = 0; index < transform.Scale.Count; index++)
+                {
+                    if (IsValidNumber(transform.Scale[index]) && transform.Scale[index] <= 0)
+                    {
+                        Error(DiagnosticCodes.InvalidScale, $"{path}/scale/{index}", "Scale components must be positive.");
+                    }
+                }
+            }
+        }
+
+        private void ValidateGeometry(GeometryRef geometry, string path)
+        {
+            if (!Enum.IsDefined(geometry.Kind))
+            {
+                Error(DiagnosticCodes.InvalidGeometry, path + "/kind", $"Unknown geometry kind '{geometry.Kind}'.");
+                return;
+            }
+
+            if (geometry.Kind is GeometryKind.Box or GeometryKind.Plane)
+            {
+                var count = geometry.Kind == GeometryKind.Box ? 3 : 2;
+                if (geometry.Size is not null)
+                {
+                    ValidateVector(geometry.Size, count, path + "/size", DiagnosticCodes.InvalidGeometry);
+                    for (var index = 0; index < geometry.Size.Count; index++)
+                    {
+                        if (IsValidNumber(geometry.Size[index]) && geometry.Size[index] <= 0)
+                        {
+                            Error(DiagnosticCodes.InvalidGeometry, $"{path}/size/{index}", "Geometry dimensions must be positive.");
+                        }
+                    }
+                }
+                RequireNull(geometry.Radius, path + "/radius", "Radius is only valid for spheres.");
+                RequireNull(geometry.Segments, path + "/segments", "Segments are only valid for spheres.");
+                RequireNull(geometry.Uri, path + "/uri", "URI is only valid for external geometry.");
+                RequireNull(geometry.Node, path + "/node", "Source node is only valid for external geometry.");
+            }
+            else if (geometry.Kind == GeometryKind.Sphere)
+            {
+                RequireNull(geometry.Size, path + "/size", "Size is not valid for spheres; use radius.");
+                RequireNull(geometry.Uri, path + "/uri", "URI is only valid for external geometry.");
+                RequireNull(geometry.Node, path + "/node", "Source node is only valid for external geometry.");
+                if (geometry.Radius is { } radius)
+                {
+                    ValidateNumber(radius, path + "/radius", DiagnosticCodes.InvalidGeometry);
+                    if (IsValidNumber(radius) && radius <= 0)
+                    {
+                        Error(DiagnosticCodes.InvalidGeometry, path + "/radius", "Sphere radius must be positive.");
+                    }
+                }
+                if (geometry.Segments is < 3 or > 256)
+                {
+                    Error(DiagnosticCodes.InvalidGeometry, path + "/segments", "Sphere segments must be between 3 and 256.");
+                }
+            }
+            else
+            {
+                RequireNull(geometry.Size, path + "/size", "Size is only valid for built-in geometry.");
+                RequireNull(geometry.Radius, path + "/radius", "Radius is only valid for spheres.");
+                RequireNull(geometry.Segments, path + "/segments", "Segments are only valid for spheres.");
+                ValidateExternalUri(geometry.Uri, path + "/uri");
+            }
+        }
+
+        private void ValidateExternalUri(string? uri, string path)
+        {
+            if (string.IsNullOrWhiteSpace(uri))
+            {
+                Error(DiagnosticCodes.RequiredValue, path, "External geometry requires a URI.");
+                return;
+            }
+
+            var extension = Path.GetExtension(uri);
+            var validExtension = extension.Equals(".glb", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".gltf", StringComparison.OrdinalIgnoreCase);
+            var segments = uri.Split('/');
+            var invalid = uri.Contains('\\', StringComparison.Ordinal)
+                || uri.StartsWith("/", StringComparison.Ordinal)
+                || Path.IsPathRooted(uri)
+                || Uri.TryCreate(uri, UriKind.Absolute, out _)
+                || segments.Any(static segment => segment is ".." or "")
+                || !validExtension;
+            if (invalid)
+            {
+                Error(DiagnosticCodes.InvalidResourcePath, path,
+                    "External URI must be a contained relative .glb/.gltf path without backslashes or '..'.");
+                return;
+            }
+
+            if (_sourceDirectory is not null)
+            {
+                var basePath = Path.GetFullPath(_sourceDirectory);
+                var combined = Path.GetFullPath(Path.Combine(basePath, uri.Replace('/', Path.DirectorySeparatorChar)));
+                var contained = combined.StartsWith(basePath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase);
+                if (!contained || !File.Exists(combined))
+                {
+                    Error(DiagnosticCodes.MissingResource, path, $"External geometry file '{uri}' was not found.");
+                }
+            }
+        }
+
+        private void ValidateMaterial(Material material, int index)
+        {
+            var path = $"/materials/{index}";
+            ValidateId(material.Id, path + "/id");
+            ValidateDisplayName(material.Name, path + "/name");
+            if (!_materials.TryAdd(material.Id, material))
+            {
+                Error(DiagnosticCodes.DuplicateId, path + "/id", $"Duplicate material ID '{material.Id}'.");
+            }
+
+            ValidateVector(material.BaseColor, 4, path + "/baseColor", DiagnosticCodes.InvalidMaterial, 0, 1);
+            ValidateVector(material.Emissive, 3, path + "/emissive", DiagnosticCodes.InvalidMaterial, 0, null);
+            ValidateRange(material.Metallic, path + "/metallic", DiagnosticCodes.InvalidMaterial, 0, 1);
+            ValidateRange(material.Roughness, path + "/roughness", DiagnosticCodes.InvalidMaterial, 0, 1);
+            if (!Enum.IsDefined(material.AlphaMode))
+            {
+                Error(DiagnosticCodes.InvalidMaterial, path + "/alphaMode", $"Unknown alpha mode '{material.AlphaMode}'.");
+            }
+            if (material.AlphaCutoff is { } cutoff)
+            {
+                ValidateRange(cutoff, path + "/alphaCutoff", DiagnosticCodes.InvalidMaterial, 0, 1);
+                if (material.AlphaMode != AlphaMode.Mask)
+                {
+                    Error(DiagnosticCodes.InvalidMaterial, path + "/alphaCutoff", "Alpha cutoff is only valid for mask mode.");
+                }
+            }
+        }
+
+        private void ValidateLight(LightSettings light, string path)
+        {
+            if (!Enum.IsDefined(light.Kind))
+            {
+                Error(DiagnosticCodes.InvalidLight, path + "/kind", $"Unknown light kind '{light.Kind}'.");
+                return;
+            }
+            ValidateVector(light.Color, 3, path + "/color", DiagnosticCodes.InvalidLight, 0, 1);
+            ValidateNumber(light.Intensity, path + "/intensity", DiagnosticCodes.InvalidLight);
+            if (IsValidNumber(light.Intensity) && light.Intensity < 0)
+            {
+                Error(DiagnosticCodes.InvalidLight, path + "/intensity", "Light intensity cannot be negative.");
+            }
+
+            if (light.Kind == LightKind.Directional && light.Range is not null)
+            {
+                Error(DiagnosticCodes.InvalidLight, path + "/range", "Directional lights cannot have a range.");
+            }
+            if (light.Range is { } range)
+            {
+                ValidateNumber(range, path + "/range", DiagnosticCodes.InvalidLight);
+                if (IsValidNumber(range) && range <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidLight, path + "/range", "Light range must be positive.");
+                }
+            }
+
+            if (light.Kind != LightKind.Spot)
+            {
+                RequireNull(light.InnerConeAngle, path + "/innerConeAngle", "Cone angles are only valid for spot lights.");
+                RequireNull(light.OuterConeAngle, path + "/outerConeAngle", "Cone angles are only valid for spot lights.");
+                return;
+            }
+
+            var inner = light.InnerConeAngle ?? 0;
+            var outer = light.OuterConeAngle ?? Math.PI / 4;
+            ValidateNumber(inner, path + "/innerConeAngle", DiagnosticCodes.InvalidLight);
+            ValidateNumber(outer, path + "/outerConeAngle", DiagnosticCodes.InvalidLight);
+            if (IsValidNumber(inner) && IsValidNumber(outer) && (inner < 0 || inner >= outer || outer > Math.PI / 2))
+            {
+                Error(DiagnosticCodes.InvalidLight, path,
+                    "Spot cones require 0 ≤ inner < outer ≤ π/2 radians.");
+            }
+        }
+
+        private void ValidateCamera(CameraSettings camera, string path)
+        {
+            if (!Enum.IsDefined(camera.Kind))
+            {
+                Error(DiagnosticCodes.InvalidCamera, path + "/kind", $"Unknown camera kind '{camera.Kind}'.");
+                return;
+            }
+
+            if (camera.Kind == CameraKind.Perspective)
+            {
+                RequireNull(camera.Xmag, path + "/xmag", "Perspective cameras cannot specify xmag.");
+                RequireNull(camera.Ymag, path + "/ymag", "Perspective cameras cannot specify ymag.");
+                ValidatePositive(camera.AspectRatio, path + "/aspectRatio", true);
+                var yfov = camera.Yfov ?? Math.PI / 4;
+                var znear = camera.Znear ?? 0.01;
+                ValidateNumber(yfov, path + "/yfov", DiagnosticCodes.InvalidCamera);
+                ValidateNumber(znear, path + "/znear", DiagnosticCodes.InvalidCamera);
+                if (IsValidNumber(yfov) && (yfov <= 0 || yfov >= Math.PI))
+                {
+                    Error(DiagnosticCodes.InvalidCamera, path + "/yfov", "Perspective yfov must be between 0 and π.");
+                }
+                if (IsValidNumber(znear) && znear <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidCamera, path + "/znear", "Perspective znear must be positive.");
+                }
+                ValidateZfar(camera.Zfar, znear, path);
+            }
+            else
+            {
+                RequireNull(camera.AspectRatio, path + "/aspectRatio", "Orthographic cameras cannot specify aspectRatio.");
+                RequireNull(camera.Yfov, path + "/yfov", "Orthographic cameras cannot specify yfov.");
+                ValidatePositive(camera.Xmag ?? 1, path + "/xmag", false);
+                ValidatePositive(camera.Ymag ?? 1, path + "/ymag", false);
+                var znear = camera.Znear ?? 0;
+                ValidateNumber(znear, path + "/znear", DiagnosticCodes.InvalidCamera);
+                if (IsValidNumber(znear) && znear < 0)
+                {
+                    Error(DiagnosticCodes.InvalidCamera, path + "/znear", "Orthographic znear cannot be negative.");
+                }
+                var zfar = camera.Zfar ?? 1000;
+                ValidateZfar(zfar, znear, path);
+            }
+        }
+
+        private void ValidateEnvironment(EnvironmentSettings environment)
+        {
+            ValidateVector(environment.BackgroundColor, 3, "/environment/backgroundColor",
+                DiagnosticCodes.InvalidEnvironment, 0, 1);
+            ValidateVector(environment.AmbientColor, 3, "/environment/ambientColor",
+                DiagnosticCodes.InvalidEnvironment, 0, 1);
+            ValidateNumber(environment.AmbientIntensity, "/environment/ambientIntensity", DiagnosticCodes.InvalidEnvironment);
+            if (IsValidNumber(environment.AmbientIntensity) && environment.AmbientIntensity < 0)
+            {
+                Error(DiagnosticCodes.InvalidEnvironment, "/environment/ambientIntensity",
+                    "Ambient intensity cannot be negative.");
+            }
+        }
+
+        private void ValidateMetadata(SceneNode node, string path)
+        {
+            var tags = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < node.Tags.Count; index++)
+            {
+                var tag = node.Tags[index];
+                if (string.IsNullOrWhiteSpace(tag) || tag.Length > 64)
+                {
+                    Error(DiagnosticCodes.InvalidMetadata, $"{path}/tags/{index}", "Tags must be non-empty and at most 64 characters.");
+                }
+                else if (!tags.Add(tag))
+                {
+                    Error(DiagnosticCodes.InvalidMetadata, $"{path}/tags/{index}", $"Duplicate tag '{tag}'.");
+                }
+            }
+
+            var anchorNames = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < node.Anchors.Count; index++)
+            {
+                var anchor = node.Anchors[index];
+                var anchorPath = $"{path}/anchors/{index}";
+                ValidateId(anchor.Name, anchorPath + "/name");
+                if (!anchorNames.Add(anchor.Name))
+                {
+                    Error(DiagnosticCodes.InvalidMetadata, anchorPath + "/name", $"Duplicate anchor '{anchor.Name}'.");
+                }
+                ValidateVector(anchor.Translation, 3, anchorPath + "/translation", DiagnosticCodes.InvalidTransform);
+                ValidateVector(anchor.Rotation, 4, anchorPath + "/rotation", DiagnosticCodes.InvalidTransform);
+                if (anchor.Rotation.Count == 4 && anchor.Rotation.All(IsValidNumber))
+                {
+                    var norm = Math.Sqrt(anchor.Rotation.Sum(static value => value * value));
+                    if (Math.Abs(norm - 1) > 0.0001)
+                    {
+                        Error(DiagnosticCodes.InvalidQuaternion, anchorPath + "/rotation", "Anchor rotation must be normalized.");
+                    }
+                }
+            }
+
+            var slotNames = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < node.Slots.Count; index++)
+            {
+                var slot = node.Slots[index];
+                if (!slotNames.Add(slot.Name))
+                {
+                    Error(DiagnosticCodes.InvalidMetadata, $"{path}/slots/{index}/name", $"Duplicate slot '{slot.Name}'.");
+                }
+            }
+        }
+
+        private void ValidateSlots(SceneNode node, int index)
+        {
+            for (var slotIndex = 0; slotIndex < node.Slots.Count; slotIndex++)
+            {
+                var slot = node.Slots[slotIndex];
+                var path = $"/nodes/{index}/slots/{slotIndex}";
+                ValidateId(slot.Name, path + "/name");
+                if (!_nodeIds.Contains(slot.TargetNodeId))
+                {
+                    Error(DiagnosticCodes.MissingReference, path + "/targetNodeId",
+                        $"Slot target '{slot.TargetNodeId}' was not found.");
+                }
+                if (slot.TargetNodeId == node.Id)
+                {
+                    Error(DiagnosticCodes.InvalidMetadata, path + "/targetNodeId", "A slot cannot reference its own node.");
+                }
+            }
+        }
+
+        private void ValidateId(string value, string path)
+        {
+            var valid = !string.IsNullOrEmpty(value) && value.Length <= 64
+                && value[0] is >= 'a' and <= 'z'
+                && value[^1] != '-'
+                && !value.Contains("--", StringComparison.Ordinal)
+                && value.All(static character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
+            if (!valid)
+            {
+                Error(DiagnosticCodes.InvalidId, path,
+                    $"'{value}' is not a valid lowercase stable ID.");
+            }
+        }
+
+        private void ValidateDisplayName(string value, string path)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 128)
+            {
+                Error(DiagnosticCodes.RequiredValue, path, "Display name must be non-empty and at most 128 characters.");
+            }
+        }
+
+        private void ValidateZfar(double? zfar, double znear, string path)
+        {
+            if (zfar is not { } value)
+            {
+                return;
+            }
+            ValidateNumber(value, path + "/zfar", DiagnosticCodes.InvalidCamera);
+            if (IsValidNumber(value) && IsValidNumber(znear) && value <= znear)
+            {
+                Error(DiagnosticCodes.InvalidCamera, path + "/zfar", "Camera zfar must be greater than znear.");
+            }
+        }
+
+        private void ValidatePositive(double? value, string path, bool optional)
+        {
+            if (value is null && optional)
+            {
+                return;
+            }
+            if (value is null)
+            {
+                Error(DiagnosticCodes.RequiredValue, path, "A numeric value is required.");
+                return;
+            }
+            ValidateNumber(value.Value, path, DiagnosticCodes.InvalidCamera);
+            if (IsValidNumber(value.Value) && value <= 0)
+            {
+                Error(DiagnosticCodes.InvalidCamera, path, "Camera magnitude must be positive.");
+            }
+        }
+
+        private void ValidateVector(IReadOnlyList<double> values, int count, string path, string code,
+            double? minimum = null, double? maximum = null)
+        {
+            if (values.Count != count)
+            {
+                Error(code, path, $"Expected {count} numeric components; actual {values.Count}.");
+                return;
+            }
+            for (var index = 0; index < values.Count; index++)
+            {
+                ValidateNumber(values[index], $"{path}/{index}", code);
+                if (IsValidNumber(values[index])
+                    && ((minimum is not null && values[index] < minimum)
+                        || (maximum is not null && values[index] > maximum)))
+                {
+                    Error(code, $"{path}/{index}", $"Value must be between {minimum} and {maximum}.");
+                }
+            }
+        }
+
+        private void ValidateRange(double value, string path, string code, double minimum, double maximum)
+        {
+            ValidateNumber(value, path, code);
+            if (IsValidNumber(value) && (value < minimum || value > maximum))
+            {
+                Error(code, path, $"Value must be between {minimum} and {maximum}.");
+            }
+        }
+
+        private void ValidateNumber(double value, string path, string code)
+        {
+            if (!IsValidNumber(value))
+            {
+                Error(code, path, "Value must be finite and within the float range.");
+            }
+        }
+
+        private static bool IsValidNumber(double value)
+        {
+            return double.IsFinite(value) && Math.Abs(value) <= float.MaxValue;
+        }
+
+        private void RequireNull(object? value, string path, string message)
+        {
+            if (value is not null)
+            {
+                Error(DiagnosticCodes.InvalidPayload, path, message);
+            }
+        }
+
+        private void Error(string code, string path, string message)
+        {
+            Diagnostics.Add(new SceneDiagnostic(code, DiagnosticSeverity.Error, message, path));
+        }
+    }
+}

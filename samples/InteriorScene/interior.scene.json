@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 1,
+  "id": "interior",
+  "name": "暮色室内",
+  "nodes": [
+    {
+      "id": "room",
+      "name": "Room",
+      "kind": "group"
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "kind": "mesh",
+      "parentId": "room",
+      "geometry": {
+        "kind": "plane",
+        "size": [
+          12,
+          10
+        ]
+      },
+      "materialId": "dark-metal"
+    },
+    {
+      "id": "sofa-01",
+      "name": "Sofa",
+      "kind": "mesh",
+      "parentId": "room",
+      "transform": {
+        "translation": [
+          0,
+          0.45,
+          -2.4
+        ]
+      },
+      "geometry": {
+        "kind": "box",
+        "size": [
+          2.4,
+          0.9,
+          0.9
+        ]
+      },
+      "materialId": "linen",
+      "tags": [
+        "furniture",
+        "seating"
+      ],
+      "anchors": [
+        {
+          "name": "lamp-mount",
+          "translation": [
+            0.8999999761581421,
+            1.2000000476837158,
+            0
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "interaction",
+          "targetNodeId": "sofa-01-trigger"
+        }
+      ]
+    },
+    {
+      "id": "sofa-01-trigger",
+      "name": "Sofa interaction",
+      "kind": "anchor",
+      "parentId": "sofa-01",
+      "transform": {
+        "translation": [
+          0,
+          0.8,
+          0.2
+        ]
+      }
+    },
+    {
+      "id": "lamp-01",
+      "name": "Lamp",
+      "kind": "mesh",
+      "parentId": "room",
+      "transform": {
+        "translation": [
+          1.8,
+          1.4,
+          -2
+        ]
+      },
+      "geometry": {
+        "kind": "sphere",
+        "radius": 0.28,
+        "segments": 24
+      },
+      "materialId": "lamp-glow",
+      "tags": [
+        "generated",
+        "lighting"
+      ],
+      "opaque": true
+    },
+    {
+      "id": "sun",
+      "name": "Window sunlight",
+      "kind": "light",
+      "parentId": "room",
+      "transform": {
+        "rotation": [
+          -0.30070579051971436,
+          0,
+          0,
+          0.9537169337272644
+        ]
+      },
+      "light": {
+        "kind": "directional",
+        "color": [
+          1,
+          0.91,
+          0.76
+        ],
+        "intensity": 2.4
+      }
+    },
+    {
+      "id": "fill",
+      "name": "Soft fill",
+      "kind": "light",
+      "parentId": "room",
+      "transform": {
+        "translation": [
+          -2,
+          2.2,
+          1
+        ]
+      },
+      "light": {
+        "kind": "point",
+        "color": [
+          0.72,
+          0.82,
+          1
+        ],
+        "intensity": 45,
+        "range": 8
+      }
+    },
+    {
+      "id": "reading-spot",
+      "name": "Reading spotlight",
+      "kind": "light",
+      "parentId": "room",
+      "transform": {
+        "translation": [
+          1.8,
+          2.8,
+          -1.8
+        ],
+        "rotation": [
+          0.7071067690849304,
+          0,
+          0,
+          0.7071067690849304
+        ]
+      },
+      "light": {
+        "kind": "spot",
+        "intensity": 80,
+        "range": 6,
+        "innerConeAngle": 0.18,
+        "outerConeAngle": 0.42
+      }
+    },
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": {
+        "translation": [
+          4,
+          2.5,
+          5
+        ]
+      },
+      "camera": {
+        "kind": "perspective",
+        "aspectRatio": 1.7777777777777777,
+        "yfov": 1.0471975511965976,
+        "znear": 0.05,
+        "zfar": 80
+      }
+    },
+    {
+      "id": "camera-plan",
+      "name": "Plan camera",
+      "kind": "camera",
+      "transform": {
+        "translation": [
+          0,
+          8,
+          0
+        ]
+      },
+      "camera": {
+        "kind": "orthographic",
+        "xmag": 6,
+        "ymag": 5,
+        "znear": 0.01,
+        "zfar": 50
+      }
+    }
+  ],
+  "materials": [
+    {
+      "id": "dark-metal",
+      "name": "Dark metal",
+      "baseColor": [
+        0.08,
+        0.09,
+        0.1,
+        1
+      ],
+      "metallic": 0.75,
+      "roughness": 0.3
+    },
+    {
+      "id": "lamp-glow",
+      "name": "Lamp glow",
+      "baseColor": [
+        1,
+        0.8,
+        0.45,
+        0.85
+      ],
+      "emissive": [
+        1,
+        0.55,
+        0.18
+      ],
+      "alphaMode": "blend"
+    },
+    {
+      "id": "linen",
+      "name": "Linen",
+      "baseColor": [
+        0.62,
+        0.56,
+        0.48,
+        1
+      ],
+      "roughness": 0.82
+    }
+  ],
+  "environment": {
+    "ambientColor": [
+      1,
+      0.92,
+      0.8
+    ],
+    "ambientIntensity": 0.35
+  }
+}
