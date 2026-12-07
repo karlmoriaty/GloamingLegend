@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "external-fixture",
+  "name": "External Geometry Fixture",
+  "nodes": [
+    {
+      "id": "sofa",
+      "name": "Sofa",
+      "kind": "mesh",
+      "geometry": {
+        "kind": "external",
+        "uri": "source.glb",
+        "node": "Sofa"
+      }
+    }
+  ],
+  "materials": [],
+  "environment": {}
+}

@@ -14,20 +14,21 @@
 
 ## 项目状态
 
-**M1-A 至 M1-E 已完成；完整 M1 只剩 M1-F 外部几何补偿。**
+**M1-A 至 M1-F 已完成：M1 工程范围全部交付。**
 
-- M1-A：287 测试；M1-B：316；M1-C：341；M1-E 起累计 .NET 测试 370。
+- M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium Playwright E2E。
 - M1-E：`gloaming budget` 结构预算、首帧/纹理内存实测、退出码 3、Budget 27 个单测（分支覆盖 84.52%）与实测精度 ≤15%。
-- CI 强制 SceneModel 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
+- M1-F：静态外部 glTF/GLB mesh 节点合入、源世界变换合成、材质覆盖、CLI/watch sourceDirectory 解析与 GL2102 负向测试。
+- CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A 至 M1-E）
+## 场景管线（M1-A 至 M1-F）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
-.scene.json ────────────────────────────────────────↗
+.scene.json → external glTF/GLB static mesh merge ──────↗
     → SharpGLTF 导出 → GLB + 回读 + Khronos validator + budget.json
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
     ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer + stats
@@ -36,7 +37,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `src/GloamingLegend.SceneModel/` | POCO、SceneDefinition、Builder、严格校验、canonical JSON |
-| `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置几何、namespaced extras |
+| `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置/外部静态几何、namespaced extras |
 | `src/GloamingLegend.Budget/` | GLB 结构预算、纹理内存估算、预算/实测对比 JSON |
 | `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
 | `src/GloamingLegend.Cli/` | `gloaming` CLI、budget/watch、子进程编排、Native AOT |
@@ -110,6 +111,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - C# 场景可包含时间、随机数或 I/O；只有纯样例保证跨次 hash 一致，不对任意 C# 做纯度承诺。
 - watch 只监听主输入文件，不推送浏览器，不提供结构化 JSON 流协议。
 - budget 的 draw calls/三角形按 GLB 结构计数；含 culling、阴影 pass 或纹理驱动细节时与 runtime 实测可能有差异，CI 要求 ≤15%。
+- 外部几何只导入选中的静态 TRIANGLES mesh；不导入外部层级、灯光、相机、动画、skin/morph。`.gltf` 外部资源解析依赖 SharpGLTF。
 - SharpGLTF 的 extras JSON DOM 存在 IL2026/IL2104/IL3053 分析警告，CLI 中显式抑制并以 AOT 真实执行 + validator 作为运行验收。
 
 ## 文档
@@ -121,12 +123,14 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M1-C watch 契约](docs/milestones/M1-C-Watch-Contract-v0.1.md) / [验收报告](docs/milestones/M1-C-Acceptance-Report-v0.1.md)
 - [M1-D runtime 契约](docs/milestones/M1-D-Runtime-Contract-v0.1.md) / [验收报告](docs/milestones/M1-D-Acceptance-Report-v0.1.md)
 - [M1-E budget 契约](docs/milestones/M1-E-Budget-Contract-v0.1.md) / [验收报告](docs/milestones/M1-E-Acceptance-Report-v0.1.md)
+- [M1-F 外部几何契约](docs/milestones/M1-F-External-Geometry-Contract-v0.1.md) / [验收报告](docs/milestones/M1-F-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
 - [ADR-018：WebGL2 runtime](docs/adr/ADR-018-WebGL2-Runtime.md)
 - [ADR-019：版权署名与标识规范](docs/adr/ADR-019-Copyright-and-Identity-Conventions.md)
 - [ADR-020：预算报告结构与实测口径](docs/adr/ADR-020-Budget-Report.md)
+- [ADR-021：外部静态几何合入](docs/adr/ADR-021-External-Geometry-Merge.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包

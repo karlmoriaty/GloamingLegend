@@ -18,6 +18,7 @@
     { "path": "src/GloamingLegend.Cli/Program.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.SceneModel/SceneDocument.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Gltf/GltfExporter.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Gltf/ExternalGeometry.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs", "kind": "csharp" },
     { "path": "packages/runtime/src/index.ts", "kind": "typescript" },
     { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },

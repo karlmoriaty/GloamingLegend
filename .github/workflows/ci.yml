@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m1-e-budget:
-    name: M1-E runtime and budget (Windows)
+  m1-f-finalization:
+    name: M1-F external geometry and finalization (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +108,20 @@ jobs:
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json
 
+      - name: Validate external geometry through CLI
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m1-f/external | Out-Null
+          Copy-Item artifacts/first.glb artifacts/m1-f/external/source.glb
+          Copy-Item tests/fixtures/external-interior.scene.json artifacts/m1-f/external/scene.scene.json
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli build artifacts/m1-f/external/scene.scene.json --output artifacts/m1-f/external.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/validate-glb.mjs artifacts/m1-f/external.glb artifacts/m1-f/external-validator.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli budget artifacts/m1-f/external.glb --output artifacts/m1-f/external-budget.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build runtime and viewer
         shell: pwsh
         run: |
@@ -164,10 +178,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           artifacts/aot/gloaming.exe build samples/InteriorScene/interior.scene.cs --output artifacts/aot-csharp.glb --cache-dir artifacts/aot-csharp-cache
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          artifacts/aot/gloaming.exe build artifacts/m1-f/external/scene.scene.json --output artifacts/m1-f/aot-external.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/validate-glb.mjs artifacts/aot-interior.glb artifacts/validator-aot.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tools/validate-glb.mjs artifacts/aot-csharp.glb artifacts/validator-aot-csharp.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/validate-glb.mjs artifacts/m1-f/aot-external.glb artifacts/m1-f/aot-external-validator.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $external = (Get-FileHash artifacts/m1-f/external.glb -Algorithm SHA256).Hash
+          $externalAot = (Get-FileHash artifacts/m1-f/aot-external.glb -Algorithm SHA256).Hash
+          if ($external -ne $externalAot) { throw "External managed/AOT hash mismatch." }
           $managed = (Get-FileHash artifacts/first.glb -Algorithm SHA256).Hash
           $aot = (Get-FileHash artifacts/aot-interior.glb -Algorithm SHA256).Hash
           $aotCSharp = (Get-FileHash artifacts/aot-csharp.glb -Algorithm SHA256).Hash
@@ -198,7 +219,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m1-e-evidence
+          name: m1-f-evidence
           path: |
             artifacts/build.log
             artifacts/license-header-report.txt
@@ -209,6 +230,7 @@ jobs:
             artifacts/watch-aot-logs/**
             artifacts/m1-a/schema-validation.json
             artifacts/m1-e/**
+            artifacts/m1-f/**
             artifacts/validator*.json
             artifacts/first.glb
             artifacts/csharp.glb
