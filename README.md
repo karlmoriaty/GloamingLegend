@@ -1,3 +1,6 @@
+<!-- Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 # GloamingLegend（暮色传说）
 
 面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF + WebView2 保真视口 + Silk.NET 原生 draft 视口），并通过无头 Blender 服务处理重度几何。
@@ -101,8 +104,8 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 
 ## 文档
 
-- [PRD v0.4](docs/GloamingLegend-PRD-v0.4.md)
-- [决策清单 v0.2](docs/GloamingLegend-Decisions-v0.2.md)
+- [PRD v0.4.1](docs/GloamingLegend-PRD-v0.4.md)
+- [决策清单 v0.2.1](docs/GloamingLegend-Decisions-v0.2.md)
 - [M1-A 实现契约](docs/milestones/M1-A-Implementation-Contract-v0.1.md) / [验收报告](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
 - [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md) / [验收报告](docs/milestones/M1-B-Acceptance-Report-v0.1.md)
 - [M1-C watch 契约](docs/milestones/M1-C-Watch-Contract-v0.1.md) / [验收报告](docs/milestones/M1-C-Acceptance-Report-v0.1.md)
@@ -111,6 +114,8 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
 - [ADR-018：WebGL2 runtime](docs/adr/ADR-018-WebGL2-Runtime.md)
+- [ADR-019：版权署名与标识规范](docs/adr/ADR-019-Copyright-and-Identity-Conventions.md)
+- [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包
 
@@ -124,4 +129,4 @@ Apache-2.0（公开发布时提供 `LICENSE` 与 `NOTICE`）。
 
 ## 作者
 
-karlmoriaty · 3070687583@qq.com
+karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty

@@ -6,5 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Authors>karlmoriaty</Authors>
+    <Copyright>Copyright © 2026 karlmoriaty</Copyright>
   </PropertyGroup>
 </Project>

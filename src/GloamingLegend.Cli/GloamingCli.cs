@@ -7,8 +7,16 @@ namespace GloamingLegend.Cli;
 
 public static class GloamingCli
 {
+    private const string Version = "0.1.0";
+    private const string Attribution = "karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty";
+
     public static int Run(string[] args, TextWriter standardOutput, TextWriter standardError)
     {
+        if (args.Length == 1 && args[0] is "--version" or "-v")
+        {
+            WriteVersion(standardOutput);
+            return 0;
+        }
         if (args.Length == 1 && args[0] is "--help" or "-h")
         {
             WriteHelp(standardOutput);
@@ -346,11 +354,19 @@ public static class GloamingCli
 
     private static void WriteHelp(TextWriter output)
     {
-        output.WriteLine("GloamingLegend scene pipeline (M1-C)");
+        output.WriteLine($"GloamingLegend scene pipeline (M1-D) · gloaming {Version}");
         output.WriteLine("  gloaming validate <scene.json|scene.cs> [--format text|json] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming build <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
+        output.WriteLine($"  gloaming --version");
+        output.WriteLine(Attribution);
+    }
+
+    private static void WriteVersion(TextWriter output)
+    {
+        output.WriteLine($"gloaming {Version}");
+        output.WriteLine(Attribution);
     }
 }

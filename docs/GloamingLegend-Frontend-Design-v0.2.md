@@ -6,7 +6,7 @@
 | --- | --- |
 | 文档版本 | v0.2（左上角品牌化重构） |
 | 日期 | 2026-12-06 |
-| 作者 | karlmoriaty · 3070687583@qq.com |
+| 作者 | karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty |
 | 状态 | 设计评审中 · 未进入实现 |
 | 上游依据 | `GloamingLegend-PRD-v0.4.md`、`GloamingLegend-Decisions-v0.2.md` |
 | 覆盖范围 | 桌面编辑器全流程：启动器、主工作区、视口、检查器、资产、作业队列、构建与预算、快照恢复、偏好设置、命令面板、首次运行环境检查 |

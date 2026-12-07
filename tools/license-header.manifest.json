@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "headers": {
+    "csharp": [
+      "// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>",
+      "// SPDX-License-Identifier: Apache-2.0"
+    ],
+    "typescript": [
+      "// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>",
+      "// SPDX-License-Identifier: Apache-2.0"
+    ],
+    "markdown": [
+      "<!-- Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty> -->",
+      "<!-- SPDX-License-Identifier: Apache-2.0 -->"
+    ]
+  },
+  "files": [
+    { "path": "src/GloamingLegend.Cli/Program.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.SceneModel/SceneDocument.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Gltf/GltfExporter.cs", "kind": "csharp" },
+    { "path": "packages/runtime/src/index.ts", "kind": "typescript" },
+    { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
+    { "path": "README.md", "kind": "markdown" }
+  ]
+}

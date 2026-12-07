@@ -28,6 +28,7 @@
 - 新增 `@gloaminglegend/runtime` WebGL2 运行时：GLB 加载、PBR/灯光/相机、环境 extras、ACES 色彩管理、质量档位、统计、resize、context loss 与幂等 dispose。
 - 新增 React 19 + Vite + Redux Toolkit + RTK Query 的 interior viewer，采用直角细线、石墨黑与琥珀色的建筑检视台视觉。
 - 新增 runtime 单测与 Playwright Chromium WebGL2 E2E，保存截图、console 与运行统计。
+- 新增决策 D21 与 ADR-019：版权署名与标识规范（SPDX 文件头、CLI / NOTICE / 包 author 署名；命名标识仅限非契约场景；O3-B 采用 1–10 位二进制字符串；不进入 canonical JSON 与 GLB）。
 
 ### BREAKING
 
