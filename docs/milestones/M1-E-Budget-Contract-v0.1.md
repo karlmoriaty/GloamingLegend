@@ -215,6 +215,7 @@ SceneModel 分支覆盖率门槛保持 ≥80%；新增预算库与 CLI 分支覆
 | D-M1E-03 | WebGPU 预算与双路径对比留给 M2/F31 |
 | D-M1E-04 | 首帧静态估算不冒充真机测量；硬门槛仅用 runtime stats |
 | D-M1E-05 | 预算不进入 canonical JSON 或 GLB；报告是独立 artifact |
+| D-M1E-06 | CI SwiftShader 首帧仅做 30s 功能 smoke；产品默认 3000ms 阈值不变，真实 60fps/首帧基准需在基准机单独验收 |
 
 ## 11. 停止条件
 

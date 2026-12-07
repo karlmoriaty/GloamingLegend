@@ -40,7 +40,7 @@ gloaming budget <scene.glb> --output <budget.json>
 | draw calls | 3 / 150 | 3 | 0% | pass |
 | triangles | 542 / 500000 | 542 | 0% | pass |
 | texture bytes | 0 | 0 | 0% | pass |
-| first frame | uncalibrated estimate | 99.30ms / 3000ms | n/a | pass |
+| first frame | uncalibrated estimate | 105.40ms / 3000ms | n/a | pass |
 
 无预算警告，`budget` 退出 0；`--max-draw-calls 2` 的真实警告退出为 3。
 
@@ -74,6 +74,7 @@ CI 在干净 Windows runner 上执行：
 | D-M1E-03 | 无 WebGPU 预算；留给 M2/F31 |
 | D-M1E-04 | 静态首帧公式不冒充真机；门槛只用 runtime 实测 |
 | D-M1E-05 | 预算不进入 canonical JSON/GLB |
+| D-M1E-06 | CI 的 SwiftShader 首帧只做 30s 功能 smoke；产品默认阈值仍为 3000ms，真实基准机验收需单独执行 |
 
 无新增计划外偏离。正式 60fps 基准机验收仍属于 M1 退出后的完整性能体系，不以 headless SwiftShader FPS 冒充。
 

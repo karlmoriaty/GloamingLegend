@@ -134,7 +134,7 @@ jobs:
         shell: pwsh
         run: |
           $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
-          dotnet exec $cli budget artifacts/first.glb --output artifacts/m1-e/budget.json --runtime-stats artifacts/m1-e/runtime-stats.json
+          dotnet exec $cli budget artifacts/first.glb --output artifacts/m1-e/budget.json --runtime-stats artifacts/m1-e/runtime-stats.json --max-first-frame-ms 30000
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $report = Get-Content artifacts/m1-e/budget.json -Raw | ConvertFrom-Json
           if ($report.counts.drawCalls -ne 3 -or $report.counts.triangles -ne 542) {
@@ -179,7 +179,7 @@ jobs:
       - name: Verify budget with AOT CLI
         shell: pwsh
         run: |
-          artifacts/aot/gloaming.exe budget artifacts/first.glb --output artifacts/m1-e/aot-budget.json --runtime-stats artifacts/m1-e/runtime-stats.json
+          artifacts/aot/gloaming.exe budget artifacts/first.glb --output artifacts/m1-e/aot-budget.json --runtime-stats artifacts/m1-e/runtime-stats.json --max-first-frame-ms 30000
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run real watch suite against AOT CLI and published SceneHost
