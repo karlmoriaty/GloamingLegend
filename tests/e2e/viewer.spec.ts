@@ -51,5 +51,5 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   expect(stats.consoleErrors).toEqual([]);
   expect(stats.firstFrameMs).toBeGreaterThan(0);
   expect(stats.triangles).toBeGreaterThan(0);
-  await page.screenshot({ path: "artifacts/m1-e/viewer.png", fullPage: true });
+
 });
