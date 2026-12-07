@@ -25,6 +25,9 @@
 - 新增 M1-C `gloaming watch`：单输入监听、500ms trailing-edge 防抖、串行重建、变化合并、删除/重建恢复和失败保留旧 GLB。
 - watch 支持 Ctrl+C/Ctrl+Break 正常退出，Windows 原生控制台处理会启用进程组 Ctrl+C 并终止在途 SceneHost 进程树。
 - 新增 25 个真实 watch 文件系统/进程测试，包括原子保存、慢构建串行、watcher Error 恢复及 AOT CLI/SceneHost 复用验收。
+- 新增 `@gloaminglegend/runtime` WebGL2 运行时：GLB 加载、PBR/灯光/相机、环境 extras、ACES 色彩管理、质量档位、统计、resize、context loss 与幂等 dispose。
+- 新增 React 19 + Vite + Redux Toolkit + RTK Query 的 interior viewer，采用直角细线、石墨黑与琥珀色的建筑检视台视觉。
+- 新增 runtime 单测与 Playwright Chromium WebGL2 E2E，保存截图、console 与运行统计。
 
 ### BREAKING
 

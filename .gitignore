@@ -9,6 +9,7 @@ TestResults/
 # Node
 node_modules/
 npm-debug.log*
+apps/interior-viewer/public/scenes/interior/interior.glb
 
 # Build and test outputs
 artifacts/
