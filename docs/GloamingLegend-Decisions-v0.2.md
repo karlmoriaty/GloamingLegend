@@ -11,7 +11,7 @@
 1. 先看「决策总览」与「拍板结果与风险护栏」，了解全貌与最终结论。
 2. 本文档的 D1–D20 已于 2026-12-06 一次性拍板，D21 于 2026-12-07 由作者提议追加；后续若需推翻，按 PRD 8.2 的 A 级变更流程新增 ADR，不静默改口。
 3. 每节的「建议」保留为当时依据；最终以「决策」行与文末「决策记录表」为准。各选项表与建议段中的工期数字沿用拍板前的 2220h 旧口径，最终总账以「决策对总账的影响」中的 2460h 为准。
-4. 回填已完成：PRD v0.4.1、排期、功能清单、协作规则均已同步；当前已进入 M1 实施阶段（M1-D 已交付，M1-E/F 待做）。
+4. 回填已完成：PRD v0.4.1、排期、功能清单、协作规则均已同步；当前已进入 M1 实施阶段（M1-E 已交付，M1-F 待做）。
 
 **状态图例**：已定 / 默认不做（已由前文确定，不占决策带宽）。
 
@@ -523,7 +523,7 @@
 **规则（细化执行见 [ADR-019](adr/ADR-019-Copyright-and-Identity-Conventions.md)）**：
 
 - 完整身份四元组 `karlmoriaty / karlmoriaty@gmail.com / 3070687583@qq.com / https://github.com/karlmoriaty` 仅在 v0.5 的 `NOTICE` / `AUTHORS` 中强制出现；规范文本本身引用不受限。CLI banner、`package.json` author、`.csproj` 与活动文档作者行使用 `karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty` 短署名。
-- 源文件头采用固定 allowlist：`src/GloamingLegend.Cli/Program.cs`、`src/GloamingLegend.SceneModel/SceneDocument.cs`、`src/GloamingLegend.Gltf/GltfExporter.cs`、`packages/runtime/src/index.ts`、`apps/interior-viewer/src/App.tsx`、`README.md`；C#/TS 使用 SPDX 两行头，Markdown 使用 HTML 注释，JSON / csproj 使用结构化字段；本地与 CI 验证 100% 覆盖。
+- 源文件头采用固定 allowlist：`src/GloamingLegend.Cli/Program.cs`、`src/GloamingLegend.SceneModel/SceneDocument.cs`、`src/GloamingLegend.Gltf/GltfExporter.cs`、`src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs`、`packages/runtime/src/index.ts`、`apps/interior-viewer/src/App.tsx`、`README.md`；C#/TS 使用 SPDX 两行头，Markdown 使用 HTML 注释，JSON / csproj 使用结构化字段；本地与 CI 验证 100% 覆盖。
 - `karl` 标识采用 1–10 位二进制字符串 `karl[01]{1,10}`，前导零有意义，`karl0` / `karl00` / `karl000` 是不同标识；上限对应 `1111111111`，共 2046 个二进制词。仅限非契约、非导出场景：测试夹具、`data-testid` 前缀、包内私有常量和非导出测试/工具函数；每包 ≤ 2 处。`moriaty1101()` 固定为非导出测试/工具辅助名。
 - **禁止**进入：canonical JSON 字段 / 取值、GLB 节点 / 材质 / 相机命名与 extras 结构（确定性哈希基线）、`@gloaminglegend/runtime` 公共导出、SceneModel 类型、CLI 命令 / 参数 / 诊断码、文件 / 目录名、承载业务语义的符号、随机构建水印。
 - 定位是归属声明而非技术防抄（Apache-2.0 允许复用）。猜测的 GitHub noreply 地址已删除。

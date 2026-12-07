@@ -47,6 +47,7 @@ public sealed class GloamingCliTests
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming budget", stdout, StringComparison.Ordinal);
         Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
     }
@@ -62,6 +63,40 @@ public sealed class GloamingCliTests
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("karlmoriaty@gmail.com", stdout, StringComparison.Ordinal);
         Assert.Equal(string.Empty, stderr);
+    }
+
+    [Fact]
+    public void BudgetReportsInteriorMetricsAndWarningExitCode()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "gloaming-budget-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var glb = Path.Combine(directory, "interior.glb");
+            var report = Path.Combine(directory, "budget.json");
+            var stats = Path.Combine(directory, "runtime-stats.json");
+            var build = RunCli("build", SamplePath, "--output", glb);
+            Assert.Equal(0, build.Exit);
+            File.WriteAllText(stats, """
+                {"drawCalls":3,"triangles":542,"textureBytes":0,"firstFrameMs":100}
+                """);
+
+            var budget = RunCli("budget", glb, "--output", report, "--runtime-stats", stats);
+            Assert.Equal(0, budget.Exit);
+            var json = JsonNode.Parse(File.ReadAllText(report))!.AsObject();
+            Assert.Equal(3, json["counts"]!["drawCalls"]!.GetValue<int>());
+            Assert.Equal(542, json["counts"]!["triangles"]!.GetValue<int>());
+            Assert.Equal(0, json["measuredComparison"]!["drawCalls"]!["deviationPercent"]!.GetValue<double>());
+
+            var warned = RunCli("budget", glb, "--output", Path.Combine(directory, "warn.json"),
+                "--max-draw-calls", "2");
+            Assert.Equal(3, warned.Exit);
+            Assert.Contains("GLB2001", warned.Stderr, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

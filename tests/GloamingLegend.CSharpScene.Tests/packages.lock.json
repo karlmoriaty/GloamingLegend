@@ -123,8 +123,12 @@
       "gloaming": {
         "type": "Project",
         "dependencies": {
+          "GloamingLegend.Budget": "[1.0.0, )",
           "GloamingLegend.Gltf": "[1.0.0, )"
         }
+      },
+      "gloaminglegend.budget": {
+        "type": "Project"
       },
       "gloaminglegend.gltf": {
         "type": "Project",

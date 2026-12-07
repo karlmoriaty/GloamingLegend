@@ -14,35 +14,37 @@
 
 ## 项目状态
 
-**M1-A 至 M1-D 已完成；完整 M1 剩余预算报告与外部几何补偿。**
+**M1-A 至 M1-E 已完成；完整 M1 只剩 M1-F 外部几何补偿。**
 
-- M1-A：287 测试；M1-B：316；M1-C：341（含 25 个真实 watch 测试）。
+- M1-A：287 测试；M1-B：316；M1-C：341；M1-E 起累计 .NET 测试 370。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium Playwright E2E。
+- M1-E：`gloaming budget` 结构预算、首帧/纹理内存实测、退出码 3、Budget 27 个单测（分支覆盖 84.52%）与实测精度 ≤15%。
 - CI 强制 SceneModel 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A 至 M1-D）
+## 场景管线（M1-A 至 M1-E）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
 .scene.json ────────────────────────────────────────↗
-    → SharpGLTF 导出 → GLB + 回读 + Khronos validator
+    → SharpGLTF 导出 → GLB + 回读 + Khronos validator + budget.json
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
-    ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer
+    ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer + stats
 ```
 
 | 路径 | 内容 |
 | --- | --- |
 | `src/GloamingLegend.SceneModel/` | POCO、SceneDefinition、Builder、严格校验、canonical JSON |
 | `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置几何、namespaced extras |
+| `src/GloamingLegend.Budget/` | GLB 结构预算、纹理内存估算、预算/实测对比 JSON |
 | `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
-| `src/GloamingLegend.Cli/` | `gloaming` CLI、watch 状态机、子进程编排、Native AOT |
+| `src/GloamingLegend.Cli/` | `gloaming` CLI、budget/watch、子进程编排、Native AOT |
 | `packages/runtime/` | framework-independent three.js WebGL2 runtime |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12（`schemaVersion = 1`） |
-| `tests/` | C# xUnit、watch 进程测试、runtime 单测、Playwright E2E |
+| `tests/` | C# xUnit、watch 进程测试、runtime 单测、Budget 测试、Playwright E2E |
 | `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
 | `tools/validate-glb.mjs` | Khronos glTF Validator 封装（Node 24） |
 
@@ -57,10 +59,17 @@ gloaming build <scene.json|scene.cs> --output <scene.glb>
 
 gloaming watch <scene.json|scene.cs> --output <scene.glb>
     [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]
+
+gloaming budget <scene.glb> --output <budget.json>
+    [--runtime-stats <runtime-stats.json>]
+    [--max-draw-calls 150] [--max-triangles 500000]
+    [--max-texture-mib 128] [--max-first-frame-ms 3000]
 ```
 
-退出码：`0` 成功或用户停止 watch；`1` 输入、编译或语义校验失败；`2` 用法、I/O、宿主执行或超时失败。
+退出码：`0` 成功或用户停止 watch；`1` 输入、编译或语义校验失败；`2` 用法、I/O、宿主执行或超时失败；`3` 仅表示 budget 报告已生成但存在预算警告。
 构建使用同目录临时文件 + 原子替换，失败不会破坏上一份成功产物。
+
+budget 始终输出结构 draw calls/三角形/纹理内存；“实测”字段来自 runtime stats 的 `drawCalls`/`triangles`/`textureBytes`/`firstFrameMs`。无实测时首帧标记 `uncalibrated`，不会伪装通过真机阈值。
 
 watch 默认 500ms trailing-edge 防抖，串行重建并合并构建期间变化。初始/后续构建失败会保留旧 GLB 并继续监听；删除后可重建恢复。Ctrl+C/Ctrl+Break 正常退出并终止在途 SceneHost 进程树。
 
@@ -100,6 +109,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - 坐标固定右手 Y-up、米、弧度、xyzw 四元数；四元数不静默归一，缩放仅允许正值。
 - C# 场景可包含时间、随机数或 I/O；只有纯样例保证跨次 hash 一致，不对任意 C# 做纯度承诺。
 - watch 只监听主输入文件，不推送浏览器，不提供结构化 JSON 流协议。
+- budget 的 draw calls/三角形按 GLB 结构计数；含 culling、阴影 pass 或纹理驱动细节时与 runtime 实测可能有差异，CI 要求 ≤15%。
 - SharpGLTF 的 extras JSON DOM 存在 IL2026/IL2104/IL3053 分析警告，CLI 中显式抑制并以 AOT 真实执行 + validator 作为运行验收。
 
 ## 文档
@@ -110,11 +120,13 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md) / [验收报告](docs/milestones/M1-B-Acceptance-Report-v0.1.md)
 - [M1-C watch 契约](docs/milestones/M1-C-Watch-Contract-v0.1.md) / [验收报告](docs/milestones/M1-C-Acceptance-Report-v0.1.md)
 - [M1-D runtime 契约](docs/milestones/M1-D-Runtime-Contract-v0.1.md) / [验收报告](docs/milestones/M1-D-Acceptance-Report-v0.1.md)
+- [M1-E budget 契约](docs/milestones/M1-E-Budget-Contract-v0.1.md) / [验收报告](docs/milestones/M1-E-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
 - [ADR-018：WebGL2 runtime](docs/adr/ADR-018-WebGL2-Runtime.md)
 - [ADR-019：版权署名与标识规范](docs/adr/ADR-019-Copyright-and-Identity-Conventions.md)
+- [ADR-020：预算报告结构与实测口径](docs/adr/ADR-020-Budget-Report.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包

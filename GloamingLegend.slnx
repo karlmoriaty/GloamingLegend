@@ -3,12 +3,14 @@
     <Project Path="samples/InteriorScene/InteriorScene.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/GloamingLegend.Budget/GloamingLegend.Budget.csproj" />
     <Project Path="src/GloamingLegend.Cli/GloamingLegend.Cli.csproj" />
     <Project Path="src/GloamingLegend.Gltf/GloamingLegend.Gltf.csproj" />
     <Project Path="src/GloamingLegend.SceneHost/GloamingLegend.SceneHost.csproj" />
     <Project Path="src/GloamingLegend.SceneModel/GloamingLegend.SceneModel.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/GloamingLegend.Budget.Tests/GloamingLegend.Budget.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Cli.Tests/GloamingLegend.Cli.Tests.csproj" />
     <Project Path="tests/GloamingLegend.CSharpScene.Tests/GloamingLegend.CSharpScene.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Gltf.Tests/GloamingLegend.Gltf.Tests.csproj" />

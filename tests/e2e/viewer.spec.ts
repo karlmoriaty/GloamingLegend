@@ -32,14 +32,19 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("quality-high")).toHaveAttribute("aria-pressed", "true");
   await page.waitForFunction(() => Number(document.querySelector("[data-testid='stat-fps']")?.textContent) > 0);
 
-  mkdirSync("artifacts/m1-d", { recursive: true });
-  await page.screenshot({ path: "artifacts/m1-d/viewer.png", fullPage: true });
+  mkdirSync("artifacts/m1-e", { recursive: true });
+  await page.screenshot({ path: "artifacts/m1-e/viewer.png", fullPage: true });
   const stats = {
     drawCalls,
+    triangles,
     fps: Number(await page.getByTestId("stat-fps").textContent()),
     frameTimeMs: Number((await page.getByTestId("stat-frame").textContent())?.replace(" ms", "")),
+    firstFrameMs: Number(await canvas.getAttribute("data-first-frame-ms")),
+    textureBytes: Number(await canvas.getAttribute("data-texture-bytes")),
     consoleErrors,
   };
-  writeFileSync("artifacts/m1-d/runtime-stats.json", `${JSON.stringify(stats, null, 2)}\n`);
+  writeFileSync("artifacts/m1-e/runtime-stats.json", `${JSON.stringify(stats, null, 2)}\n`);
   expect(stats.consoleErrors).toEqual([]);
+  expect(stats.firstFrameMs).toBeGreaterThan(0);
+  expect(stats.triangles).toBeGreaterThan(0);
 });

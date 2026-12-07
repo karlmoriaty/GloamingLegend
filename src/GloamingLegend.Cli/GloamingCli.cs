@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using GloamingLegend.Budget;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
 
@@ -35,6 +36,7 @@ public static class GloamingCli
                 "validate" => Validate(args.Skip(1).ToArray(), standardOutput),
                 "build" => Build(args.Skip(1).ToArray(), standardOutput),
                 "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
+                "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
         }
@@ -360,6 +362,8 @@ public static class GloamingCli
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
+        output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
+        output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");
         output.WriteLine(Attribution);
     }

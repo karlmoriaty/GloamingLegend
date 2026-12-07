@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m1-d-runtime:
-    name: M1-D runtime (Windows)
+  m1-e-budget:
+    name: M1-E runtime and budget (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
         env:
           GLOAMING_WATCH_LOG_DIR: ${{ github.workspace }}/artifacts/watch-managed-logs
         run: |
-          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch")
+          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget")
           foreach ($name in $projects) {
             dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
               --settings tests/coverlet.runsettings `
@@ -46,7 +46,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
-      - name: Enforce SceneModel branch coverage
+      - name: Enforce SceneModel and Budget coverage floors
         shell: pwsh
         run: |
           $coverage = Get-ChildItem artifacts/test-results/SceneModel -Recurse -Filter coverage.cobertura.xml | Select-Object -First 1
@@ -56,6 +56,16 @@ jobs:
           $lineRate = [double]$xml.coverage.'line-rate'
           Write-Host ("SceneModel coverage: lines {0:P2}, branches {1:P2}" -f $lineRate, $branchRate)
           if ($branchRate -lt 0.8) { throw "SceneModel branch coverage is below 80%." }
+
+          $budgetCoverage = Get-ChildItem artifacts/test-results/Budget -Recurse -Filter coverage.cobertura.xml | Select-Object -First 1
+          if ($null -eq $budgetCoverage) { throw "Budget coverage report was not generated." }
+          [xml]$budgetXml = Get-Content $budgetCoverage.FullName
+          $budgetPackage = $budgetXml.coverage.packages.package | Where-Object { $_.name -eq "GloamingLegend.Budget" }
+          if ($null -eq $budgetPackage) { throw "GloamingLegend.Budget package coverage was not found." }
+          $budgetBranchRate = [double]$budgetPackage.'branch-rate'
+          $budgetLineRate = [double]$budgetPackage.'line-rate'
+          Write-Host ("Budget coverage: lines {0:P2}, branches {1:P2}" -f $budgetLineRate, $budgetBranchRate)
+          if ($budgetBranchRate -lt 0.8) { throw "Budget branch coverage is below 80%." }
 
       - name: Install locked Node validation tools
         run: npm ci
@@ -120,6 +130,22 @@ jobs:
           npm run test:e2e
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify budget against browser measurements
+        shell: pwsh
+        run: |
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli budget artifacts/first.glb --output artifacts/m1-e/budget.json --runtime-stats artifacts/m1-e/runtime-stats.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content artifacts/m1-e/budget.json -Raw | ConvertFrom-Json
+          if ($report.counts.drawCalls -ne 3 -or $report.counts.triangles -ne 542) {
+            throw "Budget structure mismatch: drawCalls=$($report.counts.drawCalls) triangles=$($report.counts.triangles)"
+          }
+          if ($report.measuredComparison.drawCalls.deviationPercent -gt 15 -or `
+              $report.measuredComparison.triangles.deviationPercent -gt 15) {
+            throw "Budget/runtime deviation exceeds 15%."
+          }
+          Write-Host "Budget and runtime metrics agree: 3 draw calls, 542 triangles."
+
       - name: Publish CLI and SceneHost (win-x64 Native AOT)
         shell: pwsh
         run: |
@@ -150,6 +176,12 @@ jobs:
           }
           Write-Host "Managed, AOT and C# builds are byte-identical: $managed"
 
+      - name: Verify budget with AOT CLI
+        shell: pwsh
+        run: |
+          artifacts/aot/gloaming.exe budget artifacts/first.glb --output artifacts/m1-e/aot-budget.json --runtime-stats artifacts/m1-e/runtime-stats.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run real watch suite against AOT CLI and published SceneHost
         shell: pwsh
         env:
@@ -166,7 +198,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m1-d-evidence
+          name: m1-e-evidence
           path: |
             artifacts/build.log
             artifacts/license-header-report.txt
@@ -176,7 +208,7 @@ jobs:
             artifacts/watch-managed-logs/**
             artifacts/watch-aot-logs/**
             artifacts/m1-a/schema-validation.json
-            artifacts/m1-d/**
+            artifacts/m1-e/**
             artifacts/validator*.json
             artifacts/first.glb
             artifacts/csharp.glb
