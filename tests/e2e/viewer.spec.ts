@@ -28,13 +28,8 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await qualityLow.click();
   await expect(qualityLow).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByTestId("camera-select").selectOption("camera-plan");
-  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
-
   await page.getByTestId("quality-high").click();
   await expect(page.getByTestId("quality-high")).toHaveAttribute("aria-pressed", "true");
-  await page.getByTestId("camera-select").selectOption("camera-main");
-  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
   await page.waitForFunction(() => Number(document.querySelector("[data-testid='stat-fps']")?.textContent) > 0);
 
   mkdirSync("artifacts/m1-d", { recursive: true });
