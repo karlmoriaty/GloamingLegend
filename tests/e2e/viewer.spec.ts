@@ -31,15 +31,25 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await page.getByTestId("quality-high").click();
   await expect(page.getByTestId("quality-high")).toHaveAttribute("aria-pressed", "true");
   await page.waitForFunction(() => Number(document.querySelector("[data-testid='stat-fps']")?.textContent) > 0);
+  await page.waitForFunction(() => Number(document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-first-frame-ms")) > 0);
+  const measurements = await page.evaluate(() => {
+    const text = (id: string) => document.querySelector(`[data-testid='${id}']`)?.textContent ?? "0";
+    const canvasHost = document.querySelector("[data-testid='scene-canvas']");
+    return {
+      drawCalls: Number(text("stat-draw-calls")),
+      triangles: Number(text("stat-triangles").replaceAll(",", "")),
+      fps: Number(text("stat-fps")),
+      frameTimeMs: Number(text("stat-frame").replace(" ms", "")),
+      firstFrameMs: Number(canvasHost?.getAttribute("data-first-frame-ms") ?? 0),
+      textureBytes: Number(canvasHost?.getAttribute("data-texture-bytes") ?? 0),
+    };
+  });
 
-  mkdirSync("artifacts/m1-d", { recursive: true });
-  await page.screenshot({ path: "artifacts/m1-d/viewer.png", fullPage: true });
-  const stats = {
-    drawCalls,
-    fps: Number(await page.getByTestId("stat-fps").textContent()),
-    frameTimeMs: Number((await page.getByTestId("stat-frame").textContent())?.replace(" ms", "")),
-    consoleErrors,
-  };
-  writeFileSync("artifacts/m1-d/runtime-stats.json", `${JSON.stringify(stats, null, 2)}\n`);
+  mkdirSync("artifacts/m1-e", { recursive: true });
+  const stats = { ...measurements, consoleErrors };
+  writeFileSync("artifacts/m1-e/runtime-stats.json", `${JSON.stringify(stats, null, 2)}\n`);
   expect(stats.consoleErrors).toEqual([]);
+  expect(stats.firstFrameMs).toBeGreaterThan(0);
+  expect(stats.triangles).toBeGreaterThan(0);
+
 });

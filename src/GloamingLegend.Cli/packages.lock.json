@@ -35,6 +35,9 @@
           "SharpGLTF.Runtime": "1.0.7"
         }
       },
+      "gloaminglegend.budget": {
+        "type": "Project"
+      },
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {

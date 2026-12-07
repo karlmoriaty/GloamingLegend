@@ -29,6 +29,9 @@
 - 新增 React 19 + Vite + Redux Toolkit + RTK Query 的 interior viewer，采用直角细线、石墨黑与琥珀色的建筑检视台视觉。
 - 新增 runtime 单测与 Playwright Chromium WebGL2 E2E，保存截图、console 与运行统计。
 - 新增决策 D21 与 ADR-019：版权署名与标识规范（SPDX 文件头、CLI / NOTICE / 包 author 署名；命名标识仅限非契约场景；O3-B 采用 1–10 位二进制字符串；不进入 canonical JSON 与 GLB）。
+- 新增 `gloaming budget` 与预算 schema v1：GLB 结构 draw calls/三角形、PNG/JPEG 纹理内存估算、首帧实测、阈值告警与退出码 3。
+- runtime 统计新增 `firstFrameMs` / `textureBytes`；样例实测 3 draw calls、542 triangles、首帧 268.20ms，与结构预算偏差 0%。
+- 新增 Budget 27 个单测与 CLI budget 黑盒测试（Budget 分支覆盖率 84.52%）；SPDX allowlist 扩展到 Budget 核心文件（7/7）。
 
 ### BREAKING
 

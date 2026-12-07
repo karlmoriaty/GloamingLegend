@@ -7,7 +7,7 @@
 | 文档版本 | v0.4.1（追加 D21；21 项决策，功能与工时不变） |
 | 日期 | 2026-12-07 |
 | 作者 | karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty |
-| 状态 | 实施中（M1-D 已交付；M1 剩余 M1-E/F） |
+| 状态 | 实施中（M1-E 已交付；M1 剩余 M1-F） |
 | 主交付格式 | Markdown（本文件，canonical） |
 | 历史版本 | `docs/StarRaft-PRD-v0.3.md`（StarRaft 时代）与 `docs/ThreeForge-PRD-v0.2.md`（旧工作名），均保留不再更新 |
 | 首个可用版本目标 | v0.1「管线可用」约 5 个月（25 h/周） |

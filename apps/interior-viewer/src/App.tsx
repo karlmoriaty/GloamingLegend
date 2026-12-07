@@ -185,6 +185,8 @@ export function App() {
           className="viewport"
           data-testid="scene-canvas"
           data-scene-ready={ready ? "true" : "false"}
+          data-first-frame-ms={stats?.firstFrameMs ?? 0}
+          data-texture-bytes={stats?.textureBytes ?? 0}
         />
         <div className="frame-corner frame-tl" />
         <div className="frame-corner frame-br" />

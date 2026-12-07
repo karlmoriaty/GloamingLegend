@@ -2,8 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GloamingLegend.Gltf\GloamingLegend.Gltf.csproj" />
-    <ProjectReference Include="..\GloamingLegend.SceneHost\GloamingLegend.SceneHost.csproj"
-                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\GloamingLegend.SceneHost\GloamingLegend.SceneHost.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\GloamingLegend.Budget\GloamingLegend.Budget.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -32,18 +32,14 @@
     <ItemGroup>
       <_SceneHostPayload Include="..\GloamingLegend.SceneHost\bin\$(Configuration)\net10.0\**\*" />
     </ItemGroup>
-    <Copy SourceFiles="@(_SceneHostPayload)"
-          DestinationFiles="@(_SceneHostPayload->'$(TargetDir)scene-host\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SceneHostPayload)" DestinationFiles="@(_SceneHostPayload->'$(TargetDir)scene-host\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopySceneHostToPublish" AfterTargets="Publish">
     <ItemGroup>
       <_SceneHostPublishPayload Include="..\GloamingLegend.SceneHost\bin\$(Configuration)\net10.0\**\*" />
     </ItemGroup>
-    <Copy SourceFiles="@(_SceneHostPublishPayload)"
-          DestinationFiles="@(_SceneHostPublishPayload->'$(PublishDir)scene-host\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SceneHostPublishPayload)" DestinationFiles="@(_SceneHostPublishPayload->'$(PublishDir)scene-host\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

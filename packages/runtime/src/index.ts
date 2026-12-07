@@ -24,10 +24,12 @@ export interface RuntimeStats {
   quality: QualityTier;
   fps: number;
   frameTimeMs: number;
+  firstFrameMs: number;
   drawCalls: number;
   triangles: number;
   geometries: number;
   textures: number;
+  textureBytes: number;
 }
 
 export interface CreateExperienceOptions {
@@ -109,6 +111,7 @@ export function chooseCamera(root: THREE.Object3D, requestedId?: string): THREE.
 }
 
 export async function createExperience(options: CreateExperienceOptions): Promise<Experience> {
+  const firstFrameStarted = performance.now();
   if (!options.container) throw new RuntimeError("GLR1003", "A container element is required.");
   const quality = options.quality ?? "high";
   const settings = qualitySettings(quality);
@@ -164,6 +167,8 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     camera = prepareCamera(gltf.scene, options.cameraNodeId);
     scene.add(camera);
     applyShadows(scene, settings.shadows);
+    const textureBytes = estimateTextureBytes(scene);
+    let firstFrameMs = 0;
 
     if (options.controls) {
       controls = new OrbitControls(camera, canvas);
@@ -224,10 +229,12 @@ export async function createExperience(options: CreateExperienceOptions): Promis
           quality: currentQuality,
           fps: frameTimeMs > 0 ? Math.round((1000 / frameTimeMs) * 10) / 10 : 0,
           frameTimeMs: Math.round(frameTimeMs * 100) / 100,
+          firstFrameMs: Math.round(firstFrameMs * 100) / 100,
           drawCalls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,
           geometries: renderer.info.memory.geometries,
           textures: renderer.info.memory.textures,
+          textureBytes,
         };
       },
       setQuality(next: QualityTier) {
@@ -256,6 +263,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     };
 
     renderer.render(scene, camera);
+    firstFrameMs = performance.now() - firstFrameStarted;
     options.onReady?.(experience);
     return experience;
   } catch (error) {
@@ -300,21 +308,41 @@ function disposeScene(scene: THREE.Scene): void {
   const materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>();
   scene.traverse((object) => {
-    if (object instanceof THREE.Mesh) {
-      if (object.geometry) geometries.add(object.geometry);
-      const meshMaterials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of meshMaterials) {
-        materials.add(material);
-        for (const value of Object.values(material)) {
-          if (value instanceof THREE.Texture) textures.add(value);
-        }
+    if (!(object instanceof THREE.Mesh)) return;
+    if (object.geometry) geometries.add(object.geometry);
+    const meshMaterials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of meshMaterials) {
+      materials.add(material);
+      for (const value of Object.values(material)) {
+        if (value instanceof THREE.Texture) textures.add(value);
       }
     }
   });
+  textures.forEach((texture) => texture.dispose());
   geometries.forEach((geometry) => geometry.dispose());
   materials.forEach((material) => material.dispose());
-  textures.forEach((texture) => texture.dispose());
   scene.clear();
+}
+
+function estimateTextureBytes(scene: THREE.Scene): number {
+  const textures = new Set<THREE.Texture>();
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const meshMaterials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of meshMaterials) {
+      for (const value of Object.values(material)) {
+        if (value instanceof THREE.Texture) textures.add(value);
+      }
+    }
+  });
+  let total = 0;
+  for (const texture of textures) {
+    const image = texture.image as { width?: number; height?: number } | null;
+    if (image && Number.isFinite(image.width) && Number.isFinite(image.height)) {
+      total += (image.width ?? 0) * (image.height ?? 0) * 4 * 1.34;
+    }
+  }
+  return Math.round(total);
 }
 
 function readGloamingId(object: THREE.Object3D): string | undefined {
