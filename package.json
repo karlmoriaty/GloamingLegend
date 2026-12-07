@@ -18,6 +18,8 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/three": "^0.180.0",
+    "ajv": "^8.20.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
     "three": "^0.180.0",
     "vitest": "^5.1.2"
   }
