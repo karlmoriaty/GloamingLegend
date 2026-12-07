@@ -1,18 +1,26 @@
 {
-  "name": "gloaminglegend-scene-tools",
+  "name": "gloaminglegend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Schema and Khronos validation tools for the GloamingLegend M1-A scene pipeline.",
+  "description": "GloamingLegend scene toolchain and runtime.",
   "engines": {
     "node": ">=24 <25"
   },
   "scripts": {
+    "build": "npm --prefix packages/runtime run build && npm --prefix apps/interior-viewer run build",
+    "prep:viewer": "node tools/prepare-interior-viewer.mjs",
+    "test:runtime": "vitest run",
+    "test:e2e": "playwright test",
     "validate:scene": "node tools/validate-scene.mjs",
     "validate:glb": "node tools/validate-glb.mjs"
   },
   "devDependencies": {
-    "ajv": "8.20.0",
-    "gltf-validator": "2.0.0-dev.3.10"
+    "@playwright/test": "^1.65.2",
+    "@types/three": "^0.180.0",
+    "ajv": "^8.20.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "three": "^0.180.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,222 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  createExperience,
+  type CreateExperienceOptions,
+  type Experience,
+  type QualityTier,
+  type RuntimeStats,
+} from "@gloaminglegend/runtime";
+import { useGetInteriorQuery } from "./sceneApi";
+
+const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
+  { value: "high", label: "High", note: "DPR 2 · Shadows" },
+  { value: "medium", label: "Balanced", note: "DPR 1.5 · No shadows" },
+  { value: "low", label: "Draft", note: "DPR 1 · Fast" },
+];
+
+const CAMERA_OPTIONS = [
+  { value: "camera-main", label: "Main perspective" },
+  { value: "camera-plan", label: "Orthographic plan" },
+];
+
+export function App() {
+  const canvasHost = useRef<HTMLDivElement>(null);
+  const experience = useRef<Experience | null>(null);
+  const [quality, setQuality] = useState<QualityTier>("high");
+  const [cameraId, setCameraId] = useState("camera-main");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [stats, setStats] = useState<RuntimeStats | null>(null);
+  const [runtimeError, setRuntimeError] = useState<{ code: string; message: string } | null>(null);
+  const [ready, setReady] = useState(false);
+  const { data, error, isFetching, refetch } = useGetInteriorQuery();
+
+  useEffect(() => {
+    if (!data || !canvasHost.current) return;
+    let cancelled = false;
+    setReady(false);
+    setRuntimeError(null);
+
+    const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
+    const options: CreateExperienceOptions = {
+      container: canvasHost.current,
+      sceneUrl,
+      quality,
+      cameraNodeId: cameraId,
+      controls: true,
+      onReady: (instance) => {
+        if (cancelled) return;
+        setReady(true);
+        setStats(instance.stats);
+      },
+      onError: (runtimeIssue) => {
+        if (!cancelled) setRuntimeError({ code: runtimeIssue.code, message: runtimeIssue.message });
+      },
+    };
+
+    void createExperience(options)
+      .then((instance) => {
+        if (cancelled) {
+          instance.dispose();
+          return;
+        }
+        experience.current = instance;
+      })
+      .catch((runtimeIssue: unknown) => {
+        if (cancelled) return;
+        const typed = runtimeIssue as { code?: string; message?: string };
+        setRuntimeError({
+          code: typed.code ?? "GLR1000",
+          message: typed.message ?? "The scene could not be initialized.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      experience.current?.dispose();
+      experience.current = null;
+    };
+  }, [data, cameraId, reloadKey]);
+
+  useEffect(() => {
+    experience.current?.setQuality(quality);
+  }, [quality]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (experience.current) setStats(experience.current.stats);
+    }, 750);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleRetry = () => {
+    void refetch();
+    setReloadKey((value) => value + 1);
+  };
+
+  const manifestError = error ? "GLR1010" : null;
+  const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
+
+  return (
+    <div className="app-shell">
+      <aside className="inspector">
+        <header className="masthead">
+          <div className="mark" aria-hidden="true">
+            <span className="mark-line mark-line-a" />
+            <span className="mark-line mark-line-b" />
+            <span className="mark-dot" />
+          </div>
+          <div>
+            <p className="brand">GLOAMINGLEGEND</p>
+            <p className="edition">SCENE STUDY / 001</p>
+          </div>
+        </header>
+
+        <section className="scene-heading">
+          <p className="kicker">Interior pipeline verification</p>
+          <h1>暮色室内</h1>
+          <p className="subtitle">A quiet interior assembled through the C# scene compiler, exported as deterministic glTF 2.0.</p>
+        </section>
+
+        <div className="rule" />
+        <section className="field-group">
+          <div className="field-label">
+            <span>Scene status</span>
+            <span className={`status ${ready ? "status-ok" : ""}`}>
+              <span className="status-dot" /> {ready ? "Live" : displayError ? "Fault" : "Loading"}
+            </span>
+          </div>
+          <dl className="spec-list">
+            <div><dt>Manifest</dt><dd>{data?.name ?? "interior"}</dd></div>
+            <div><dt>Pipeline</dt><dd>C# → GLB → WebGL2</dd></div>
+            <div><dt>Nodes</dt><dd>10</dd></div>
+            <div><dt>Materials</dt><dd>3</dd></div>
+          </dl>
+        </section>
+
+        <section className="field-group">
+          <label className="field-label" htmlFor="camera-select">
+            <span>Viewpoint</span><span className="mono">CAM</span>
+          </label>
+          <select
+            id="camera-select"
+            className="select"
+            value={cameraId}
+            onChange={(event) => setCameraId(event.target.value)}
+            aria-label="Camera viewpoint"
+            data-testid="camera-select"
+          >
+            {CAMERA_OPTIONS.map((camera) => <option key={camera.value} value={camera.value}>{camera.label}</option>)}
+          </select>
+        </section>
+
+        <section className="field-group">
+          <div className="field-label"><span>Render quality</span><span className="mono">Q</span></div>
+          <div className="quality-grid" role="group" aria-label="Render quality">
+            {QUALITY_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`quality-button ${quality === option.value ? "is-active" : ""}`}
+                aria-pressed={quality === option.value}
+                onClick={() => setQuality(option.value)}
+                data-testid={`quality-${option.value}`}
+              >
+                <span>{option.label}</span>
+                <small>{option.note}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <div className="rule" />
+        <p className="note">DRAG TO ORBIT · SCROLL TO DOLLY<br />All geometry originates in code. No asset was placed by hand.</p>
+        <p className="version">runtime 0.1.0 / schema 1</p>
+      </aside>
+
+      <main className="viewport-shell">
+        <div className="viewport-meta">
+          <span>PERSPECTIVE STUDY</span>
+          <span className="mono">{ready ? "READY" : "INITIALIZING"}</span>
+        </div>
+        <div
+          ref={canvasHost}
+          className="viewport"
+          data-testid="scene-canvas"
+          data-scene-ready={ready ? "true" : "false"}
+        />
+        <div className="frame-corner frame-tl" />
+        <div className="frame-corner frame-br" />
+        {!ready && !displayError && (
+          <div className="loading-cover" data-testid="loading-state">
+            <span className="spinner" />
+            <p>OPENING SCENE</p>
+            <small>parsing deterministic gltf · preparing webgl2</small>
+          </div>
+        )}
+        {displayError && (
+          <div className="error-cover" role="alert" data-testid="runtime-error">
+            <p className="error-code">{displayError.code}</p>
+            <h2>Scene unavailable</h2>
+            <p>{displayError.message}</p>
+            <button type="button" onClick={handleRetry}>RESTABLISH VIEW</button>
+          </div>
+        )}
+        <footer className="telemetry" aria-label="Runtime telemetry">
+          <span className="telemetry-label">TELEMETRY</span>
+          <span>FPS <strong data-testid="stat-fps">{stats?.fps ?? 0}</strong></span>
+          <span>FRAME <strong data-testid="stat-frame">{stats?.frameTimeMs ?? 0} ms</strong></span>
+          <span>DRAW <strong data-testid="stat-draw-calls">{stats?.drawCalls ?? 0}</strong></span>
+          <span>TRI <strong data-testid="stat-triangles">{formatNumber(stats?.triangles ?? 0)}</strong></span>
+          <span>GEO <strong>{stats?.geometries ?? 0}</strong></span>
+          <span>TEX <strong>{stats?.textures ?? 0}</strong></span>
+          <span className="telemetry-spacer" />
+          <span className="mono">{data?.title ?? "INTERIOR STUDY"}</span>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-US").format(value);
+}

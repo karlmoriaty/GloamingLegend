@@ -11,22 +11,22 @@
 
 ## 项目状态
 
-**M1-A 场景管线、M1-B C# 输入与 M1-C watch 已完成；完整 M1 仍在进行。**
+**M1-A 至 M1-D 已完成；完整 M1 剩余预算报告与外部几何补偿。**
 
-- M1-A：287 个测试通过；M1-B：316 个测试通过。
-- M1-C：341 个测试通过，其中 25 个真实 watch 文件系统/进程测试；同一套 watch 测试还用于 AOT CLI 与随附 SceneHost。
-- SceneModel 分支覆盖率持续由 CI 强制 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
+- M1-A：287 测试；M1-B：316；M1-C：341（含 25 个真实 watch 测试）。
+- M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium Playwright E2E。
+- CI 强制 SceneModel 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
-- 网页预览仅为视觉设计展示，不代表 runtime 或交互功能已经实现。
 
-## 场景管线（M1-A 至 M1-C）
+## 场景管线（M1-A 至 M1-D）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
 .scene.json ────────────────────────────────────────↗
     → SharpGLTF 导出 → GLB + 回读 + Khronos validator
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
+    ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer
 ```
 
 | 路径 | 内容 |
@@ -35,9 +35,11 @@
 | `src/GloamingLegend.Gltf/` | SharpGLTF 导出、内置几何、namespaced extras |
 | `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
 | `src/GloamingLegend.Cli/` | `gloaming` CLI、watch 状态机、子进程编排、Native AOT |
+| `packages/runtime/` | framework-independent three.js WebGL2 runtime |
+| `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
-| `schemas/scene.schema.json` | JSON Schema 2020-12 机器可读契约（`schemaVersion = 1`） |
-| `tests/` | xUnit 测试、真实 watch 进程测试与 coverlet 覆盖率配置 |
+| `schemas/scene.schema.json` | JSON Schema 2020-12（`schemaVersion = 1`） |
+| `tests/` | C# xUnit、watch 进程测试、runtime 单测、Playwright E2E |
 | `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
 | `tools/validate-glb.mjs` | Khronos glTF Validator 封装（Node 24） |
 
@@ -104,9 +106,11 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M1-A 实现契约](docs/milestones/M1-A-Implementation-Contract-v0.1.md) / [验收报告](docs/milestones/M1-A-Acceptance-Report-v0.1.md)
 - [M1-B C# 输入契约](docs/milestones/M1-B-CSharp-Input-Contract-v0.1.md) / [验收报告](docs/milestones/M1-B-Acceptance-Report-v0.1.md)
 - [M1-C watch 契约](docs/milestones/M1-C-Watch-Contract-v0.1.md) / [验收报告](docs/milestones/M1-C-Acceptance-Report-v0.1.md)
+- [M1-D runtime 契约](docs/milestones/M1-D-Runtime-Contract-v0.1.md) / [验收报告](docs/milestones/M1-D-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
+- [ADR-018：WebGL2 runtime](docs/adr/ADR-018-WebGL2-Runtime.md)
 
 ## 命名与包
 

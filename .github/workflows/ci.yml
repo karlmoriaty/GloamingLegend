@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m1-c-watch:
-    name: M1-C watch (Windows)
+  m1-d-runtime:
+    name: M1-D runtime (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +91,28 @@ jobs:
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json
 
+      - name: Build runtime and viewer
+        shell: pwsh
+        run: |
+          npm ci --prefix packages/runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm ci --prefix apps/interior-viewer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run prep:viewer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build | Tee-Object artifacts/viewer-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Runtime unit tests and browser E2E
+        shell: pwsh
+        run: |
+          npm run test:runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:e2e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Publish CLI and SceneHost (win-x64 Native AOT)
         shell: pwsh
         run: |
@@ -137,14 +159,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m1-c-evidence
+          name: m1-d-evidence
           path: |
             artifacts/build.log
+            artifacts/viewer-build.log
             artifacts/aot-publish.log
             artifacts/test-results/**
             artifacts/watch-managed-logs/**
             artifacts/watch-aot-logs/**
             artifacts/m1-a/schema-validation.json
+            artifacts/m1-d/**
             artifacts/validator*.json
             artifacts/first.glb
             artifacts/csharp.glb
