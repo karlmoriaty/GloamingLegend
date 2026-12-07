@@ -4,6 +4,11 @@
   "private": false,
   "type": "module",
   "sideEffects": false,
+  "author": {
+    "name": "karlmoriaty",
+    "email": "3070687583@qq.com",
+    "url": "https://github.com/karlmoriaty"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

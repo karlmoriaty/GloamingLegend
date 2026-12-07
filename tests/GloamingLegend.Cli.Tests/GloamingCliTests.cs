@@ -47,6 +47,21 @@ public sealed class GloamingCliTests
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
+        Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void VersionPrintsPublicAttribution()
+    {
+        var (exit, stdout, stderr) = RunCli("--version");
+        Assert.Equal(0, exit);
+        Assert.Contains("gloaming 0.1.0", stdout, StringComparison.Ordinal);
+        Assert.Contains("karlmoriaty", stdout, StringComparison.Ordinal);
+        Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("karlmoriaty@gmail.com", stdout, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, stderr);
     }
 
     [Fact]

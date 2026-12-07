@@ -1,13 +1,13 @@
-# GloamingLegend（暮色传说）产品需求文档（PRD）v0.4
+# GloamingLegend（暮色传说）产品需求文档（PRD）v0.4.1
 
 > 面向 three.js 的 C# 场景工具链 —— Blender 无头几何服务 + WebGPU 一等渲染路径
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v0.4（更名 GloamingLegend；20 项决策沿用，无范围变更） |
-| 日期 | 2026-12-06 |
-| 作者 | karlmoriaty · 3070687583@qq.com |
-| 状态 | 已定稿（决策 20/20）· 待开工 |
+| 文档版本 | v0.4.1（追加 D21；21 项决策，功能与工时不变） |
+| 日期 | 2026-12-07 |
+| 作者 | karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty |
+| 状态 | 实施中（M1-D 已交付；M1 剩余 M1-E/F） |
 | 主交付格式 | Markdown（本文件，canonical） |
 | 历史版本 | `docs/StarRaft-PRD-v0.3.md`（StarRaft 时代）与 `docs/ThreeForge-PRD-v0.2.md`（旧工作名），均保留不再更新 |
 | 首个可用版本目标 | v0.1「管线可用」约 5 个月（25 h/周） |
@@ -15,7 +15,7 @@
 
 ## 决策回执（本文档的撰写依据）
 
-**20 项决策已于 2026-12-06 全部拍板**，完整选项、建议与后果见 [GloamingLegend-Decisions-v0.2.md](GloamingLegend-Decisions-v0.2.md)。核心回执：
+**D1–D20 已于 2026-12-06 拍板，D21 于 2026-12-07 追加**，完整选项、建议与后果见 [GloamingLegend-Decisions-v0.2.md](GloamingLegend-Decisions-v0.2.md)。核心回执：
 
 | 组 | 决策 | 结论 | 对设计的影响 |
 | --- | --- | --- | --- |
@@ -512,6 +512,8 @@ cache/
 | M8 动画与美术 | F17, F18, F23（光照预设 / 时间轴 / 模板库） | 276h | ≈ 11 周 | ≈ 18 周 | 动画场景端到端；3 套光照预设与截图基线 |
 | M9 质量与开源 | F19–F21, F24–F26（截图回归 / Lint / MCP / 文档 / Schema / 视口）+ Win10 验证 + 完整公开发布包 | 336h | ≈ 13 周 | ≈ 22 周 | CI 全绿、文档齐备；Win10 22H2 验证记录；完整公开发布包（见 8.5）就绪 |
 
+> **署名规范（D21 / [ADR-019](adr/ADR-019-Copyright-and-Identity-Conventions.md)）**：随 M1 收尾落地（源文件头 + CLI banner + 包 author / `.csproj` `<Authors>`，约 ≤2h）；LICENSE / NOTICE / SPDX 头覆盖率抽查随 v0.5 公开发布包（M9）交付，见 8.5。不进入 canonical JSON 与 GLB（保持确定性哈希基线）。
+
 ### 7.1 时间轴（按 25h/周承诺口径，合计约 98 周 ≈ 23 个月）
 
 | 里程碑 | 累计周区间 | 占总工时 |
@@ -601,7 +603,7 @@ gloaming assets rebuild --sample 10%
 
 | 时点 | 检查项（全部勾选才可发布） |
 | --- | --- |
-| **公开发布（v0.5 起每次公开版本）** | Apache-2.0 LICENSE + NOTICE 就位；README（快速开始 / 截图 / 已知限制）；CONTRIBUTING 贡献指南；可运行 demo 与演示 GIF；发布说明（Breaking 变更与迁移方式）；**名称查重记录**（npm scope / NuGet / GitHub / 域名 / 商标）；**宣发清单逐项执行**（README 首屏、demo 链接、社区入口、社交渠道） |
+| **公开发布（v0.5 起每次公开版本）** | Apache-2.0 LICENSE + NOTICE 就位；**SPDX 文件头与 package / NuGet author 字段就位并抽查覆盖率（ADR-019）**；README（快速开始 / 截图 / 已知限制）；CONTRIBUTING 贡献指南；可运行 demo 与演示 GIF；发布说明（Breaking 变更与迁移方式）；**名称查重记录**（npm scope / NuGet / GitHub / 域名 / 商标）；**宣发清单逐项执行**（README 首屏、demo 链接、社区入口、社交渠道） |
 | **发布前 3 天** | 全量单测通过；截图回归通过；预算报告与上一版对比（无恶性膨胀）；Schema 迁移测试通过；**抽样 20 个资产全量重建通过；golden fixtures 全绿** |
 | **发布前 1 天** | 版本号与 CHANGELOG 完成；Demo 站验证；回滚 tag 已确认；生成物 hash 存档；**Blender LTS 版本、recipes 清单与缓存键算法写入 release manifest** |
 | **发布当天** | 打 tag → CI 全绿 → 产物校验（GLB validator + 资产引用完整性）→ Pages 部署 → 30 分钟冒烟（桌面 + 手机各一次） |
@@ -694,9 +696,9 @@ gloaming assets rebuild --sample 10%
 
 > 说明：标注「约」的价格与版本号为公开资料整理，可能随官方调整；所有竞品能力以官网当前版本为准。Blender 具体 LTS 版本号以立项时官方 LTS 列表为准。
 
-### 10.3 决策回填（20 / 20 已拍板）
+### 10.3 决策回填（21 / 21 已拍板）
 
-> 完整选项、参考建议与各选项后果见：[GloamingLegend-Decisions-v0.2.md](GloamingLegend-Decisions-v0.2.md)。以下为 2026-12-06 拍板结果。
+> 完整选项、参考建议与各选项后果见：[GloamingLegend-Decisions-v0.2.md](GloamingLegend-Decisions-v0.2.md)。D1–D20 为 2026-12-06 拍板结果；D21 于 2026-12-07 追加。
 
 | ID | 决策 | 拍板结果 | 日期 |
 | --- | --- | --- | --- |
@@ -720,6 +722,7 @@ gloaming assets rebuild --sample 10%
 | D18 | 资产输入格式 | `.blend` + `.glb` + `.fbx` | 2026-12-06 |
 | D19 | AI 协作权限 | 完全开放：可写源文件与生成物；受 ADR-12 护栏约束，H1 = 0 | 2026-12-06 |
 | D20 | 成功指标目标值 | 维持 PRD 现值（新增 Health 5） | 2026-12-06 |
+| D21 | 版权署名与标识 | 采纳（ADR-019）：SPDX 文件头 + CLI / NOTICE / 包 author 署名；标识命名限非契约场景，不进入 canonical JSON 与 GLB | 2026-12-07 |
 
 **名称查重（2026-12-06 初筛）**：
 
@@ -751,6 +754,7 @@ gloaming assets rebuild --sample 10%
 | v0.2.1 | 2026-12-05 | 确认 Q8–Q11：Blender 自行安装 + 工具探测；源资产 LFS 入库、中间 GLB 仅缓存；LOD 室内 2 档 / 地图 3 档（屏占切换）；室内凸包 + 地图混合碰撞（≤20k 三角/chunk）。新增 6.2 策略说明，同步 F28/F30 验收口径 |
 | **v0.3** | **2026-12-06** | **决策 20/20 拍板回填：① 定名 StarRaft（星筏），Apache-2.0，v0.5 公开并配宣发；② 平台 Windows 11 主支持 / Win10 22H2 best-effort，Linux v1.0 后评估；③ WebGPU 一等路径 + WebGL2 回退（F31，+100h），成功标准与 Health 5 同步；④ 原生 draft 完整深度；⑤ 25h/周承诺，15h/周降为参考线；⑥ 功能 30→31、P0 8→9、总工时 2220→2460h，Milestone 序列按 M1→M9 原序复核；⑦ 配方 4→5 类（+UV/贴图烘焙，impostor v1.1 再评估）；⑧ AI 可写源文件与生成物（ADR-12 四件套、R14）；⑨ Monorepo + Apache-2.0 + 混合资产加载（ADR-13/14）；⑩ 新增 R13–R18，10.3 改为 20 项已确认表 + Blender Q8–Q11** |
 | **v0.4** | **2026-12-06** | **更名：产品定名 GloamingLegend（暮色传说）；CLI `starraft` → `gloaming`；npm scope `@starraft/*` → `@gloaminglegend/*`；NuGet `StarRaft.*` → `GloamingLegend.*`；仓库名与文档统一更新。功能 31 项、2460h、M1–M9 与 20 项决策均不变；StarRaft v0.3 归档。** |
+| v0.4.1 | 2026-12-07 | 追加 D21 版权署名与标识规范（ADR-019）：SPDX 文件头 / CLI banner / NOTICE / 包 author 署名；标识命名限非契约场景；7.1 增加落地时点，8.5 增加 SPDX 与 author 检查项。功能、工时与 M1–M9 不变 |
 
 ---
 

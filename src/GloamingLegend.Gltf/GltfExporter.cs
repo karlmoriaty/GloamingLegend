@@ -1,3 +1,5 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
 using System.Numerics;
 using System.Text.Json.Nodes;
 using GloamingLegend.SceneModel;

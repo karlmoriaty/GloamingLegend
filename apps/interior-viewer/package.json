@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "author": {
+    "name": "karlmoriaty",
+    "email": "3070687583@qq.com",
+    "url": "https://github.com/karlmoriaty"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

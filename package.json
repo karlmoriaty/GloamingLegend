@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "description": "GloamingLegend scene toolchain and runtime.",
+  "author": {
+    "name": "karlmoriaty",
+    "email": "3070687583@qq.com",
+    "url": "https://github.com/karlmoriaty"
+  },
   "engines": {
     "node": ">=24 <25"
   },
@@ -13,6 +18,7 @@
     "test:runtime": "vitest run",
     "test:e2e": "playwright test",
     "validate:scene": "node tools/validate-scene.mjs",
+    "validate:license": "node tools/validate-license-headers.mjs",
     "validate:glb": "node tools/validate-glb.mjs"
   },
   "devDependencies": {
