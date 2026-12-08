@@ -17,6 +17,7 @@
     "prep:viewer": "node tools/prepare-interior-viewer.mjs",
     "test:runtime": "vitest run",
     "test:e2e": "playwright test",
+    "test:webgl": "node tools/webgl-smoke.mjs",
     "validate:scene": "node tools/validate-scene.mjs",
     "validate:license": "node tools/validate-license-headers.mjs",
     "validate:glb": "node tools/validate-glb.mjs"

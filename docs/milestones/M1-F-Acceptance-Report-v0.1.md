@@ -33,7 +33,7 @@
 | M1 主样例 GLB | 20548 bytes，基线 `7cf84d63…15a2` 不变 |
 | SPDX allowlist | **8/8** |
 | runtime Vitest | 7/7 |
-| WebGL2 E2E | 1/1 |
+| WebGL2 真实浏览器 smoke | 通过（3 draw calls / 542 triangles / 0 console error） |
 
 CI 继续执行真实外部 fixture build、Khronos validator、budget、托管/AOT 哈希比对、SPDX、AOT 和 watch 回归；最终 artifact 为 `m1-f-evidence`。
 
@@ -58,6 +58,8 @@ CI 继续执行真实外部 fixture build、Khronos validator、budget、托管/
 - 仅支持静态 mesh node；外部场景层级、灯光、相机、动画不导入。
 - 外部 .gltf 由 SharpGLTF Loader 负责；CI 主要外部 fixture 使用 .glb；外部 URI 资源解析仍需 SharpGLTF 能力。
 - M1 退出标准中的“线上”由可构建静态 viewer 证明；**未执行公网部署**，发布流程留 M9/v0.5。
+- D-M1F-05：CI 使用独立 Playwright Chromium WebGL2 smoke（真实 GPU 软件路径）执行与 `@playwright/test` 相同的核心断言。
+  `@playwright/test` runner 在 GitHub Windows SwiftShader 的浏览器 teardown 会卡住，故不作为 CI 阻塞入口；完整 E2E 测试文件保留供本地/硬件 runner。
 
 ## 5. M1 收口状态
 
