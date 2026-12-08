@@ -84,6 +84,15 @@ export function App() {
   }, [quality]);
 
   useEffect(() => {
+    const handlePageHide = () => {
+      experience.current?.dispose();
+      experience.current = null;
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, []);
+
+  useEffect(() => {
     const timer = window.setInterval(() => {
       if (experience.current) setStats(experience.current.stats);
     }, 750);

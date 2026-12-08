@@ -14,20 +14,10 @@ namespace GloamingLegend.Gltf;
 
 public static class GltfExporter
 {
-    public static byte[] Export(SceneDocument scene)
+    public static byte[] Export(SceneDocument scene, string? sourceDirectory = null)
     {
-        SceneValidator.Validate(scene).ThrowIfInvalid();
-        var unsupported = scene.Nodes.FirstOrDefault(node => node.Geometry?.Kind == GeometryKind.External);
-        if (unsupported is not null)
-        {
-            throw new SceneValidationException([new SceneDiagnostic(
-                DiagnosticCodes.UnsupportedCapability,
-                DiagnosticSeverity.Error,
-                "External geometry export is not implemented in M1-A.",
-                $"/nodes/{scene.Nodes.ToList().IndexOf(unsupported)}/geometry")]);
-        }
-
-        var model = ExportModel(scene);
+        SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
+        var model = ExportModel(scene, sourceDirectory);
         var settings = new WriteSettings
         {
             JsonIndented = false,
@@ -36,9 +26,9 @@ public static class GltfExporter
         return model.WriteGLB(settings).ToArray();
     }
 
-    public static ModelRoot ExportModel(SceneDocument scene)
+    public static ModelRoot ExportModel(SceneDocument scene, string? sourceDirectory = null)
     {
-        SceneValidator.Validate(scene).ThrowIfInvalid();
+        SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
         var model = ModelRoot.CreateModel();
 
         var targetScene = model.UseScene(scene.Name);
@@ -57,19 +47,22 @@ public static class GltfExporter
 
             if (sourceNode.Geometry is not null)
             {
+                var material = sourceNode.MaterialId is null
+                    ? null
+                    : CreateMaterial(scene.Materials.Single(item => item.Id == sourceNode.MaterialId));
                 if (sourceNode.Geometry.Kind == GeometryKind.External)
                 {
-                    throw new SceneValidationException([new SceneDiagnostic(
-                        DiagnosticCodes.UnsupportedCapability,
-                        DiagnosticSeverity.Error,
-                        "External geometry export is not implemented in M1-A.",
-                        null)]);
+                    var externalMesh = ExternalGeometry.Create(sourceNode, material, sourceDirectory);
+                    var importedNode = targetNode.CreateNode(sourceNode.Id + "-external");
+                    importedNode.LocalMatrix = externalMesh.WorldMatrix;
+                    importedNode.WithMesh(model.CreateMesh(externalMesh.Mesh));
                 }
-                var material = CreateMaterial(sourceNode.MaterialId is null
-                    ? null
-                    : scene.Materials.Single(item => item.Id == sourceNode.MaterialId));
-                var meshBuilder = PrimitiveGeometry.Create(sourceNode.Id, sourceNode.Geometry, material);
-                targetNode.WithMesh(model.CreateMesh(meshBuilder));
+                else
+                {
+                    var meshBuilder = PrimitiveGeometry.Create(sourceNode.Id, sourceNode.Geometry,
+                        material ?? CreateMaterial(null));
+                    targetNode.WithMesh(model.CreateMesh(meshBuilder));
+                }
             }
 
             if (sourceNode.Light is not null)

@@ -32,6 +32,9 @@
 - 新增 `gloaming budget` 与预算 schema v1：GLB 结构 draw calls/三角形、PNG/JPEG 纹理内存估算、首帧实测、阈值告警与退出码 3。
 - runtime 统计新增 `firstFrameMs` / `textureBytes`；样例实测 3 draw calls、542 triangles、首帧 268.20ms，与结构预算偏差 0%。
 - 新增 Budget 27 个单测与 CLI budget 黑盒测试（Budget 分支覆盖率 84.52%）；SPDX allowlist 扩展到 Budget 核心文件（7/7）。
+- 新增 M1-F 外部静态 glTF/GLB mesh 节点合入：源世界矩阵合成子节点、目标 MaterialId 覆盖、CLI/watch sourceDirectory 解析、GL2102 负向诊断。
+- 新增 3 个外部几何导出测试与 1 个 CLI 黑盒；外部 fixture 经 Khronos validator 0 error / 0 warning。SPDX allowlist 扩展为 8 文件。
+- M1-A–F 工程范围完成；M2 待启动。
 
 ### BREAKING
 

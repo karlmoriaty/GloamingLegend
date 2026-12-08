@@ -109,7 +109,7 @@ internal static class WatchRunner
                 {
                     var scene = GloamingCli.LoadScene(inputPath, options.CacheDirectory,
                         options.TimeoutSeconds, cancellationToken);
-                    var bytes = GltfExporter.Export(scene);
+                    var bytes = GltfExporter.Export(scene, Path.GetDirectoryName(inputPath));
                     cancellationToken.ThrowIfCancellationRequested();
                     GloamingCli.WriteAllBytesAtomically(outputPath, bytes);
                     var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

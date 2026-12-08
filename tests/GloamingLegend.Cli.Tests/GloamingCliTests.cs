@@ -2,6 +2,9 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using GloamingLegend.Cli;
+using GloamingLegend.Gltf;
+using GloamingLegend.SceneModel;
+using SharpGLTF.Schema2;
 using Xunit;
 
 namespace GloamingLegend.Cli.Tests;
@@ -63,6 +66,41 @@ public sealed class GloamingCliTests
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("karlmoriaty@gmail.com", stdout, StringComparison.Ordinal);
         Assert.Equal(string.Empty, stderr);
+    }
+
+    [Fact]
+    public void BuildResolvesExternalGeometryRelativeToScene()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "gloaming-external-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(directory, "assets"));
+        try
+        {
+            var external = new SceneBuilder("asset", "Asset")
+                .Node("asset-node", "Asset Node", NodeKind.Mesh, node => node.Box(1, 1, 1))
+                .Build();
+            File.WriteAllBytes(Path.Combine(directory, "assets", "source.glb"), GltfExporter.Export(external));
+
+            var scene = new SceneBuilder("main", "Main")
+                .Node("imported", "Imported", NodeKind.Mesh, node => node
+                    .External("assets/source.glb", "Asset Node")
+                    .Position(1, 2, 3))
+                .Build();
+            var scenePath = Path.Combine(directory, "main.scene.json");
+            var output = Path.Combine(directory, "main.glb");
+            SceneJsonSerializer.Save(scene, scenePath);
+
+            var (exit, _, stderr) = RunCli("build", scenePath, "--output", output);
+            Assert.Equal(0, exit);
+            Assert.Equal(string.Empty, stderr);
+            var imported = ModelRoot.Load(output).LogicalNodes
+                .Single(node => node.Name == "Imported").VisualChildren.Single();
+            Assert.NotNull(imported.Mesh);
+            Assert.Equal(12, imported.Mesh.Primitives[0].GetTriangleIndices().Count());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

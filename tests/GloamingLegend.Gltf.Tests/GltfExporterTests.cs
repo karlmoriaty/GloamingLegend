@@ -291,13 +291,13 @@ public sealed class GltfExporterTests
     }
 
     [Fact]
-    public void ExternalGeometryFailsWithUnsupportedCapability()
+    public void ExternalGeometryRequiresSourceDirectory()
     {
         var scene = new SceneBuilder("scene", "Scene")
             .Node("chair", "Chair", NodeKind.Mesh, node => node.External("models/chair.glb"))
             .Build();
         var exception = Assert.Throws<SceneValidationException>(() => GltfExporter.Export(scene));
-        Assert.Equal(DiagnosticCodes.UnsupportedCapability, exception.Diagnostics[0].Code);
+        Assert.Equal(DiagnosticCodes.ExternalGeometryError, exception.Diagnostics[0].Code);
     }
 
     [Fact]

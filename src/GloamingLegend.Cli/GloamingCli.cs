@@ -244,7 +244,7 @@ public static class GloamingCli
         try
         {
             var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
-            var bytes = GltfExporter.Export(scene);
+            var bytes = GltfExporter.Export(scene, Path.GetDirectoryName(Path.GetFullPath(input)));
             WriteAllBytesAtomically(outputPath, bytes);
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             output.WriteLine($"Built: {Path.GetFullPath(outputPath)}");
