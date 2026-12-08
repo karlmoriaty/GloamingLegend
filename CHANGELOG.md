@@ -35,6 +35,8 @@
 - 新增 M1-F 外部静态 glTF/GLB mesh 节点合入：源世界矩阵合成子节点、目标 MaterialId 覆盖、CLI/watch sourceDirectory 解析、GL2102 负向诊断。
 - 新增 3 个外部几何导出测试与 1 个 CLI 黑盒；外部 fixture 经 Khronos validator 0 error / 0 warning。SPDX allowlist 扩展为 8 文件。
 - M1-A–F 工程范围完成；M2 待启动。
+- 新增 M2-A `@gloaminglegend/scene-types`：Schema 生成 `SceneDocument` 等 TS 类型，canonical interior 生成 `interiorSceneId` / `interiorNodeIds` / `interiorMaterialIds`；生成器原子写入并拒绝重复 ID，CI 用重新生成 diff 做漂移门禁。
+- 新增 `tests/scene-types` 四个生成/类型测试；Node/Vitest 总计 11/11。SPDX allowlist 扩展到 scene-types 入口（9 文件）。
 
 ### BREAKING
 

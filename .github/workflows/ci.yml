@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m1-f-finalization:
-    name: M1-F external geometry and finalization (Windows)
+  m2-a-scene-types:
+    name: M2-A TypeScript type generation (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -122,6 +122,20 @@ jobs:
           dotnet exec $cli budget artifacts/m1-f/external.glb --output artifacts/m1-f/external-budget.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Generate and verify scene types
+        shell: pwsh
+        run: |
+          npm ci --prefix packages/scene-types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run generate:types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- packages/scene-types/src/generated
+          if ($LASTEXITCODE -ne 0) { throw "Generated scene types are out of date." }
+          npm --prefix packages/scene-types run build | Tee-Object artifacts/scene-types-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run typecheck:examples
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build runtime and viewer
         shell: pwsh
         run: |
@@ -219,10 +233,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m1-f-evidence
+          name: m2-a-evidence
           path: |
             artifacts/build.log
             artifacts/license-header-report.txt
+            artifacts/scene-types-build.log
             artifacts/viewer-build.log
             artifacts/aot-publish.log
             artifacts/test-results/**

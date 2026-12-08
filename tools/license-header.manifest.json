@@ -21,6 +21,7 @@
     { "path": "src/GloamingLegend.Gltf/ExternalGeometry.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs", "kind": "csharp" },
     { "path": "packages/runtime/src/index.ts", "kind": "typescript" },
+    { "path": "packages/scene-types/src/index.ts", "kind": "typescript" },
     { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
   ]
