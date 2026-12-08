@@ -53,6 +53,7 @@ public sealed class GloamingCliTests
         Assert.Contains("gloaming budget", stdout, StringComparison.Ordinal);
         Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("(M1-", stdout, StringComparison.Ordinal);
     }
 
     [Fact]

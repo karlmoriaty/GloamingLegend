@@ -356,7 +356,7 @@ public static class GloamingCli
 
     private static void WriteHelp(TextWriter output)
     {
-        output.WriteLine($"GloamingLegend scene pipeline (M1-D) · gloaming {Version}");
+        output.WriteLine($"GloamingLegend scene pipeline · gloaming {Version}");
         output.WriteLine("  gloaming validate <scene.json|scene.cs> [--format text|json] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming build <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");

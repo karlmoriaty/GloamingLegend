@@ -36,6 +36,11 @@
 - 新增 3 个外部几何导出测试与 1 个 CLI 黑盒；外部 fixture 经 Khronos validator 0 error / 0 warning。SPDX allowlist 扩展为 8 文件。
 - M1-A–F 工程范围完成；M2 待启动。
 
+### Fixed
+
+- 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
+- CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
+
 ### BREAKING
 
 - 首个契约版本，无旧版本迁移负担；后续不兼容修改必须递增 Schema 版本。
