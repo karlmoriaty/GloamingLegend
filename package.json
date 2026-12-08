@@ -13,7 +13,9 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "npm --prefix packages/runtime run build && npm --prefix apps/interior-viewer run build",
+    "build": "npm --prefix packages/scene-types run build && npm --prefix packages/runtime run build && npm --prefix apps/interior-viewer run build",
+    "generate:types": "node tools/generate-scene-types.mjs",
+    "typecheck:examples": "tsc -p tests/scene-types/tsconfig.json",
     "prep:viewer": "node tools/prepare-interior-viewer.mjs",
     "test:runtime": "vitest run",
     "test:e2e": "playwright test",
@@ -27,7 +29,9 @@
     "@types/three": "^0.180.0",
     "ajv": "^8.20.0",
     "gltf-validator": "^2.0.0-dev.3.10",
+    "json-schema-to-typescript": "^16.0.0",
     "three": "^0.180.0",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }

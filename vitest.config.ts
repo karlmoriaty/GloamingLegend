@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["tests/runtime/**/*.test.ts"],
+    include: ["tests/runtime/**/*.test.ts", "tests/scene-types/**/*.test.ts"],
     environment: "node",
   },
 });

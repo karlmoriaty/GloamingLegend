@@ -1,6 +1,6 @@
-# M2-A TypeScript 类型生成契约 v0.1（待确认）
+# M2-A TypeScript 类型生成契约 v0.1
 
-> 状态：**待作者确认**
+> 状态：**已确认并实施（2026-12-08，T01–T08 全部确认）**
 > 上游：PRD F8、ADR-8、`schemas/scene.schema.json`、M1 canonical sample
 > 分支：`m2-a-scene-types`
 > 估算：24h（F8 raw 20h + 20% buffer）
