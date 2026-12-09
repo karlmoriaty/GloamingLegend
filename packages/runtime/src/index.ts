@@ -168,7 +168,7 @@ export function createDefaultBackendFactories(): BackendFactories {
       typeof navigator !== "undefined" && (navigator as Navigator & { gpu?: unknown }).gpu !== undefined,
     createWebGPU: async (settings) => {
       const module = await import("three/webgpu");
-      const renderer = new module.WebGPURenderer({ antialias: settings.antialias });
+      const renderer = new module.WebGPURenderer({ antialias: settings.antialias, alpha: false });
       await renderer.init();
       return renderer as unknown as ExperienceRenderer;
     },
@@ -240,6 +240,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   renderer.setPixelRatio(dpr());
   renderer.setSize(options.container.clientWidth || 1, options.container.clientHeight || 1, false);
   const canvas = renderer.domElement;
+
   canvas.dataset.gloamingRuntime = "ready";
   canvas.style.width = "100%";
   canvas.style.height = "100%";

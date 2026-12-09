@@ -40,12 +40,38 @@ GloamingLegend.Desktop.exe --scene samples/InteriorScene/interior.scene.cs --smo
 - **性能口径**：SwiftShader 软件渲染与 WebView2 受限路径仅证明 WebGPU 主路径“能渲染”，draw call/triangle 数值与真实 GPU 语义可能不同（auto-webgpu 记录 4/1087 vs webgl2 3/542）。**不据此宣称 60fps**。
 - **W07 后半**：1080p 60fps 与固定相机 WebGPU vs WebGL2 截图 diff ≤2% 需真实 GPU 基准机手工记录，本报告不伪造。
 
-## 4. 待办（F31 收尾）
+## 4. W07 固定相机截图 diff 诊断（2026-12-09，SwiftShader）
 
-- 真实 GPU 基准机：固定相机 WebGPU vs WebGL2 截图 diff ≤2%，1080p 60fps，记录到本报告附录。
+以 1280×720 视口、默认相机 `camera-main`、quality high，对 `?backend=webgl2` 与 `auto`（→webgpu）各截 canvas 图并逐像素比较：
+
+| 对比 | 平均差异 | 判定 |
+| --- | ---: | --- |
+| 同 WebGL2 重复截图 | 0.03% | 截图噪声基线 |
+| 同 WebGPU 重复截图 | 0.008% | 截图噪声基线 |
+| WebGL2 ACES vs WebGPU ACES（当前默认） | **3.98%** | 超 W07 2% 阈值 |
+| 两后端均 `NoToneMapping` | **0.45%** | 渲染管线一致 |
+| 两后端均 `LinearToneMapping` | **0.455%** | 渲染管线一致 |
+| 两后端均 `NeutralToneMapping` | 5.74% | 实现差异更大 |
+
+亮度分位：WebGL2 ACES p10/p50/p90 = 12.67/41.33/61；WebGPU ACES = 12.00/23.33/61。中位数差 44%、两端一致，符合 tone mapping 曲线差异而非场景/光照/材质差异。
+
+**定位**：three.js r180 的 WebGPU `ACESFilmicToneMapping`（TSL）与 WebGL GLSL 实现不一致；两后端关闭 tone mapping 后 diff 0.45%，证明渲染装配、光照、材质与色彩空间一致。M1-D 契约强制 `ACESFilmicToneMapping`，不能静默改为 Linear。
+
+**结论**：W07 的 ≤2% 截图项**未通过**；这是 three.js 上游后端实现差异，不是本片场景代码错误。处理选项需作者拍板：
+
+- A：保留 ACES，真实 GPU 基准机复核并接受（需改 W07 口径/记录风险）。
+- B：两后端统一 `LinearToneMapping`（需修改 M1-D 契约/ADR，视觉确认）。
+- C：另立任务实现跨后端一致的 ACES（自定义 TSL/后处理），本片不宣称截图达标。
+
+另：WebGPU renderer 创建已显式 `alpha: false` 与 WebGLRenderer 默认对齐；实测不影响上述像素结论，但避免透明帧缓冲在页面合成时的潜在差异。
+
+## 5. 待办（F31 收尾）
+
+- 作者对 W07 截图差异选择 A/B/C 并记录。
+- 真实 GPU 基准机：1080p 60fps 手工记录。
 - 若真实 GPU 上 draw call/triangle 与结构预算差异超出既有 ≤15%，按 W07 停止条件定位后再判定 M2-C 完成。
 
-## 5. CI
+## 6. CI
 
 - 保持既有 .NET/CLI/SceneHost/AOT/Budget/Desktop 全量。
 - `npm run test:runtime` 覆盖后端选择/回退矩阵。
