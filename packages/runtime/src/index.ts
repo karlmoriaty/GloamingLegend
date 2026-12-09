@@ -5,9 +5,28 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type QualityTier = "high" | "medium" | "low";
+export type RenderBackend = "webgpu" | "webgl2";
+export type BackendPreference = "auto" | RenderBackend;
+
+export interface ExperienceRenderer {
+  readonly domElement: HTMLCanvasElement;
+  readonly info: {
+    readonly render: { calls: number; triangles: number };
+    readonly memory: { geometries: number; textures: number };
+  };
+  readonly shadowMap?: { enabled: boolean; type?: THREE.ShadowMapType };
+  toneMapping: THREE.ToneMapping;
+  toneMappingExposure: number;
+  outputColorSpace: string;
+  setPixelRatio(value: number): void;
+  setSize(width: number, height: number, updateStyle?: boolean): void;
+  setAnimationLoop(callback: (() => void) | null): void;
+  render(scene: THREE.Scene, camera: THREE.Camera): void;
+  dispose(): void;
+}
 
 export interface RuntimeErrorCode {
-  code: "GLR1001" | "GLR1002" | "GLR1003" | "GLR1004" | "GLR1005" | "GLR1006";
+  code: "GLR1001" | "GLR1002" | "GLR1003" | "GLR1004" | "GLR1005" | "GLR1006" | "GLR3001" | "GLR3002";
 }
 
 export class RuntimeError extends Error {
@@ -22,6 +41,7 @@ export class RuntimeError extends Error {
 
 export interface RuntimeStats {
   quality: QualityTier;
+  backend: RenderBackend;
   fps: number;
   frameTimeMs: number;
   firstFrameMs: number;
@@ -36,6 +56,7 @@ export interface CreateExperienceOptions {
   container: HTMLElement;
   sceneUrl: string;
   quality?: QualityTier;
+  backend?: BackendPreference;
   cameraNodeId?: string;
   controls?: boolean;
   onReady?: (experience: Experience) => void;
@@ -45,9 +66,11 @@ export interface CreateExperienceOptions {
 export interface Experience {
   readonly scene: THREE.Scene;
   readonly camera: THREE.Camera;
-  readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: ExperienceRenderer;
   readonly stats: RuntimeStats;
   readonly cameraNodeId: string;
+  readonly backend: RenderBackend;
+  readonly fallbackReason: string | undefined;
   setQuality(quality: QualityTier): void;
   dispose(): void;
 }
@@ -64,11 +87,13 @@ const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
   ambientIntensity: 0.2,
 };
 
-export function qualitySettings(quality: QualityTier): {
+export interface ResolvedQualitySettings {
   maxDpr: number;
   antialias: boolean;
   shadows: boolean;
-} {
+}
+
+export function qualitySettings(quality: QualityTier): ResolvedQualitySettings {
   switch (quality) {
     case "high":
       return { maxDpr: 2, antialias: true, shadows: true };
@@ -79,6 +104,91 @@ export function qualitySettings(quality: QualityTier): {
     default:
       throw new RuntimeError("GLR1005", `Unknown quality tier '${String(quality)}'.`);
   }
+}
+
+export interface RendererSelection {
+  renderer: ExperienceRenderer;
+  backend: RenderBackend;
+  fallbackReason: string | undefined;
+}
+
+export interface BackendFactories {
+  hasWebGPU(): boolean;
+  createWebGPU(settings: ResolvedQualitySettings): Promise<ExperienceRenderer>;
+  createWebGL2(settings: ResolvedQualitySettings): ExperienceRenderer;
+}
+
+export function normalizeBackendPreference(value: unknown): BackendPreference {
+  return value === "webgl2" || value === "webgpu" ? value : "auto";
+}
+
+/**
+ * Pure backend selection/fallback policy. Instantiation is delegated to injected
+ * factories so the selection matrix is unit-testable without a DOM or GPU.
+ */
+export async function selectRenderer(
+  factories: BackendFactories,
+  settings: ResolvedQualitySettings,
+  preference: unknown,
+): Promise<RendererSelection> {
+  const normalized = normalizeBackendPreference(preference);
+  if (normalized === "webgl2") {
+    return { renderer: factories.createWebGL2(settings), backend: "webgl2", fallbackReason: undefined };
+  }
+
+  if (!factories.hasWebGPU()) {
+    if (normalized === "webgpu") {
+      throw new RuntimeError("GLR3001", "WebGPU is not available in this browser.");
+    }
+    return {
+      renderer: factories.createWebGL2(settings),
+      backend: "webgl2",
+      fallbackReason: "WebGPU is not available in this browser.",
+    };
+  }
+
+  try {
+    const renderer = await factories.createWebGPU(settings);
+    return { renderer, backend: "webgpu", fallbackReason: undefined };
+  } catch (error) {
+    if (normalized === "webgpu") {
+      throw new RuntimeError("GLR3002", "WebGPU initialization failed.", error);
+    }
+    return {
+      renderer: factories.createWebGL2(settings),
+      backend: "webgl2",
+      fallbackReason: "WebGPU initialization failed.",
+    };
+  }
+}
+
+export function createDefaultBackendFactories(): BackendFactories {
+  return {
+    hasWebGPU: () =>
+      typeof navigator !== "undefined" && (navigator as Navigator & { gpu?: unknown }).gpu !== undefined,
+    createWebGPU: async (settings) => {
+      const module = await import("three/webgpu");
+      const renderer = new module.WebGPURenderer({ antialias: settings.antialias, alpha: false });
+      await renderer.init();
+      return renderer as unknown as ExperienceRenderer;
+    },
+    createWebGL2: (settings) => {
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: settings.antialias,
+          powerPreference: "high-performance",
+        });
+      } catch (error) {
+        throw new RuntimeError("GLR1001", "WebGL2 renderer could not be created.", error);
+      }
+      if (!renderer.capabilities.isWebGL2) {
+        renderer.dispose();
+        throw new RuntimeError("GLR1001", "WebGL2 is required by this runtime.");
+      }
+      return renderer;
+    },
+  };
 }
 
 export function readEnvironment(source: THREE.Object3D): EnvironmentSettings {
@@ -116,30 +226,21 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   const quality = options.quality ?? "high";
   const settings = qualitySettings(quality);
   const dpr = () => Math.min(window.devicePixelRatio || 1, qualitySettings(quality).maxDpr);
-
-  let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({
-      antialias: settings.antialias,
-      powerPreference: "high-performance",
-    });
-  } catch (error) {
-    throw new RuntimeError("GLR1001", "WebGL2 renderer could not be created.", error);
-  }
-  if (!renderer.capabilities.isWebGL2) {
-    renderer.dispose();
-    throw new RuntimeError("GLR1001", "WebGL2 is required by this runtime.");
-  }
+  const backendResult = await selectRenderer(createDefaultBackendFactories(), settings, options.backend ?? "auto");
+  const renderer = backendResult.renderer;
 
   const scene = new THREE.Scene();
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.LinearToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = settings.shadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (renderer.shadowMap) {
+    renderer.shadowMap.enabled = settings.shadows;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
   renderer.setPixelRatio(dpr());
   renderer.setSize(options.container.clientWidth || 1, options.container.clientHeight || 1, false);
   const canvas = renderer.domElement;
+
   canvas.dataset.gloamingRuntime = "ready";
   canvas.style.width = "100%";
   canvas.style.height = "100%";
@@ -219,6 +320,12 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         return camera;
       },
       renderer,
+      get backend() {
+        return backendResult.backend;
+      },
+      get fallbackReason() {
+        return backendResult.fallbackReason;
+      },
       get cameraNodeId() {
         return readGloamingId(camera) ?? camera.name;
       },
@@ -227,6 +334,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         const frameTimeMs = frameTimes.length > 0 ? total / frameTimes.length : 0;
         return {
           quality: currentQuality,
+          backend: backendResult.backend,
           fps: frameTimeMs > 0 ? Math.round((1000 / frameTimeMs) * 10) / 10 : 0,
           frameTimeMs: Math.round(frameTimeMs * 100) / 100,
           firstFrameMs: Math.round(firstFrameMs * 100) / 100,
@@ -243,7 +351,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         currentQuality = next;
         const nextSettings = qualitySettings(next);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, nextSettings.maxDpr));
-        renderer.shadowMap.enabled = nextSettings.shadows;
+        if (renderer.shadowMap) renderer.shadowMap.enabled = nextSettings.shadows;
         applyShadows(scene, nextSettings.shadows);
         resize();
       },

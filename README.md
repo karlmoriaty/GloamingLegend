@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A 已完成；M2-B WebView2 预览已完成；M2-C WebGPU 待开始。**
+**M1-A–F、M2-A、M2-B 已完成；M2-C WebGPU 主路径与自动回退已实现；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -22,6 +22,7 @@
 - M1-F：静态外部 glTF/GLB mesh 节点合入、源世界变换合成、材质覆盖、CLI/watch sourceDirectory 解析与 GL2102 负向测试。
 - M2-A：`@gloaminglegend/scene-types`、Schema → TS 类型、interior 节点/材质 ID 常量、生成 diff CI 门禁；Node/Vitest 11/11。
 - M2-B：WPF + WebView2 单预览窗口、CLI watch 热重载、`PASS scene ready` smoke、Desktop 7/7 单测；真实 P50/内存指标待基准机记录。
+- M2-C：runtime 双后端（WebGPU 动态加载主路径 + WebGL2 自动回退、`GLR3001`/`GLR3002`、`fallbackReason`）；SwiftShader Chromium 与 WebView2 真机 smoke 均记录 `backend=webgpu`；`?backend=webgl2` 强制回归；W07 固定相机截图 diff **0.453% ≤2%** 已由 `test:webgl` 自动断言；真实 GPU 1080p 60fps 待基准机。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
@@ -33,7 +34,7 @@
 .scene.json → external glTF/GLB static mesh merge ──────↗
     → SharpGLTF 导出 → GLB + 回读 + Khronos validator + budget.json
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
-    ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer + stats
+    ↳ runtime：GLB → @gloaminglegend/runtime → WebGPU / WebGL2 → interior viewer + stats
     ↳ types：scene.schema.json → @gloaminglegend/scene-types
     ↳ desktop：WPF + WebView2 → CLI watch → preview reload
 ```
@@ -45,7 +46,7 @@
 | `src/GloamingLegend.Budget/` | GLB 结构预算、纹理内存估算、预算/实测对比 JSON |
 | `src/GloamingLegend.SceneHost/` | 单文件 Roslyn 编译、缓存、可卸载程序集与场景执行 |
 | `src/GloamingLegend.Cli/` | `gloaming` CLI、budget/watch、子进程编排、Native AOT |
-| `packages/runtime/` | framework-independent three.js WebGL2 runtime |
+| `packages/runtime/` | framework-independent three.js WebGPU/WebGL2 runtime |
 | `packages/scene-types/` | Schema 生成的 TypeScript 类型与 interior 场景/节点/材质 ID |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
 | `apps/GloamingLegend.Desktop/` | WPF + WebView2 预览宿主与热重载 |
@@ -145,6 +146,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M2 路线图](docs/milestones/M2-Roadmap.md)
 - [M2-A 类型生成契约](docs/milestones/M2-A-Type-Generation-Contract-v0.1.md) / [验收报告](docs/milestones/M2-A-Acceptance-Report-v0.1.md)
 - [M2-B WebView2 契约](docs/milestones/M2-B-WebView2-HotReload-Contract-v0.1.md) / [验收报告](docs/milestones/M2-B-Acceptance-Report-v0.1.md)
+- [M2-C WebGPU 契约](docs/milestones/M2-C-WebGPU-Contract-v0.1.md) / [验收报告](docs/milestones/M2-C-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
@@ -154,6 +156,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [ADR-021：外部静态几何合入](docs/adr/ADR-021-External-Geometry-Merge.md)
 - [ADR-022：Scene Schema TypeScript 类型生成](docs/adr/ADR-022-Scene-Type-Generation.md)
 - [ADR-023：WebView2 预览宿主](docs/adr/ADR-023-WebView2-Preview-Host.md)
+- [ADR-024：WebGPU 主路径与 WebGL2 自动回退](docs/adr/ADR-024-WebGPU-Renderer-Backends.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包

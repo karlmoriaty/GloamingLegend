@@ -150,7 +150,7 @@ jobs:
           dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Runtime unit tests and WebGL smoke
+      - name: Runtime unit tests and WebGL2/WebGPU backend smoke
         shell: pwsh
         run: |
           npm run test:runtime
@@ -268,4 +268,5 @@ jobs:
             artifacts/m1-e/**
             artifacts/m1-f/**
             artifacts/m2-b/**
+            artifacts/m2-c/**
           if-no-files-found: error
