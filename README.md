@@ -22,7 +22,7 @@
 - M1-F：静态外部 glTF/GLB mesh 节点合入、源世界变换合成、材质覆盖、CLI/watch sourceDirectory 解析与 GL2102 负向测试。
 - M2-A：`@gloaminglegend/scene-types`、Schema → TS 类型、interior 节点/材质 ID 常量、生成 diff CI 门禁；Node/Vitest 11/11。
 - M2-B：WPF + WebView2 单预览窗口、CLI watch 热重载、`PASS scene ready` smoke、Desktop 7/7 单测；真实 P50/内存指标待基准机记录。
-- M2-C：runtime 双后端（WebGPU 动态加载主路径 + WebGL2 自动回退、`GLR3001`/`GLR3002`、`fallbackReason`）；SwiftShader Chromium 与 WebView2 真机 smoke 均记录 `backend=webgpu`；`?backend=webgl2` 强制回归；真实 GPU 1080p 60fps 与截图 diff 待基准机。
+- M2-C：runtime 双后端（WebGPU 动态加载主路径 + WebGL2 自动回退、`GLR3001`/`GLR3002`、`fallbackReason`）；SwiftShader Chromium 与 WebView2 真机 smoke 均记录 `backend=webgpu`；`?backend=webgl2` 强制回归；W07 固定相机截图 diff **0.453% ≤2%** 已由 `test:webgl` 自动断言；真实 GPU 1080p 60fps 待基准机。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。

@@ -72,7 +72,8 @@ export function createExperience(options: CreateExperienceOptions): Promise<Expe
 | low | 1 | 否 | 否 |
 
 - `high` 为默认；`setQuality` 可切换 DPR/阴影，antialias 只能在初始 renderer 创建时确定。
-- renderer：`ACESFilmicToneMapping`、`SRGBColorSpace`、`antialias`、`powerPreference: "high-performance"`。
+- renderer：`LinearToneMapping`、`SRGBColorSpace`、`antialias`、`powerPreference: "high-performance"`。
+  - 2026-12-09 由 M2-C/ADR-024 修订：原 `ACESFilmicToneMapping` 改为 `LinearToneMapping`，以保证 WebGPU 与 WebGL2 两后端像素一致（W07 实测 diff 0.455%）；观感变化经作者确认。
 - 使用 ResizeObserver + DPR 钳制；容器尺寸变化同步 camera aspect。
 - `setAnimationLoop` 渲染；不无限创建 timer。
 - WebGL 上下文丢失：阻止默认行为，产生 `RuntimeError("GLR1006")`，保留 dispose 能力。

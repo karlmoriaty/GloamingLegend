@@ -230,7 +230,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   const renderer = backendResult.renderer;
 
   const scene = new THREE.Scene();
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.LinearToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   if (renderer.shadowMap) {
