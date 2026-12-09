@@ -49,6 +49,8 @@ src/GloamingLegend.Gltf/ExternalGeometry.cs
 src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs
 packages/runtime/src/index.ts
 packages/scene-types/src/index.ts
+apps/GloamingLegend.Desktop/DesktopOptions.cs
+apps/GloamingLegend.Desktop/HotReloadController.cs
 apps/interior-viewer/src/App.tsx
 README.md
 ```
@@ -106,7 +108,7 @@ JSON / `package.json` / `.csproj` 不写注释，改用结构化 `author` / `<Au
 
 ### 4. 与许可证的关系
 
-Apache-2.0 允许他人复用代码，标识用于归属声明与可追溯，不承诺技术防抄。v0.5 公开发布包必须包含 Apache-2.0 LICENSE 全文、NOTICE（版权行 + 身份四元组）、AUTHORS、包 author 字段，并按 §2 的 9 文件 allowlist 在 CI 达到 SPDX 头 100% 覆盖。
+Apache-2.0 允许他人复用代码，标识用于归属声明与可追溯，不承诺技术防抄。v0.5 公开发布包必须包含 Apache-2.0 LICENSE 全文、NOTICE（版权行 + 身份四元组）、AUTHORS、包 author 字段，并按 §2 的 11 文件 allowlist 在 CI 达到 SPDX 头 100% 覆盖。
 
 ## 后果
 

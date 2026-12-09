@@ -1,6 +1,6 @@
-# M2-B WebView2 预览与热重载契约 v0.1（待确认）
+# M2-B WebView2 预览与热重载契约 v0.1
 
-> 状态：**待作者确认**
+> 状态：**已确认并实施（2026-12-08，H01–H09）**
 > 上游：PRD F5、ADR-3、ADR-5、M2 Roadmap
 > 分支：`m2-b-webview-hot-reload`
 > 估算：60h
