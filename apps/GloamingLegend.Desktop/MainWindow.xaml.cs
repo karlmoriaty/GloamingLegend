@@ -131,8 +131,12 @@ public partial class MainWindow : Window
         if (_smokeFinished) return;
         _smokeFinished = true;
         _smokeTimer?.Stop();
+        var backend = await Viewer.CoreWebView2.ExecuteScriptAsync(
+            "document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('data-backend') || ''");
+        var fallback = await Viewer.CoreWebView2.ExecuteScriptAsync(
+            "document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('data-fallback-reason') || ''");
         await Dispatcher.InvokeAsync(() => Viewer.Dispose());
-        WriteSmoke($"{(success ? "PASS" : "FAIL")} {message}");
+        WriteSmoke($"{(success ? "PASS" : "FAIL")} {message} backend={backend} fallback={fallback}");
         Application.Current.Shutdown(success ? 0 : 1);
     }
 

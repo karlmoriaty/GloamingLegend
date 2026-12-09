@@ -1,10 +1,10 @@
-# M2-C WebGPU 主路径与回退契约 v0.1（待确认）
+# M2-C WebGPU 主路径与回退契约 v0.1（已确认）
 
-> 状态：**待作者确认**
+> 状态：**作者已确认（W01–W09 = A，环境选择 = A）**
 > 上游：PRD F31、ADR-11、M2 Roadmap
 > 分支：`m2-c-webgpu`
 > 估算：120h
-> 环境探测：Playwright Chromium、系统 Chrome、系统 Edge 在当前 Windows 环境均无 `navigator.gpu` / adapter，即使用 `--enable-unsafe-webgpu`、SwiftShader、Vulkan 参数也无法取得 adapter。当前机器不能运行 WebGPU 真机验收。
+> 环境探测更新（2026-12-09）：Playwright Chromium 加 `--enable-unsafe-swiftshader`（ANGLE + SwiftShader）**可运行 WebGPU**，`auto` 解析为 `backend=webgpu`；WPF WebView2 真实桌面 Edge 内核 smoke 亦得到 `backend=webgpu`。因此 WebGPU 主路径可在自动化中验证；但 SwiftShader/WebView2 为软件或受限路径，**真实 GPU 的 1080p 60fps 性能与截图 diff 仍需基准机手工记录**，不得据软件渲染数字宣称性能达标。
 
 ## 1. 目标
 
@@ -90,22 +90,24 @@ packages/runtime/src/
 | Regression | M1-D/M2-B/CLI/Budget 全量；WebGL2 强制路径保持通过 |
 | CI | 无 WebGPU runner 时测试 forced webgl2 + fallback 100%，不上传伪 GPU 结果 |
 
-## 6. 环境阻塞与可选路径
+## 6. 环境结论与验收路径
 
-当前主机与 Playwright 浏览器均无 WebGPU adapter。需要用户选择：
+W01–W09 选择 A。环境选择 A（提供/使用可运行 WebGPU 的执行环境做功能验证，性能保留基准机）。
 
-1. **A（推荐）**：提供有可用 GPU/驱动的 Windows 真机执行 W07，CI 只验证 fallback 与 WebGL2；真实 WebGPU 结果作为发布前手工证据。
-2. B：继续在 CI runner 上尝试系统 Chrome/Edge/Dawn 参数；目前多组已失败，可能无法获得 adapter。
-3. C：本机无法证明 WebGPU 主路径时暂停 F31，仅交付强制 WebGL2 fallback；不得标记 M2-C 完成。
+本轮探测结果（2026-12-09）：
 
-### 需要回答
+1. **WebView2 真实 Edge 内核**：`--smoke` 直接读 viewer 的 `data-backend` 得到 `backend="webgpu"`、`fallback=""`，即真实桌面内核已跑通 WebGPU 主路径（功能证据，非性能证据）。
+2. **Playwright Chromium + `--enable-unsafe-swiftshader`**：`auto` 解析为 `backend=webgpu`，`?backend=webgl2` 强制 WebGL2 同样渲染 3 draw calls / 542 triangles；`artifacts/m2-c/webgl-backend-report.json` 记录两路径。
+3. 早期“无 adapter”结论仅在未启用 SwiftShader 的探测下成立，已被上述配置推翻。
+
+剩余手工项（W07 后半）：真实 GPU 基准机上 1080p 60fps 与固定相机 WebGPU vs WebGL2 截图 diff ≤2%。软件渲染（SwiftShader）draw call/triangle 计数与真实 GPU 语义可能不同，不作为性能结论。
+
+### 已确认回答
 
 ```text
-W01=A
-W02=A
-...
-W07=有 GPU 基准机 | 暂无
-环境选择=A | B | C
+W01–W09 = A
+W07 = 功能路径已自动化通过；1080p 60fps 与截图 diff 待真实 GPU 基准机
+环境选择 = A
 ```
 
 ## 7. 停止条件

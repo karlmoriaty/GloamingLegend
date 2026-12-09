@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createExperience,
+  type BackendPreference,
   type CreateExperienceOptions,
   type Experience,
   type QualityTier,
+  type RenderBackend,
   type RuntimeStats,
 } from "@gloaminglegend/runtime";
 import { useGetInteriorQuery } from "./sceneApi";
@@ -21,6 +23,17 @@ const CAMERA_OPTIONS = [
   { value: "camera-plan", label: "Orthographic plan" },
 ];
 
+function readBackendPreference(): BackendPreference | undefined {
+  const value = new URLSearchParams(window.location.search).get("backend");
+  return value === "webgl2" || value === "webgpu" ? value : undefined;
+}
+
+function pipelineLabel(backend: RenderBackend | null): string {
+  if (backend === "webgpu") return "C# → GLB → WebGPU";
+  if (backend === "webgl2") return "C# → GLB → WebGL2";
+  return "C# → GLB → …";
+}
+
 export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
@@ -30,6 +43,8 @@ export function App() {
   const [stats, setStats] = useState<RuntimeStats | null>(null);
   const [runtimeError, setRuntimeError] = useState<{ code: string; message: string } | null>(null);
   const [ready, setReady] = useState(false);
+  const [backend, setBackend] = useState<RenderBackend | null>(null);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const { data, error, isFetching, refetch } = useGetInteriorQuery();
 
   useEffect(() => {
@@ -37,17 +52,23 @@ export function App() {
     let cancelled = false;
     setReady(false);
     setRuntimeError(null);
+    setBackend(null);
+    setFallbackReason(null);
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
+    const backendPreference = readBackendPreference();
     const options: CreateExperienceOptions = {
       container: canvasHost.current,
       sceneUrl,
       quality,
       cameraNodeId: cameraId,
       controls: true,
+      ...(backendPreference ? { backend: backendPreference } : {}),
       onReady: (instance) => {
         if (cancelled) return;
         setReady(true);
+        setBackend(instance.backend);
+        setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
       },
       onError: (runtimeIssue) => {
@@ -138,7 +159,7 @@ export function App() {
           </div>
           <dl className="spec-list">
             <div><dt>Manifest</dt><dd>{data?.name ?? "interior"}</dd></div>
-            <div><dt>Pipeline</dt><dd>C# → GLB → WebGL2</dd></div>
+            <div><dt>Pipeline</dt><dd>{pipelineLabel(backend)}</dd></div>
             <div><dt>Nodes</dt><dd>10</dd></div>
             <div><dt>Materials</dt><dd>3</dd></div>
           </dl>
@@ -181,6 +202,9 @@ export function App() {
 
         <div className="rule" />
         <p className="note">DRAG TO ORBIT · SCROLL TO DOLLY<br />All geometry originates in code. No asset was placed by hand.</p>
+        {fallbackReason && (
+          <p className="note" data-testid="fallback-reason">RENDERER FALLBACK · {fallbackReason}</p>
+        )}
         <p className="version">runtime 0.1.0 / schema 1</p>
       </aside>
 
@@ -194,6 +218,8 @@ export function App() {
           className="viewport"
           data-testid="scene-canvas"
           data-scene-ready={ready ? "true" : "false"}
+          data-backend={backend ?? ""}
+          data-fallback-reason={fallbackReason ?? ""}
           data-first-frame-ms={stats?.firstFrameMs ?? 0}
           data-texture-bytes={stats?.textureBytes ?? 0}
         />
@@ -203,7 +229,7 @@ export function App() {
           <div className="loading-cover" data-testid="loading-state">
             <span className="spinner" />
             <p>OPENING SCENE</p>
-            <small>parsing deterministic gltf · preparing webgl2</small>
+            <small>parsing deterministic gltf · preparing renderer</small>
           </div>
         )}
         {displayError && (
@@ -216,6 +242,7 @@ export function App() {
         )}
         <footer className="telemetry" aria-label="Runtime telemetry">
           <span className="telemetry-label">TELEMETRY</span>
+          <span>GPU <strong data-testid="stat-backend">{backend ?? "—"}</strong></span>
           <span>FPS <strong data-testid="stat-fps">{stats?.fps ?? 0}</strong></span>
           <span>FRAME <strong data-testid="stat-frame">{stats?.frameTimeMs ?? 0} ms</strong></span>
           <span>DRAW <strong data-testid="stat-draw-calls">{stats?.drawCalls ?? 0}</strong></span>

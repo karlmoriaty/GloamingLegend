@@ -40,6 +40,10 @@
 - 新增 M2-B WPF + WebView2 预览宿主：CLI watch 热重载、WebView2 virtual host、错误保留帧与 `--smoke` scene-ready 验证。
 - 新增 DesktopOptions/HotReloadController 7 个单测；WebView2 smoke 本地 `PASS scene ready`。
 - 新增 ADR-023 与 M2-B 验收报告；真实 P50/10 次内存指标保留为 Windows 基准机手工验收。
+- 新增 M2-C WebGPU 主路径与 WebGL2 自动回退：`ExperienceRenderer` 抽象、`backend` 默认 `auto`、`selectRenderer` 纯策略、动态 `import("three/webgpu")`、`GLR3001`/`GLR3002` 与稳定 `fallbackReason`；`?backend=webgl2` 强制回归。
+- runtime 新增后端选择/回退 7 个单测（Vitest 总 19/19）；`tools/webgl-smoke.mjs` 双场景与 `artifacts/m2-c/webgl-backend-report.json`。
+- viewer 显示所用后端与回退原因，WebView2 `--smoke` 记录真实 `backend`（本地 `PASS scene ready backend="webgpu"`）。
+- 新增 ADR-024 与 M2-C 验收报告；真实 GPU 1080p 60fps 与截图 diff 保留为基准机手工验收。
 
 ### BREAKING
 
