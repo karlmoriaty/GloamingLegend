@@ -22,6 +22,8 @@
     { "path": "src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs", "kind": "csharp" },
     { "path": "packages/runtime/src/index.ts", "kind": "typescript" },
     { "path": "packages/scene-types/src/index.ts", "kind": "typescript" },
+    { "path": "apps/GloamingLegend.Desktop/DesktopOptions.cs", "kind": "csharp" },
+    { "path": "apps/GloamingLegend.Desktop/HotReloadController.cs", "kind": "csharp" },
     { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
   ]

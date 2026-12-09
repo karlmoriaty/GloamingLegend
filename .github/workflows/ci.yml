@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m2-a-scene-types:
-    name: M2-A TypeScript type generation (Windows)
+  m2-b-webview-hot-reload:
+    name: M2-B WebView2 preview (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
         env:
           GLOAMING_WATCH_LOG_DIR: ${{ github.workspace }}/artifacts/watch-managed-logs
         run: |
-          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget")
+          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop")
           foreach ($name in $projects) {
             dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
               --settings tests/coverlet.runsettings `
@@ -147,6 +147,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build | Tee-Object artifacts/viewer-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Runtime unit tests and WebGL smoke
         shell: pwsh
@@ -157,6 +159,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:webgl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Desktop WebView2 smoke
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m2-b | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m2-b/smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/InteriorScene/interior.scene.cs", "--smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "Desktop WebView2 smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS")) {
+            throw "Desktop WebView2 smoke did not report PASS."
+          }
+          Get-Content $log
 
       - name: Verify budget against browser measurements
         shell: pwsh
@@ -233,7 +254,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m2-a-evidence
+          name: m2-b-evidence
           path: |
             artifacts/build.log
             artifacts/license-header-report.txt
@@ -246,9 +267,5 @@ jobs:
             artifacts/m1-a/schema-validation.json
             artifacts/m1-e/**
             artifacts/m1-f/**
-            artifacts/validator*.json
-            artifacts/first.glb
-            artifacts/csharp.glb
-            artifacts/aot-interior.glb
-            artifacts/aot-csharp.glb
+            artifacts/m2-b/**
           if-no-files-found: error

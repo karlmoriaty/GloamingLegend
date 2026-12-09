@@ -37,6 +37,9 @@
 - M1-A–F 工程范围完成；M2 待启动。
 - 新增 M2-A `@gloaminglegend/scene-types`：Schema 生成 `SceneDocument` 等 TS 类型，canonical interior 生成 `interiorSceneId` / `interiorNodeIds` / `interiorMaterialIds`；生成器原子写入并拒绝重复 ID，CI 用重新生成 diff 做漂移门禁。
 - 新增 `tests/scene-types` 四个生成/类型测试；Node/Vitest 总计 11/11。SPDX allowlist 扩展到 scene-types 入口（9 文件）。
+- 新增 M2-B WPF + WebView2 预览宿主：CLI watch 热重载、WebView2 virtual host、错误保留帧与 `--smoke` scene-ready 验证。
+- 新增 DesktopOptions/HotReloadController 7 个单测；WebView2 smoke 本地 `PASS scene ready`。
+- 新增 ADR-023 与 M2-B 验收报告；真实 P50/10 次内存指标保留为 Windows 基准机手工验收。
 
 ### BREAKING
 

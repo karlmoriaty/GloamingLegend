@@ -1,0 +1,100 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using System.IO;
+
+namespace GloamingLegend.Desktop;
+
+public sealed record DesktopOptions
+{
+    public required string ScenePath { get; init; }
+    public required string CliDllPath { get; init; }
+    public required string OutputPath { get; init; }
+    public required string ViewerSourcePath { get; init; }
+    public required string WebRootPath { get; init; }
+    public bool SmokeTest { get; init; }
+    public string? SmokeLogPath { get; init; }
+
+    public static DesktopOptions Parse(string[] args)
+    {
+        string? scene = null;
+        string? cli = null;
+        string? output = null;
+        string? viewer = null;
+        string? smokeLog = null;
+        var smoke = false;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--scene":
+                    scene = Next(args, ref index, "--scene");
+                    break;
+                case "--cli":
+                    cli = Next(args, ref index, "--cli");
+                    break;
+                case "--output":
+                    output = Next(args, ref index, "--output");
+                    break;
+                case "--viewer":
+                    viewer = Next(args, ref index, "--viewer");
+                    break;
+                case "--smoke":
+                    smoke = true;
+                    break;
+                case "--smoke-log":
+                    smokeLog = Next(args, ref index, "--smoke-log");
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown option '{args[index]}'.");
+            }
+        }
+
+        var baseDirectory = AppContext.BaseDirectory;
+        scene = Path.GetFullPath(scene ?? FindRepositoryFile(baseDirectory, "samples/InteriorScene/interior.scene.cs"));
+        cli = Path.GetFullPath(cli ?? Environment.GetEnvironmentVariable("GLOAMING_CLI_DLL")
+            ?? Path.Combine(baseDirectory, "cli", "gloaming.dll"));
+        viewer = Path.GetFullPath(viewer ?? Path.Combine(baseDirectory, "web"));
+        var webRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GloamingLegend", "preview", "web");
+        output = Path.GetFullPath(output ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GloamingLegend", "preview", "interior.glb"));
+        if (!File.Exists(scene)) throw new FileNotFoundException("Scene source was not found.", scene);
+        if (!File.Exists(cli)) throw new FileNotFoundException("CLI was not found.", cli);
+        if (!Directory.Exists(viewer)) throw new DirectoryNotFoundException($"Viewer assets were not found at '{viewer}'.");
+        if (!Path.GetExtension(output).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Desktop preview output must use the .glb extension.");
+        }
+
+        return new DesktopOptions
+        {
+            ScenePath = scene,
+            CliDllPath = cli,
+            OutputPath = output,
+            ViewerSourcePath = viewer,
+            WebRootPath = webRoot,
+            SmokeTest = smoke,
+            SmokeLogPath = smokeLog is null ? null : Path.GetFullPath(smokeLog),
+        };
+    }
+
+    private static string Next(string[] args, ref int index, string option)
+    {
+        if (++index >= args.Length) throw new ArgumentException($"{option} requires a value.");
+        return args[index];
+    }
+
+    private static string FindRepositoryFile(string start, string relative)
+    {
+        var directory = new DirectoryInfo(start);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        throw new FileNotFoundException($"Could not find '{relative}' from '{start}'.");
+    }
+}

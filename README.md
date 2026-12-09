@@ -14,18 +14,19 @@
 
 ## 项目状态
 
-**M1-A–F 已完成；M2-A TypeScript 类型生成已完成；M2-B/C 进行中。**
+**M1-A–F、M2-A 已完成；M2-B WebView2 预览已完成；M2-C WebGPU 待开始。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
 - M1-E：`gloaming budget` 结构预算、首帧/纹理内存实测、退出码 3、Budget 27 个单测（分支覆盖 84.52%）与实测精度 ≤15%。
 - M1-F：静态外部 glTF/GLB mesh 节点合入、源世界变换合成、材质覆盖、CLI/watch sourceDirectory 解析与 GL2102 负向测试。
 - M2-A：`@gloaminglegend/scene-types`、Schema → TS 类型、interior 节点/材质 ID 常量、生成 diff CI 门禁；Node/Vitest 11/11。
+- M2-B：WPF + WebView2 单预览窗口、CLI watch 热重载、`PASS scene ready` smoke、Desktop 7/7 单测；真实 P50/内存指标待基准机记录。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A）
+## 场景管线（M1-A–F / M2-A/B）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
@@ -34,6 +35,7 @@
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
     ↳ runtime：GLB → @gloaminglegend/runtime → WebGL2 → interior viewer + stats
     ↳ types：scene.schema.json → @gloaminglegend/scene-types
+    ↳ desktop：WPF + WebView2 → CLI watch → preview reload
 ```
 
 | 路径 | 内容 |
@@ -46,9 +48,10 @@
 | `packages/runtime/` | framework-independent three.js WebGL2 runtime |
 | `packages/scene-types/` | Schema 生成的 TypeScript 类型与 interior 场景/节点/材质 ID |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
+| `apps/GloamingLegend.Desktop/` | WPF + WebView2 预览宿主与热重载 |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12（`schemaVersion = 1`） |
-| `tests/` | C# xUnit、watch 进程测试、runtime/typegen 单测、Budget 测试、Playwright E2E |
+| `tests/` | C# xUnit、watch 进程测试、runtime/typegen/Budget/Desktop 测试、Playwright E2E |
 | `tools/validate-scene.mjs` | Ajv 2020 Schema 独立校验（Node 24） |
 | `tools/validate-glb.mjs` | Khronos glTF Validator 封装（Node 24） |
 
@@ -141,6 +144,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M1-F 外部几何契约](docs/milestones/M1-F-External-Geometry-Contract-v0.1.md) / [验收报告](docs/milestones/M1-F-Acceptance-Report-v0.1.md)
 - [M2 路线图](docs/milestones/M2-Roadmap.md)
 - [M2-A 类型生成契约](docs/milestones/M2-A-Type-Generation-Contract-v0.1.md) / [验收报告](docs/milestones/M2-A-Acceptance-Report-v0.1.md)
+- [M2-B WebView2 契约](docs/milestones/M2-B-WebView2-HotReload-Contract-v0.1.md) / [验收报告](docs/milestones/M2-B-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
@@ -149,6 +153,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [ADR-020：预算报告结构与实测口径](docs/adr/ADR-020-Budget-Report.md)
 - [ADR-021：外部静态几何合入](docs/adr/ADR-021-External-Geometry-Merge.md)
 - [ADR-022：Scene Schema TypeScript 类型生成](docs/adr/ADR-022-Scene-Type-Generation.md)
+- [ADR-023：WebView2 预览宿主](docs/adr/ADR-023-WebView2-Preview-Host.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包
