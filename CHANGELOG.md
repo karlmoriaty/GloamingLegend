@@ -58,6 +58,9 @@
 - 新增 M4-C `GloamingLegend.Safety`：目录化快照/恢复（manifest + scene/designer、自动 50/手动保留、旧快照兼容、before-restore）、命令日志（1000 条）、审计日志、ArtifactGuard 与 SessionGuard。
 - 新增 CLI `snapshot list|create|restore`、`audit append|list`、`guard verify|rebuild-check`；Desktop 快照中心、Ctrl+K 入口、GL3001 冲突恢复提示与异常退出横幅。
 - 新增 ADR-028 与 M4-C 验收报告；Safety 7/7、Editor 12/12、CLI 34/34、SPDX 29 文件。
+- 新增 `GloamingLegend.NativePreview`：Silk.NET.OpenGL 4.3 原生 draft 渲染（SharpGLTF GLB、简化 PBR、多灯光、方向光 shadow map、GLB 相机、orbit API、PNG/stats）。
+- 新增 `GloamingLegend.NativePreview.Smoke`：`--native-smoke` / `--native-benchmark`；本机 542 triangles/135fps、200978 triangles/250fps（1280×720）。
+- 新增 ADR-029 与 M5-A 验收报告；NativePreview 4/4；SPDX 35 文件。
 
 ### BREAKING
 

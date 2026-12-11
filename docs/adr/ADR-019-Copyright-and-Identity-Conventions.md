@@ -39,7 +39,7 @@ karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty
 
 ### 2. 源文件头（短格式，固定 allowlist）
 
-机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 29 个文件：
+机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 35 个文件：
 
 ```text
 src/GloamingLegend.Cli/Program.cs
@@ -52,6 +52,12 @@ src/GloamingLegend.Safety/SnapshotStore.cs
 src/GloamingLegend.Safety/CommandLog.cs
 src/GloamingLegend.Safety/AuditLog.cs
 src/GloamingLegend.Safety/ArtifactGuard.cs
+src/GloamingLegend.NativePreview/NativeScene.cs
+src/GloamingLegend.NativePreview/GlbSceneLoader.cs
+src/GloamingLegend.NativePreview/NativePreviewRenderer.cs
+src/GloamingLegend.NativePreview/NativeBenchmark.cs
+src/GloamingLegend.NativePreview/PngWriter.cs
+apps/GloamingLegend.NativePreview.Smoke/Program.cs
 src/GloamingLegend.Designer/DesignerWriteException.cs
 src/GloamingLegend.Designer/DesignerCodeGenerator.cs
 src/GloamingLegend.Designer/DesignerWriter.cs
