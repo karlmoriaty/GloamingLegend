@@ -39,7 +39,7 @@ karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty
 
 ### 2. 源文件头（短格式，固定 allowlist）
 
-机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 9 个文件：
+机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 20 个文件：
 
 ```text
 src/GloamingLegend.Cli/Program.cs
@@ -47,6 +47,15 @@ src/GloamingLegend.SceneModel/SceneDocument.cs
 src/GloamingLegend.Gltf/GltfExporter.cs
 src/GloamingLegend.Gltf/ExternalGeometry.cs
 src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs
+src/GloamingLegend.Editor/SceneDocumentStore.cs
+src/GloamingLegend.Editor/EditorCommandBus.cs
+src/GloamingLegend.Editor/SceneTreeBuilder.cs
+src/GloamingLegend.Editor/EditorLayoutSettings.cs
+src/GloamingLegend.Editor/CommandRegistry.cs
+src/GloamingLegend.Editor/InspectorModel.cs
+src/GloamingLegend.Editor/Commands/RenameNodeCommand.cs
+src/GloamingLegend.Editor/Commands/SetNodeTransformCommand.cs
+src/GloamingLegend.Editor/Commands/SetMaterialPropertyCommand.cs
 packages/runtime/src/index.ts
 packages/scene-types/src/index.ts
 apps/GloamingLegend.Desktop/DesktopOptions.cs

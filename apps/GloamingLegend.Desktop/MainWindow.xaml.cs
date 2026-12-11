@@ -1,8 +1,15 @@
 ﻿// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
+using GloamingLegend.Editor;
+using GloamingLegend.Editor.Commands;
+using GloamingLegend.SceneModel;
 using Microsoft.Web.WebView2.Core;
 
 namespace GloamingLegend.Desktop;
@@ -11,24 +18,59 @@ public partial class MainWindow : Window
 {
     private const string PreviewHost = "app.gloaming.local";
     private readonly DesktopOptions _options;
+    private readonly SceneDocumentStore _store = new();
+    private readonly EditorCommandBus _bus;
+    private readonly CommandRegistry _registry = new();
     private HotReloadController? _watch;
-    private bool _viewerReady;
-    private bool _hasBuilt;
-    private bool _smokeFinished;
-    private DateTime _smokeStarted;
     private DispatcherTimer? _smokeTimer;
+    private DispatcherTimer? _telemetryTimer;
+    private EditorLayoutSettings _layout = new();
+    private bool _viewerReady;
+    private bool _viewerSceneReady;
+    private bool _hasBuilt;
+    private bool _modelLoaded;
+    private bool _editorReady;
+    private bool _smokeFinished;
+    private bool _suppressInspector;
+    private DateTime _startedAt;
+    private DateTime _smokeStarted;
+    private double _editorReadyMs;
+    private SceneNode? _selectedNode;
+    private TextBox? _nameEditor;
 
     public MainWindow(DesktopOptions options)
     {
         _options = options;
+        _bus = new EditorCommandBus(_store);
         InitializeComponent();
-        SceneLabel.Text = options.ScenePath;
+        RegisterCommands();
+        SceneTabText.Text = Path.GetFileName(options.ScenePath);
+        ViewportTabText.Text = Path.GetFileName(options.ScenePath);
+        ViewportSceneLabel.Text = Path.GetFileName(options.ScenePath);
         Loaded += OnLoaded;
-        Closed += (_, _) => _watch?.Dispose();
+        Closed += (_, _) =>
+        {
+            _watch?.Dispose();
+            _telemetryTimer?.Stop();
+        };
+    }
+
+    private void RegisterCommands()
+    {
+        _registry.Register(new EditorCommandDescriptor("rename-selected", "重命名选中节点", "F2"));
+        _registry.Register(new EditorCommandDescriptor("reset-transform", "重置选中节点变换", null));
+        _registry.Register(new EditorCommandDescriptor("undo", "撤销", "Ctrl+Z"));
+        _registry.Register(new EditorCommandDescriptor("redo", "重做", "Ctrl+Y"));
+        _registry.Register(new EditorCommandDescriptor("toggle-bottom", "折叠 / 展开底部面板", "Ctrl+J"));
+        _registry.Register(new EditorCommandDescriptor("toggle-sides", "折叠 / 展开侧栏", "Ctrl+\\"));
+        _registry.Register(new EditorCommandDescriptor("reload-viewer", "重新加载视口", null));
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _startedAt = DateTime.UtcNow;
+        _layout = EditorLayoutSettings.Load();
+        ApplyLayout();
         try
         {
             CopyViewerAssets();
@@ -41,7 +83,12 @@ public partial class MainWindow : Window
             await Viewer.EnsureCoreWebView2Async(environment);
             Viewer.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 PreviewHost, _options.WebRootPath, CoreWebView2HostResourceAccessKind.Allow);
-            Viewer.CoreWebView2.NavigationCompleted += (_, _) => _viewerReady = true;
+            Viewer.CoreWebView2.NavigationCompleted += (_, _) =>
+            {
+                _viewerReady = true;
+                UpdateEditorReady();
+            };
+            Viewer.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             Viewer.CoreWebView2.Navigate($"https://{PreviewHost}/index.html");
 
             _watch = new HotReloadController(_options);
@@ -50,19 +97,24 @@ public partial class MainWindow : Window
             _watch.Exited += code => Dispatcher.InvokeAsync(() => SetStatus($"WATCH EXITED / {code}", true));
             _watch.Start();
             SetStatus("WATCHING FOR CHANGES", false);
+            StartTelemetry();
 
-            if (_options.SmokeTest)
+            if (_options.SmokeTest || _options.EditorSmokeTest)
             {
                 _smokeStarted = DateTime.UtcNow;
                 _smokeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-                _smokeTimer.Tick += async (_, _) => await CheckSmokeAsync();
+                _smokeTimer.Tick += async (_, _) =>
+                {
+                    if (_options.EditorSmokeTest) await CheckEditorSmokeAsync();
+                    else await CheckPreviewSmokeAsync();
+                };
                 _smokeTimer.Start();
             }
         }
         catch (Exception exception)
         {
             ShowError(exception.Message);
-            if (_options.SmokeTest)
+            if (_options.SmokeTest || _options.EditorSmokeTest)
             {
                 WriteSmoke($"FAIL {exception}");
                 Application.Current.Shutdown(1);
@@ -70,11 +122,42 @@ public partial class MainWindow : Window
         }
     }
 
+    private void StartTelemetry()
+    {
+        _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _telemetryTimer.Tick += async (_, _) =>
+        {
+            if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+            try
+            {
+                var backend = await ReadAttributeAsync("data-backend");
+                if (backend.Length > 0)
+                {
+                    BackendLabel.Text = $"GPU {backend}";
+                    BackendStatusText.Text = $"GPU {backend}";
+                }
+                var sceneReady = await ReadAttributeAsync("data-scene-ready");
+                if (sceneReady == "true")
+                {
+                    _viewerSceneReady = true;
+                    UpdateEditorReady();
+                }
+            }
+            catch
+            {
+                // Telemetry is best-effort while the viewer reloads.
+            }
+        };
+        _telemetryTimer.Start();
+    }
+
     private void OnBuildSucceeded(string line)
     {
         Dispatcher.InvokeAsync(() =>
         {
             _hasBuilt = true;
+            AppendConsole(line);
+            BuildStatusText.Text = line.Replace("Build #", "BUILD ", StringComparison.Ordinal).ToUpperInvariant();
             try
             {
                 var served = Path.Combine(_options.WebRootPath, "scenes", "interior", "interior.glb");
@@ -89,23 +172,50 @@ public partial class MainWindow : Window
                 ShowError($"Preview GLB copy failed: {exception.Message}");
                 return;
             }
-            SetStatus(line.Replace("Build #", "BUILD ", StringComparison.Ordinal).ToUpperInvariant(), false);
+
+            ViewportUpdatedLabel.Text = "正在更新…";
+            _viewerSceneReady = false;
             ReloadViewer();
+            LoadModel();
         });
     }
 
-    private void ReloadViewer()
+    private void LoadModel()
     {
-        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
-        _ = Viewer.CoreWebView2.ExecuteScriptAsync("window.location.reload();");
+        try
+        {
+            if (!File.Exists(_options.ModelOutputPath)) return;
+            var document = SceneJsonSerializer.Load(_options.ModelOutputPath);
+            _store.Load(document);
+            _modelLoaded = true;
+            var firstSelectable = document.Nodes.FirstOrDefault(node => node.Kind == NodeKind.Mesh)
+                ?? document.Nodes.FirstOrDefault();
+            RefreshTree(firstSelectable?.Id);
+            UpdateEditorReady();
+        }
+        catch (Exception exception)
+        {
+            ShowError($"Scene model load failed: {exception.Message}");
+        }
+    }
+
+    private void UpdateEditorReady()
+    {
+        if (_editorReady || !_modelLoaded || !_viewerReady || !_viewerSceneReady || !_hasBuilt) return;
+        _editorReady = true;
+        _editorReadyMs = Math.Round((DateTime.UtcNow - _startedAt).TotalMilliseconds, 1);
     }
 
     private void OnDiagnostic(string line)
     {
-        Dispatcher.InvokeAsync(() => SetStatus(line.ToUpperInvariant(), true));
+        Dispatcher.InvokeAsync(() =>
+        {
+            AppendConsole(line);
+            SetStatus(line.ToUpperInvariant(), true);
+        });
     }
 
-    private async Task CheckSmokeAsync()
+    private async Task CheckPreviewSmokeAsync()
     {
         if (_smokeFinished) return;
         if (DateTime.UtcNow - _smokeStarted > TimeSpan.FromSeconds(45))
@@ -118,7 +228,46 @@ public partial class MainWindow : Window
         {
             var result = await Viewer.CoreWebView2.ExecuteScriptAsync(
                 "document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('data-scene-ready') === 'true'");
-            if (string.Equals(result, "true", StringComparison.Ordinal)) await FinishSmokeAsync(true, "scene ready");
+            if (string.Equals(result, "true", StringComparison.Ordinal))
+            {
+                await FinishSmokeAsync(true, "scene ready");
+            }
+        }
+        catch (Exception exception)
+        {
+            await FinishSmokeAsync(false, exception.Message);
+        }
+    }
+
+    private async Task CheckEditorSmokeAsync()
+    {
+        if (_smokeFinished) return;
+        if (DateTime.UtcNow - _smokeStarted > TimeSpan.FromSeconds(60))
+        {
+            await FinishSmokeAsync(false, "editor smoke timeout");
+            return;
+        }
+        if (!_editorReady) return;
+        try
+        {
+            if (SceneTree.Items.Count == 0) throw new InvalidOperationException("scene tree is empty");
+            if (_selectedNode is null) throw new InvalidOperationException("no node selected");
+            if (InspectorHost.Children.Count == 0) throw new InvalidOperationException("inspector is empty");
+            var document = _store.RequireDocument();
+            var initial = SceneJsonSerializer.Serialize(document);
+            for (var index = 1; index <= 100; index++)
+            {
+                _bus.Execute(new RenameNodeCommand(_selectedNode.Id, $"{_selectedNode.Id}-smoke-{index}"));
+            }
+            for (var index = 0; index < 100; index++)
+            {
+                if (!_bus.Undo()) throw new InvalidOperationException("undo stack underflow");
+            }
+            if (!string.Equals(initial, SceneJsonSerializer.Serialize(document), StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("undo drift detected");
+            }
+            await FinishSmokeAsync(true, $"editor ready editorReadyMs={_editorReadyMs:0}");
         }
         catch (Exception exception)
         {
@@ -131,13 +280,26 @@ public partial class MainWindow : Window
         if (_smokeFinished) return;
         _smokeFinished = true;
         _smokeTimer?.Stop();
-        var backend = await Viewer.CoreWebView2.ExecuteScriptAsync(
-            "document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('data-backend') || ''");
-        var fallback = await Viewer.CoreWebView2.ExecuteScriptAsync(
-            "document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('data-fallback-reason') || ''");
+        var backend = await ReadAttributeAsync("data-backend");
+        var fallback = await ReadAttributeAsync("data-fallback-reason");
         await Dispatcher.InvokeAsync(() => Viewer.Dispose());
-        WriteSmoke($"{(success ? "PASS" : "FAIL")} {message} backend={backend} fallback={fallback}");
+        WriteSmoke($"{(success ? "PASS" : "FAIL")} {message} backend=\"{backend}\" fallback=\"{fallback}\"");
         Application.Current.Shutdown(success ? 0 : 1);
+    }
+
+    private async Task<string> ReadAttributeAsync(string attribute)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return string.Empty;
+        try
+        {
+            var raw = await Viewer.CoreWebView2.ExecuteScriptAsync(
+                $"document.querySelector('[data-testid=\\\"scene-canvas\\\"]')?.getAttribute('{attribute}') || ''");
+            return raw.Trim('"');
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     private void WriteSmoke(string message)
@@ -153,6 +315,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var message = JsonDocument.Parse(e.WebMessageAsJson);
+            if (message.RootElement.TryGetProperty("type", out var type)
+                && type.GetString() == "node-pick"
+                && message.RootElement.TryGetProperty("nodeId", out var nodeId)
+                && nodeId.GetString() is { } id)
+            {
+                Dispatcher.InvokeAsync(() => SelectNode(id));
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore non-editor messages from the viewer.
+        }
+    }
+
     private void OnRetryClicked(object sender, RoutedEventArgs e)
     {
         ErrorPanel.Visibility = Visibility.Collapsed;
@@ -160,13 +341,467 @@ public partial class MainWindow : Window
         else ShowError("WebView2 is not initialized.");
     }
 
+    private void ReloadViewer()
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        _ = Viewer.CoreWebView2.ExecuteScriptAsync("window.location.reload();");
+    }
+
+    private void OnSceneTreeSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (e.NewValue is SceneTreeNode node) SelectNode(node.Id);
+    }
+
+    private void SelectNode(string nodeId)
+    {
+        var node = _store.FindNode(nodeId);
+        if (node is null) return;
+        _selectedNode = node;
+        RenderInspector();
+        _ = PushSelectionAsync(nodeId);
+    }
+
+    private async Task PushSelectionAsync(string nodeId)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        try
+        {
+            var json = JsonSerializer.Serialize(new[] { nodeId });
+            await Viewer.CoreWebView2.ExecuteScriptAsync($"window.__gloamingExperience?.setSelection({json})");
+        }
+        catch
+        {
+            // Selection refresh is best-effort.
+        }
+    }
+
+    private void RenderInspector()
+    {
+        _suppressInspector = true;
+        InspectorHost.Children.Clear();
+        _nameEditor = null;
+        var node = _selectedNode;
+        if (node is null)
+        {
+            InspectorTitle.Text = "未选择";
+            InspectorType.Text = "—";
+            InspectorReadOnlyBadge.Visibility = Visibility.Collapsed;
+            _suppressInspector = false;
+            return;
+        }
+
+        InspectorTitle.Text = node.Name;
+        InspectorType.Text = $"{node.Kind.ToString().ToLowerInvariant()} · {node.Id}";
+        InspectorReadOnlyBadge.Visibility = node.Opaque ? Visibility.Visible : Visibility.Collapsed;
+        var sections = InspectorModelBuilder.Build(_store.RequireDocument(), node);
+        foreach (var section in sections)
+        {
+            var header = new TextBlock
+            {
+                Text = section.Title,
+                FontSize = 11,
+                Foreground = (System.Windows.Media.Brush)FindResource("SecondaryBrush"),
+                Margin = new Thickness(0, 10, 0, 4),
+            };
+            InspectorHost.Children.Add(header);
+            foreach (var field in section.Fields)
+            {
+                AddInspectorRow(field);
+            }
+        }
+        _suppressInspector = false;
+    }
+
+    private void AddInspectorRow(InspectorField field)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var label = new TextBlock
+        {
+            Text = field.Label,
+            FontSize = 11,
+            Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        grid.Children.Add(label);
+        if (field.ReadOnly || !IsEditableField(field.Id))
+        {
+            var value = new TextBlock
+            {
+                Text = field.Value,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 2),
+            };
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(value);
+        }
+        else
+        {
+            var editor = new TextBox { Text = field.Value, Tag = field.Id, Height = 24, VerticalAlignment = VerticalAlignment.Center };
+            editor.LostFocus += OnInspectorCommit;
+            editor.KeyDown += OnInspectorKeyDown;
+            Grid.SetColumn(editor, 1);
+            grid.Children.Add(editor);
+            if (field.Id == "name") _nameEditor = editor;
+        }
+        InspectorHost.Children.Add(grid);
+    }
+
+    private static bool IsEditableField(string fieldId)
+    {
+        return fieldId is "name" or "translation" or "rotation" or "scale"
+            or "material.roughness" or "material.metallic";
+    }
+
+    private void OnInspectorKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox editor) return;
+        CommitInspectorValue(editor);
+        e.Handled = true;
+    }
+
+    private void OnInspectorCommit(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox editor) CommitInspectorValue(editor);
+    }
+
+    private void CommitInspectorValue(TextBox editor)
+    {
+        if (_suppressInspector || _selectedNode is null || editor.Tag is not string fieldId) return;
+        var node = _selectedNode;
+        try
+        {
+            switch (fieldId)
+            {
+                case "name":
+                    if (!string.Equals(editor.Text, node.Name, StringComparison.Ordinal))
+                    {
+                        _bus.Execute(new RenameNodeCommand(node.Id, editor.Text));
+                        RefreshTree(node.Id);
+                        RenderInspector();
+                    }
+                    break;
+                case "translation":
+                    RequireVector(editor.Text, 3, out var translation);
+                    _bus.Execute(new SetNodeTransformCommand(node.Id, translation,
+                        node.Transform.Rotation.ToArray(), node.Transform.Scale.ToArray()));
+                    RenderInspector();
+                    break;
+                case "rotation":
+                    RequireVector(editor.Text, 3, out var rotation);
+                    _bus.Execute(new SetNodeTransformCommand(node.Id,
+                        node.Transform.Translation.ToArray(), EulerToQuaternion(rotation), node.Transform.Scale.ToArray()));
+                    RenderInspector();
+                    break;
+                case "scale":
+                    RequireVector(editor.Text, 3, out var scale);
+                    _bus.Execute(new SetNodeTransformCommand(node.Id,
+                        node.Transform.Translation.ToArray(), node.Transform.Rotation.ToArray(), scale));
+                    RenderInspector();
+                    break;
+                case "material.roughness":
+                    ExecuteMaterial(node, MaterialProperty.Roughness, RequireNumber(editor.Text));
+                    RenderInspector();
+                    break;
+                case "material.metallic":
+                    ExecuteMaterial(node, MaterialProperty.Metallic, RequireNumber(editor.Text));
+                    RenderInspector();
+                    break;
+            }
+            SaveStateLabel.Text = "未写回（M4）";
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message, true);
+            RenderInspector();
+        }
+    }
+
+    private void ExecuteMaterial(SceneNode node, MaterialProperty property, double value)
+    {
+        if (node.MaterialId is null) return;
+        _bus.Execute(new SetMaterialPropertyCommand(node.MaterialId, property, value));
+    }
+
+    private static double RequireNumber(string text)
+    {
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            throw new FormatException($"'{text}' 不是有效数值。");
+        }
+        return value;
+    }
+
+    private static void RequireVector(string text, int length, out double[] values)
+    {
+        var parts = text.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != length) throw new FormatException($"需要 {length} 个数值，实际 {parts.Length} 个。");
+        values = parts.Select(part =>
+        {
+            if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            {
+                throw new FormatException($"'{part}' 不是有效数值。");
+            }
+            return value;
+        }).ToArray();
+    }
+
+    private static double[] EulerToQuaternion(double[] degrees)
+    {
+        var roll = degrees[0] * Math.PI / 180;
+        var pitch = degrees[1] * Math.PI / 180;
+        var yaw = degrees[2] * Math.PI / 180;
+        var cr = Math.Cos(roll / 2);
+        var sr = Math.Sin(roll / 2);
+        var cp = Math.Cos(pitch / 2);
+        var sp = Math.Sin(pitch / 2);
+        var cy = Math.Cos(yaw / 2);
+        var sy = Math.Sin(yaw / 2);
+        return
+        [
+            sr * cp * cy - cr * sp * sy,
+            cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy,
+            cr * cp * cy + sr * sp * sy,
+        ];
+    }
+
+    private void RefreshTree(string? selectId = null)
+    {
+        var document = _store.Document;
+        if (document is null) return;
+        var roots = SceneTreeBuilder.Build(document);
+        var query = SceneSearch.Text.Trim();
+        IReadOnlyList<SceneTreeNode> items = query.Length == 0
+            ? roots
+            : Flatten(roots).Where(node => node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        SceneTree.ItemsSource = items;
+        NodeCountText.Text = document.Nodes.Count.ToString(CultureInfo.InvariantCulture);
+        NodeSummaryText.Text = $"{document.Nodes.Count} 个节点 · {document.Materials.Count} 个材质";
+        if (selectId is not null)
+        {
+            Dispatcher.InvokeAsync(() => TrySelectTreeNode(SceneTree, selectId), DispatcherPriority.Loaded);
+        }
+    }
+
+    private static IEnumerable<SceneTreeNode> Flatten(IEnumerable<SceneTreeNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            yield return node;
+            foreach (var child in Flatten(node.Children)) yield return child;
+        }
+    }
+
+    private static bool TrySelectTreeNode(ItemsControl parent, string id)
+    {
+        foreach (var item in parent.Items)
+        {
+            if (item is not SceneTreeNode node) continue;
+            var container = parent.ItemContainerGenerator.ContainerFromItem(item) as TreeViewItem;
+            if (string.Equals(node.Id, id, StringComparison.Ordinal))
+            {
+                if (container is not null) container.IsSelected = true;
+                return true;
+            }
+            if (container is not null && node.Children.Count > 0)
+            {
+                container.IsExpanded = true;
+                container.UpdateLayout();
+                if (TrySelectTreeNode(container, id)) return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnSceneSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshTree(_selectedNode?.Id);
+    }
+
+    private void OnRailSceneClicked(object sender, RoutedEventArgs e)
+    {
+        SceneSearch.Focus();
+    }
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
+        {
+            OpenCommandPalette();
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z)
+        {
+            if (_bus.Undo()) { RenderInspector(); RefreshTree(_selectedNode?.Id); }
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y)
+        {
+            if (_bus.Redo()) { RenderInspector(); RefreshTree(_selectedNode?.Id); }
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.J)
+        {
+            ToggleBottom();
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.OemBackslash)
+        {
+            ToggleSides();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F2 && _nameEditor is not null)
+        {
+            _nameEditor.Focus();
+            _nameEditor.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ErrorPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OpenCommandPalette()
+    {
+        var palette = new CommandPaletteWindow(_registry) { Owner = this };
+        if (palette.ShowDialog() == true && palette.Selected is not null)
+        {
+            ExecuteCommand(palette.Selected.Id);
+        }
+    }
+
+    private void ExecuteCommand(string id)
+    {
+        switch (id)
+        {
+            case "rename-selected":
+                _nameEditor?.Focus();
+                _nameEditor?.SelectAll();
+                break;
+            case "reset-transform":
+                if (_selectedNode is not null)
+                {
+                    _bus.Execute(new SetNodeTransformCommand(_selectedNode.Id, [0, 0, 0], [0, 0, 0, 1], [1, 1, 1]));
+                    RenderInspector();
+                }
+                break;
+            case "undo":
+                if (_bus.Undo()) { RenderInspector(); RefreshTree(_selectedNode?.Id); }
+                break;
+            case "redo":
+                if (_bus.Redo()) { RenderInspector(); RefreshTree(_selectedNode?.Id); }
+                break;
+            case "toggle-bottom":
+                ToggleBottom();
+                break;
+            case "toggle-sides":
+                ToggleSides();
+                break;
+            case "reload-viewer":
+                ReloadViewer();
+                break;
+        }
+    }
+
+    private void ToggleBottom()
+    {
+        _layout = _layout with { BottomCollapsed = !_layout.BottomCollapsed };
+        ApplyLayout();
+    }
+
+    private void ToggleSides()
+    {
+        var collapsed = !_layout.LeftCollapsed;
+        _layout = _layout with { LeftCollapsed = collapsed, RightCollapsed = collapsed };
+        ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        Width = Math.Max(MinWidth, _layout.WindowWidth);
+        Height = Math.Max(MinHeight, _layout.WindowHeight);
+        LeftColumn.Width = new GridLength(_layout.LeftCollapsed ? 0 : _layout.LeftWidth);
+        RightColumn.Width = new GridLength(_layout.RightCollapsed ? 0 : _layout.RightWidth);
+        LeftPanel.Visibility = _layout.LeftCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        RightPanel.Visibility = _layout.RightCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        BottomRow.Height = new GridLength(_layout.BottomCollapsed ? 0 : _layout.BottomHeight);
+        BottomPanel.Visibility = _layout.BottomCollapsed ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SaveLayout()
+    {
+        _layout = _layout with
+        {
+            WindowWidth = ActualWidth > 0 ? ActualWidth : Width,
+            WindowHeight = ActualHeight > 0 ? ActualHeight : Height,
+            LeftWidth = LeftColumn.ActualWidth > 0 ? LeftColumn.ActualWidth : _layout.LeftWidth,
+            RightWidth = RightColumn.ActualWidth > 0 ? RightColumn.ActualWidth : _layout.RightWidth,
+            BottomHeight = BottomRow.ActualHeight > 0 ? BottomRow.ActualHeight : _layout.BottomHeight,
+        };
+        try
+        {
+            _layout.Save();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            AppendConsole($"Layout save failed: {exception.Message}");
+        }
+    }
+
+    private void OnLeftSplitterDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        _layout = _layout with { LeftWidth = 280 };
+        ApplyLayout();
+    }
+
+    private void OnRightSplitterDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        _layout = _layout with { RightWidth = 320 };
+        ApplyLayout();
+    }
+
+    private void OnBottomSplitterDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        _layout = _layout with { BottomHeight = 260, BottomCollapsed = false };
+        ApplyLayout();
+    }
+
+    private void OnTitleBarMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            return;
+        }
+        DragMove();
+    }
+
+    private void OnMinimizeClicked(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClicked(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e) => SaveLayout();
+
     private void SetStatus(string text, bool error)
     {
         StatusText.Text = text;
-        StateLabel.Text = error ? "FAULT" : "LIVE";
-        StateLabel.Foreground = error
-            ? System.Windows.Media.Brushes.IndianRed
-            : (System.Windows.Media.Brush)FindResource("AmberBrush");
+        StatusText.Foreground = error
+            ? (System.Windows.Media.Brush)FindResource("DangerBrush")
+            : (System.Windows.Media.Brush)FindResource("MutedBrush");
+    }
+
+    private void AppendConsole(string line)
+    {
+        ConsoleLog.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+        ConsoleLog.ScrollToEnd();
     }
 
     private void ShowError(string message)
@@ -174,6 +809,7 @@ public partial class MainWindow : Window
         ErrorText.Text = message;
         ErrorPanel.Visibility = Visibility.Visible;
         SetStatus("PREVIEW FAULT", true);
+        AppendConsole(message);
     }
 
     private void CopyViewerAssets()

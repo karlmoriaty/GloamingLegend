@@ -45,6 +45,10 @@
 - viewer 显示所用后端与回退原因，WebView2 `--smoke` 记录真实 `backend`（本地 `PASS scene ready backend="webgpu"`）。
 - 新增 ADR-024 与 M2-C 验收报告；真实 GPU 1080p 60fps 保留为基准机手工验收。
 - 统一两后端 `LinearToneMapping`（修订 M1-D 契约，ADR-024）：消除 three.js r180 WebGPU ACES 与 WebGL 实现差异造成的 3.98% 截图偏差，`test:webgl` 固化为 **0.453% ≤2%** 断言。
+- 新增 M3 CLI `gloaming inspect` 与 `watch --model-output`：canonical `SceneDocument` JSON 与确定性哈希；CLI 29/29、Watch 26/26。
+- 新增 `GloamingLegend.Editor` 核心库：`SceneDocumentStore`、`EditorCommandBus`（100 步撤销/重做）、Rename/Transform/Material 命令、场景树、检查器投影、布局设置与命令注册表；9/9 单测（含 100 步快照哈希）。
+- 新增 Desktop 三栏编辑器壳（标题栏/轨道/场景树/WebView2 视口/检查器/底部控制台/状态栏）、Ctrl+K 命令面板、树↔视口选择联动、布局持久化与 `--editor-smoke`（本地 `PASS editor ready editorReadyMs=2304 backend="webgpu"`）。
+- 新增 ADR-025 与 M3 验收报告；SPDX allowlist 扩展到 Editor 核心 9 文件（20/20）。
 
 ### BREAKING
 

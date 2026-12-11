@@ -16,19 +16,22 @@ public sealed class DesktopOptionsTests
         var scene = Path.Combine(directory, "scene.cs");
         var cli = Path.Combine(directory, "gloaming.dll");
         var output = Path.Combine(directory, "preview.glb");
+        var model = Path.Combine(directory, "preview.model.json");
         File.WriteAllText(scene, "// scene");
         File.WriteAllBytes(cli, []);
         try
         {
             var options = DesktopOptions.Parse([
-                "--scene", scene, "--cli", cli, "--output", output,
-                "--viewer", Path.Combine(directory, "viewer"), "--smoke",
+                "--scene", scene, "--cli", cli, "--output", output, "--model-output", model,
+                "--viewer", Path.Combine(directory, "viewer"), "--smoke", "--editor-smoke",
                 "--smoke-log", Path.Combine(directory, "smoke.log"),
             ]);
             Assert.Equal(Path.GetFullPath(scene), options.ScenePath);
             Assert.Equal(Path.GetFullPath(cli), options.CliDllPath);
             Assert.Equal(Path.GetFullPath(output), options.OutputPath);
+            Assert.Equal(Path.GetFullPath(model), options.ModelOutputPath);
             Assert.True(options.SmokeTest);
+            Assert.True(options.EditorSmokeTest);
         }
         finally
         {
