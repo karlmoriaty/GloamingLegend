@@ -171,12 +171,75 @@ public static class GloamingCli
 
     private static int Designer(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("designer requires a subcommand: write.");
+        if (args.Length == 0) throw new ArgumentException("designer requires a subcommand: write|ids.");
         return args[0] switch
         {
             "write" => DesignerWrite(args.Skip(1).ToArray(), output),
+            "ids" => DesignerIds(args.Skip(1).ToArray(), output),
             _ => throw new ArgumentException($"Unknown designer command '{args[0]}'."),
         };
+    }
+
+    private static int DesignerIds(string[] args, TextWriter output)
+    {
+        string? scenePath = null;
+        string? inputPath = null;
+        string? outputPath = null;
+        var cacheDirectory = DefaultCacheDirectory();
+        var timeoutSeconds = 60;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--input" or "-i":
+                    inputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--output" or "-o":
+                    outputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--cache-dir":
+                    cacheDirectory = RequireValue(args, ref index, "--cache-dir");
+                    break;
+                case "--scene-timeout":
+                    timeoutSeconds = ParseTimeout(RequireValue(args, ref index, "--scene-timeout"));
+                    break;
+                default:
+                    if (args[index].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException($"Unknown option '{args[index]}'.");
+                    }
+                    if (scenePath is not null) throw new ArgumentException("designer ids accepts exactly one scene file.");
+                    scenePath = args[index];
+                    break;
+            }
+        }
+        if (scenePath is null) throw new ArgumentException("designer ids requires a .cs scene file.");
+        if (!Path.GetExtension(scenePath).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("designer ids requires a .cs scene file.");
+        }
+        var document = inputPath is not null
+            ? SceneJsonSerializer.Load(inputPath)
+            : LoadScene(scenePath, cacheDirectory, timeoutSeconds);
+        var provenance = DesignerFileInspector.Inspect(scenePath, document);
+        var json = FormatProvenance(provenance);
+        if (outputPath is null) output.WriteLine(json);
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+            File.WriteAllText(outputPath, json + "\n", new UTF8Encoding(false));
+            output.WriteLine($"Written: {Path.GetFullPath(outputPath)}");
+        }
+        return 0;
+    }
+
+    private static string FormatProvenance(DesignerProvenance provenance)
+    {
+        static string Quote(string value) => "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+        var designer = string.Join(", ", provenance.DesignerNodeIds.Order(StringComparer.Ordinal).Select(Quote));
+        var opaque = string.Join(", ", provenance.OpaqueNodeIds.Order(StringComparer.Ordinal).Select(Quote));
+        return $"{{\n  \"designerNodeIds\": [{designer}],\n  \"opaqueNodeIds\": [{opaque}]\n}}";
     }
 
     private static int DesignerWrite(string[] args, TextWriter output)
@@ -504,6 +567,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--model-output <model.json>] [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
         output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
+        output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");

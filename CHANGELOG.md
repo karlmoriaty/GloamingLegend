@@ -52,6 +52,9 @@
 - 新增 M4-A Designer 写回：partial `ComposeDesigner(SceneBuilder)` 模板、Roslyn 生成 `.designer.cs`、`GLOAMINGLEGEND-HASH` 冲突检测、写前快照与原子写入；样例迁移后 GLB SHA-256 保持 `7cf84d63…15a2`。
 - 新增 `gloaming designer write` 与 Desktop Ctrl+S；SceneHost 同时编译 `.designer.cs`，watch 监听 designer 文件；Designer 4/4、CLI 30/30、Watch 26/26、CSharpScene 29/29。
 - 新增 ADR-026 与 M4-A 验收报告；SPDX allowlist 扩展为 23 文件。
+- 新增 M4-B `DesignerFileInspector` 与 `gloaming designer ids`：输出 `designerNodeIds/opaqueNodeIds`；过程式节点自动 opaque，Desktop 树显示 60% + “代码生成”标签，检查器强制只读。
+- 新增 `tests/fixtures/procedural-opaque.scene.cs`（4 opaque / 1 editable）；Editor 11/11、Designer 5/5、CLI 31/31。
+- M4-B 手改 watch 实测 2.9s（目标 1s），根因为独立 SceneHost + Roslyn 全量编译；性能优化待决策；新增 ADR-027 与 M4-B 验收报告，SPDX 24 文件。
 
 ### BREAKING
 

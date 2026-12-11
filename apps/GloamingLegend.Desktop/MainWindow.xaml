@@ -13,8 +13,27 @@
         <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#1E2126" />
         <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#ECEBE6" />
         <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#1E2126" />
+        <BooleanToVisibilityConverter x:Key="BoolVisibility" />
         <HierarchicalDataTemplate x:Key="SceneNodeTemplate" ItemsSource="{Binding Children}">
-            <TextBlock Text="{Binding Name}" FontSize="12" Margin="0,2" TextTrimming="CharacterEllipsis" />
+            <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Opacity" Value="1" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Opaque}" Value="True">
+                                    <Setter Property="Opacity" Value="0.6" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <Border Background="#1C1F23" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1"
+                        Padding="4,0" Margin="6,0,0,0" Height="16"
+                        Visibility="{Binding Opaque, Converter={StaticResource BoolVisibility}}">
+                    <TextBlock Text="代码生成" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                </Border>
+            </StackPanel>
         </HierarchicalDataTemplate>
         <Style x:Key="RailButton" TargetType="Button">
             <Setter Property="Width" Value="56" />

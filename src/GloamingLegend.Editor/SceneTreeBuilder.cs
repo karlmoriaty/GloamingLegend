@@ -13,7 +13,7 @@ public sealed record SceneTreeNode(
 
 public static class SceneTreeBuilder
 {
-    public static IReadOnlyList<SceneTreeNode> Build(SceneDocument document)
+    public static IReadOnlyList<SceneTreeNode> Build(SceneDocument document, IReadOnlySet<string>? designerNodeIds = null)
     {
         var knownIds = new HashSet<string>(document.Nodes.Select(node => node.Id), StringComparer.Ordinal);
         var childrenByParent = new Dictionary<string, List<SceneNode>>(StringComparer.Ordinal);
@@ -34,21 +34,23 @@ public static class SceneTreeBuilder
         }
 
         var visited = new HashSet<string>(StringComparer.Ordinal);
-        return roots.Select(node => BuildNode(node, childrenByParent, visited)).ToList();
+        return roots.Select(node => BuildNode(node, childrenByParent, visited, designerNodeIds)).ToList();
     }
 
     private static SceneTreeNode BuildNode(
         SceneNode node,
         IReadOnlyDictionary<string, List<SceneNode>> childrenByParent,
-        ISet<string> visited)
+        ISet<string> visited,
+        IReadOnlySet<string>? designerNodeIds)
     {
+        var opaque = node.Opaque || (designerNodeIds is not null && !designerNodeIds.Contains(node.Id));
         if (!visited.Add(node.Id))
         {
-            return new SceneTreeNode(node.Id, node.Name, node.Kind, node.Opaque, []);
+            return new SceneTreeNode(node.Id, node.Name, node.Kind, opaque, []);
         }
         var children = childrenByParent.TryGetValue(node.Id, out var childNodes)
-            ? childNodes.Select(child => BuildNode(child, childrenByParent, visited)).ToList()
+            ? childNodes.Select(child => BuildNode(child, childrenByParent, visited, designerNodeIds)).ToList()
             : [];
-        return new SceneTreeNode(node.Id, node.Name, node.Kind, node.Opaque, children);
+        return new SceneTreeNode(node.Id, node.Name, node.Kind, opaque, children);
     }
 }

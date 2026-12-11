@@ -167,6 +167,35 @@ public sealed class EditorCoreTests
             registry.Register(new EditorCommandDescriptor("rename-node", "重复", null)));
     }
 
+    [Fact]
+    public void TreeBuilderMarksNonDesignerNodesOpaque()
+    {
+        var document = CreateScene();
+        var designerNodeIds = new HashSet<string>(StringComparer.Ordinal) { "root", "room" };
+        var roots = SceneTreeBuilder.Build(document, designerNodeIds);
+        var all = Flatten(roots).ToDictionary(node => node.Id, StringComparer.Ordinal);
+        Assert.False(all["room"].Opaque);
+        Assert.True(all["light"].Opaque);
+    }
+
+    [Fact]
+    public void InspectorEffectiveOpaqueMakesFieldsReadOnly()
+    {
+        var document = CreateScene();
+        var room = document.Nodes.Single(node => node.Id == "room");
+        var sections = InspectorModelBuilder.Build(document, room, effectiveOpaque: true);
+        Assert.All(sections.SelectMany(section => section.Fields), field => Assert.True(field.ReadOnly));
+    }
+
+    private static IEnumerable<SceneTreeNode> Flatten(IEnumerable<SceneTreeNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            yield return node;
+            foreach (var child in Flatten(node.Children)) yield return child;
+        }
+    }
+
     private static SceneDocument CreateScene()
     {
         return new SceneDocument

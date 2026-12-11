@@ -23,6 +23,7 @@
     { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriter.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Designer/DesignerFileInspector.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/SceneDocumentStore.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/EditorCommandBus.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/SceneTreeBuilder.cs", "kind": "csharp" },

@@ -131,6 +131,21 @@ jobs:
           Write-Host "Designer writeback is idempotent, GLB-stable and conflict-safe."
           exit 0
 
+      - name: Verify designer provenance and opaque marking
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m4 | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli inspect tests/fixtures/procedural-opaque.scene.cs --output artifacts/m4/procedural.model.json --cache-dir artifacts/m4/procedural-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli designer ids tests/fixtures/procedural-opaque.scene.cs --input artifacts/m4/procedural.model.json --output artifacts/m4/provenance.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $provenance = Get-Content artifacts/m4/provenance.json -Raw | ConvertFrom-Json
+          if ($provenance.designerNodeIds.Count -ne 1 -or $provenance.opaqueNodeIds.Count -ne 4) {
+            throw "Unexpected provenance: designer=$($provenance.designerNodeIds.Count) opaque=$($provenance.opaqueNodeIds.Count)"
+          }
+          Write-Host "Designer provenance verified: 1 editable / 4 opaque."
+
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json
 
