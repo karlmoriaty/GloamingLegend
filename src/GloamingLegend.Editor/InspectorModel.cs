@@ -11,9 +11,9 @@ public sealed record InspectorSection(string Title, IReadOnlyList<InspectorField
 
 public static class InspectorModelBuilder
 {
-    public static IReadOnlyList<InspectorSection> Build(SceneDocument document, SceneNode node)
+    public static IReadOnlyList<InspectorSection> Build(SceneDocument document, SceneNode node, bool? effectiveOpaque = null)
     {
-        var readOnly = node.Opaque;
+        var readOnly = effectiveOpaque ?? node.Opaque;
         var sections = new List<InspectorSection>
         {
             new("对象", [
@@ -58,7 +58,7 @@ public static class InspectorModelBuilder
             ]));
         }
 
-        if (node.Opaque)
+        if (readOnly)
         {
             sections = sections
                 .Select(section => new InspectorSection(section.Title,

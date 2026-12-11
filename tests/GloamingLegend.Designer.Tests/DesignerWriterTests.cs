@@ -102,6 +102,35 @@ public sealed class DesignerWriterTests
         Assert.Contains("builder.Node(\"room\"", File.ReadAllText(result.FilePath), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void InspectorReadsDesignerIdsAndClassifiesHandwrittenNodesOpaque()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "procedural.scene.cs");
+        File.WriteAllText(scenePath, "// scene");
+        File.WriteAllText(Path.ChangeExtension(scenePath, ".designer.cs"), """
+            public partial class ProceduralScene
+            {
+                partial void ComposeDesigner(SceneBuilder builder)
+                {
+                    builder.Node("designed-01", "Designed", NodeKind.Group);
+                }
+            }
+            """);
+        var document = new SceneBuilder("procedural", "Procedural")
+            .Node("designed-01", "Designed", NodeKind.Group)
+            .Node("hand-root", "Hand Root", NodeKind.Group)
+            .Node("proc-0", "Proc", NodeKind.Mesh, node => node.Parent("hand-root").Box(1, 1, 1))
+            .Build();
+
+        var provenance = DesignerFileInspector.Inspect(scenePath, document);
+        Assert.Contains("designed-01", provenance.DesignerNodeIds);
+        Assert.DoesNotContain("hand-root", provenance.DesignerNodeIds);
+        Assert.Contains("hand-root", provenance.OpaqueNodeIds);
+        Assert.Contains("proc-0", provenance.OpaqueNodeIds);
+        Assert.DoesNotContain("designed-01", provenance.OpaqueNodeIds);
+    }
+
     private static string WriteScene(string directory)
     {
         var scenePath = Path.Combine(directory, "test.scene.cs");

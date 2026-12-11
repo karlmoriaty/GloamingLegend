@@ -342,6 +342,43 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
+    public void DesignerIdsWritesProvenance()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "provenance.scene.cs");
+        File.WriteAllText(scenePath, """
+            using GloamingLegend.SceneModel;
+            public sealed partial class ProvenanceScene : SceneDefinition
+            {
+                public override SceneDocument Scene() => new SceneBuilder("provenance", "Provenance").Build();
+                partial void ComposeDesigner(SceneBuilder builder);
+            }
+            """);
+        File.WriteAllText(Path.ChangeExtension(scenePath, ".designer.cs"), """
+            public partial class ProvenanceScene
+            {
+                partial void ComposeDesigner(SceneBuilder builder)
+                {
+                    builder.Node("designed-01", "Designed", NodeKind.Group);
+                }
+            }
+            """);
+        var modelPath = Path.Combine(directory.FullName, "model.json");
+        var scene = new SceneBuilder("provenance", "Provenance")
+            .Node("designed-01", "Designed", NodeKind.Group)
+            .Node("hand-01", "Hand", NodeKind.Group)
+            .Build();
+        SceneJsonSerializer.Save(scene, modelPath);
+        var outputPath = Path.Combine(directory.FullName, "ids.json");
+
+        var result = RunCli("designer", "ids", scenePath, "--input", modelPath, "--output", outputPath);
+        Assert.Equal(0, result.Exit);
+        var json = File.ReadAllText(outputPath);
+        Assert.Contains("\"designed-01\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"hand-01\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BuildRequiresOutputOption()
     {
         var (exit, _, _) = RunCli("build", SamplePath);

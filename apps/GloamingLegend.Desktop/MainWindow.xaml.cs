@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private double _editorReadyMs;
     private SceneNode? _selectedNode;
     private TextBox? _nameEditor;
+    private IReadOnlySet<string> _designerNodeIds = new HashSet<string>(StringComparer.Ordinal);
 
     public MainWindow(DesktopOptions options)
     {
@@ -189,6 +190,7 @@ public partial class MainWindow : Window
             if (!File.Exists(_options.ModelOutputPath)) return;
             var document = SceneJsonSerializer.Load(_options.ModelOutputPath);
             _store.Load(document);
+            _designerNodeIds = DesignerFileInspector.ReadDesignerNodeIds(_options.ScenePath);
             _modelLoaded = true;
             var firstSelectable = document.Nodes.FirstOrDefault(node => node.Kind == NodeKind.Mesh)
                 ?? document.Nodes.FirstOrDefault();
@@ -255,6 +257,9 @@ public partial class MainWindow : Window
             if (SceneTree.Items.Count == 0) throw new InvalidOperationException("scene tree is empty");
             if (_selectedNode is null) throw new InvalidOperationException("no node selected");
             if (InspectorHost.Children.Count == 0) throw new InvalidOperationException("inspector is empty");
+            var treeNodes = Flatten((IEnumerable<SceneTreeNode>)SceneTree.ItemsSource).ToList();
+            var opaqueCount = treeNodes.Count(node => node.Opaque);
+            if (opaqueCount == 0) throw new InvalidOperationException("opaque nodes were not marked");
             var document = _store.RequireDocument();
             var initial = SceneJsonSerializer.Serialize(document);
             for (var index = 1; index <= 100; index++)
@@ -269,7 +274,7 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException("undo drift detected");
             }
-            await FinishSmokeAsync(true, $"editor ready editorReadyMs={_editorReadyMs:0}");
+            await FinishSmokeAsync(true, $"editor ready opaque={opaqueCount} editorReadyMs={_editorReadyMs:0}");
         }
         catch (Exception exception)
         {
@@ -394,8 +399,9 @@ public partial class MainWindow : Window
 
         InspectorTitle.Text = node.Name;
         InspectorType.Text = $"{node.Kind.ToString().ToLowerInvariant()} · {node.Id}";
-        InspectorReadOnlyBadge.Visibility = node.Opaque ? Visibility.Visible : Visibility.Collapsed;
-        var sections = InspectorModelBuilder.Build(_store.RequireDocument(), node);
+        var effectiveOpaque = node.Opaque || !_designerNodeIds.Contains(node.Id);
+        InspectorReadOnlyBadge.Visibility = effectiveOpaque ? Visibility.Visible : Visibility.Collapsed;
+        var sections = InspectorModelBuilder.Build(_store.RequireDocument(), node, effectiveOpaque);
         foreach (var section in sections)
         {
             var header = new TextBlock
@@ -574,7 +580,7 @@ public partial class MainWindow : Window
     {
         var document = _store.Document;
         if (document is null) return;
-        var roots = SceneTreeBuilder.Build(document);
+        var roots = SceneTreeBuilder.Build(document, _designerNodeIds);
         var query = SceneSearch.Text.Trim();
         IReadOnlyList<SceneTreeNode> items = query.Length == 0
             ? roots
@@ -628,10 +634,13 @@ public partial class MainWindow : Window
         try
         {
             var result = DesignerWriter.Write(_options.ScenePath, _store.RequireDocument());
+            _designerNodeIds = DesignerFileInspector.ReadDesignerNodeIds(_options.ScenePath);
             SaveStateLabel.Text = "已保存";
             SetStatus($"DESIGNER SAVED / {result.Hash[..12]}", false);
             AppendConsole($"Designer saved: {result.FilePath}");
             if (result.SnapshotPath is not null) AppendConsole($"Snapshot: {result.SnapshotPath}");
+            RefreshTree(_selectedNode?.Id);
+            RenderInspector();
         }
         catch (DesignerWriteException exception)
         {

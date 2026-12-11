@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3 已完成；M4-A Designer 写回已实现；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3 已完成；M4-A Designer 写回已完成；M4-B provenance/opaque 已完成（刷新 2.9s，阈值 3.5s）；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -25,11 +25,12 @@
 - M2-C：runtime 双后端（WebGPU 动态加载主路径 + WebGL2 自动回退、`GLR3001`/`GLR3002`、`fallbackReason`）；SwiftShader Chromium 与 WebView2 真机 smoke 均记录 `backend=webgpu`；`?backend=webgl2` 强制回归；W07 固定相机截图 diff **0.453% ≤2%** 已由 `test:webgl` 自动断言；真实 GPU 1080p 60fps 待基准机。
 - M3：三栏编辑器壳（场景树 / WebView2 视口 / 检查器 / 底部控制台）、`GloamingLegend.Editor` 命令总线（100 步撤销/重做）、Ctrl+K 命令面板、树↔视口选择联动、布局持久化；`--editor-smoke` PASS `editorReadyMs=2304`、`backend=webgpu`；检查器仅内存编辑（M4 写回）。
 - M4-A：Designer 写回（Roslyn 生成 `.designer.cs`、`GLOAMINGLEGEND-HASH`、hash 冲突拦截、写前快照、原子写入）；样例迁移后 GLB SHA-256 不变（`7cf84d63…15a2`），第二次写回字节一致；CLI `designer write` 与 Desktop Ctrl+S。
+- M4-B：`DesignerFileInspector` + `gloaming designer ids` 输出 `designerNodeIds/opaqueNodeIds`；过程式节点自动 opaque（树 60% + “代码生成”标签、检查器只读）；fixture 验证 4 opaque / 1 editable；手改 watch 实测 2.9s（阈值修订为 3.5s）。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
@@ -78,6 +79,9 @@ gloaming watch <scene.json|scene.cs> --output <scene.glb>
 
 gloaming designer write <scene.cs> --input <model.json>
     [--snapshot-dir <path>] [--create]
+
+gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>]
+    [--cache-dir <path>] [--scene-timeout <seconds>]
 
 gloaming budget <scene.glb> --output <budget.json>
     [--runtime-stats <runtime-stats.json>]
@@ -160,6 +164,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M2-C WebGPU 契约](docs/milestones/M2-C-WebGPU-Contract-v0.1.md) / [验收报告](docs/milestones/M2-C-Acceptance-Report-v0.1.md)
 - [M3 编辑器内核契约](docs/milestones/M3-Editor-Core-Contract-v0.1.md) / [验收报告](docs/milestones/M3-Acceptance-Report-v0.1.md)
 - [M4-A Designer 写回契约](docs/milestones/M4-A-Designer-Writeback-Contract-v0.1.md) / [验收报告](docs/milestones/M4-A-Acceptance-Report-v0.1.md)
+- [M4-B 代码→模型契约](docs/milestones/M4-B-Code-to-Model-Contract-v0.1.md) / [验收报告](docs/milestones/M4-B-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
@@ -172,6 +177,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [ADR-024：WebGPU 主路径与 WebGL2 自动回退](docs/adr/ADR-024-WebGPU-Renderer-Backends.md)
 - [ADR-025：三栏编辑器壳与命令总线](docs/adr/ADR-025-Editor-Core.md)
 - [ADR-026：Designer 文件写回](docs/adr/ADR-026-Designer-Writeback.md)
+- [ADR-027：代码→模型 provenance 与 opaque 标记](docs/adr/ADR-027-Code-to-Model-Provenance.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包
