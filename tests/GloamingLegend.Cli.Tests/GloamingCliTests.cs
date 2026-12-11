@@ -379,6 +379,56 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
+    public void SnapshotCreateListRestoreRoundTrips()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "snapshot.scene.cs");
+        var designerPath = Path.ChangeExtension(scenePath, ".designer.cs");
+        File.WriteAllText(scenePath, "scene-v1");
+        File.WriteAllText(designerPath, "designer-v1");
+        var root = Path.Combine(directory.FullName, "snapshots");
+
+        var create = RunCli("snapshot", "create", scenePath, "--reason", "manual", "--root", root);
+        Assert.Equal(0, create.Exit);
+        var id = create.Stdout.Split('\n').First(line => line.StartsWith("Snapshot:", StringComparison.Ordinal))
+            .Split(':', 2)[1].Trim();
+        Assert.Contains(id, RunCli("snapshot", "list", scenePath, "--root", root).Stdout, StringComparison.Ordinal);
+
+        File.WriteAllText(scenePath, "scene-v2");
+        var restore = RunCli("snapshot", "restore", scenePath, "--snapshot", id, "--root", root);
+        Assert.Equal(0, restore.Exit);
+        Assert.Equal("scene-v1", File.ReadAllText(scenePath));
+        Assert.Contains("Pre-restore snapshot:", restore.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AuditAppendAndListUseProvidedLog()
+    {
+        using var directory = new TempDirectory();
+        var artifact = Path.Combine(directory.FullName, "artifact.txt");
+        File.WriteAllText(artifact, "artifact");
+        var log = Path.Combine(directory.FullName, "audit.jsonl");
+
+        var append = RunCli("audit", "append", "--task", "task-1", "--file", artifact,
+            "--before-hash", "before", "--after-hash", "after", "--log", log);
+        Assert.Equal(0, append.Exit);
+        var list = RunCli("audit", "list", "--log", log);
+        Assert.Equal(0, list.Exit);
+        Assert.Contains("task-1", list.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GuardVerifyRejectsHashMismatch()
+    {
+        using var directory = new TempDirectory();
+        var artifact = Path.Combine(directory.FullName, "artifact.bin");
+        File.WriteAllText(artifact, "artifact");
+        var result = RunCli("guard", "verify", artifact, "--expected", "deadbeef");
+        Assert.Equal(1, result.Exit);
+        Assert.Contains("GL3202", result.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BuildRequiresOutputOption()
     {
         var (exit, _, _) = RunCli("build", SamplePath);

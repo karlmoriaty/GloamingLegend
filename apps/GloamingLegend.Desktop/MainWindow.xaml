@@ -171,6 +171,14 @@
                             <Button Content="RETRY PREVIEW" HorizontalAlignment="Left" Click="OnRetryClicked" />
                         </StackPanel>
                     </Border>
+                    <Border x:Name="CrashBanner" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            Margin="0,56,0,0" Background="{StaticResource WarningBrush}" BorderBrush="{StaticResource BorderStrongBrush}"
+                            BorderThickness="1" Padding="12,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="上次会话异常退出，已保留快照" FontSize="11" Foreground="#0A0B0D" VerticalAlignment="Center" />
+                            <Button Content="打开快照中心" Margin="12,0,0,0" Padding="8,3" Click="OnCrashBannerClicked" />
+                        </StackPanel>
+                    </Border>
                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Background="{StaticResource AppBrush}"
                             BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1" Padding="10,6">
                         <StackPanel>

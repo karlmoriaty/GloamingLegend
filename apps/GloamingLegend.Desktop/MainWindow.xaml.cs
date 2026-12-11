@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using GloamingLegend.Designer;
 using GloamingLegend.Editor;
+using GloamingLegend.Safety;
 using GloamingLegend.Editor.Commands;
 using GloamingLegend.SceneModel;
 using Microsoft.Web.WebView2.Core;
@@ -39,11 +40,25 @@ public partial class MainWindow : Window
     private SceneNode? _selectedNode;
     private TextBox? _nameEditor;
     private IReadOnlySet<string> _designerNodeIds = new HashSet<string>(StringComparer.Ordinal);
+    private readonly SnapshotStore _snapshotStore;
+    private readonly CommandLog _commandLog = new();
 
     public MainWindow(DesktopOptions options)
     {
         _options = options;
         _bus = new EditorCommandBus(_store);
+        _snapshotStore = new SnapshotStore(options.ScenePath);
+        _bus.Audit += (_, entry) =>
+        {
+            try
+            {
+                _commandLog.Append(entry.CommandId, entry.Title, entry.BeforeHash, entry.AfterHash);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                AppendConsole($"Command log append failed: {exception.Message}");
+            }
+        };
         InitializeComponent();
         RegisterCommands();
         SceneTabText.Text = Path.GetFileName(options.ScenePath);
@@ -64,6 +79,8 @@ public partial class MainWindow : Window
         _registry.Register(new EditorCommandDescriptor("undo", "撤销", "Ctrl+Z"));
         _registry.Register(new EditorCommandDescriptor("redo", "重做", "Ctrl+Y"));
         _registry.Register(new EditorCommandDescriptor("save-designer", "保存 Designer 写回", "Ctrl+S"));
+        _registry.Register(new EditorCommandDescriptor("snapshot-center", "打开快照中心", null));
+        _registry.Register(new EditorCommandDescriptor("create-snapshot", "创建手动快照", null));
         _registry.Register(new EditorCommandDescriptor("toggle-bottom", "折叠 / 展开底部面板", "Ctrl+J"));
         _registry.Register(new EditorCommandDescriptor("toggle-sides", "折叠 / 展开侧栏", "Ctrl+\\"));
         _registry.Register(new EditorCommandDescriptor("reload-viewer", "重新加载视口", null));
@@ -74,6 +91,10 @@ public partial class MainWindow : Window
         _startedAt = DateTime.UtcNow;
         _layout = EditorLayoutSettings.Load();
         ApplyLayout();
+        if (!_options.SmokeTest && !_options.EditorSmokeTest && SessionGuard.Begin())
+        {
+            CrashBanner.Visibility = Visibility.Visible;
+        }
         try
         {
             CopyViewerAssets();
@@ -646,6 +667,13 @@ public partial class MainWindow : Window
         {
             SetStatus($"{exception.Code} {exception.Message}", true);
             AppendConsole($"{exception.Code}: {exception.Message}");
+            if (exception.Code == "GL3001")
+            {
+                var answer = MessageBox.Show(this,
+                    $"{exception.Message}\n\n打开快照中心恢复最近快照？",
+                    "Designer 冲突", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer == MessageBoxResult.Yes) OpenSnapshotCenter();
+            }
         }
         catch (Exception exception)
         {
@@ -658,6 +686,37 @@ public partial class MainWindow : Window
     {
         RefreshTree(_selectedNode?.Id);
     }
+
+    private void OpenSnapshotCenter()
+    {
+        var window = new SnapshotWindow(_options.ScenePath) { Owner = this };
+        window.ShowDialog();
+        CrashBanner.Visibility = Visibility.Collapsed;
+        if (window.Restored)
+        {
+            SaveStateLabel.Text = "已恢复";
+            _viewerSceneReady = false;
+            ReloadViewer();
+            SetStatus("SNAPSHOT RESTORED", false);
+        }
+    }
+
+    private void CreateManualSnapshot()
+    {
+        try
+        {
+            var snapshot = _snapshotStore.Create(SnapshotReason.Manual);
+            AppendConsole($"Snapshot created: {snapshot.Id}");
+            SetStatus($"SNAPSHOT {snapshot.Id}", false);
+        }
+        catch (SnapshotException exception)
+        {
+            SetStatus($"{exception.Code} {exception.Message}", true);
+            AppendConsole($"{exception.Code}: {exception.Message}");
+        }
+    }
+
+    private void OnCrashBannerClicked(object sender, RoutedEventArgs e) => OpenSnapshotCenter();
 
     private void OnRailSceneClicked(object sender, RoutedEventArgs e)
     {
@@ -740,6 +799,12 @@ public partial class MainWindow : Window
                 break;
             case "save-designer":
                 SaveDesigner();
+                break;
+            case "snapshot-center":
+                OpenSnapshotCenter();
+                break;
+            case "create-snapshot":
+                CreateManualSnapshot();
                 break;
             case "toggle-bottom":
                 ToggleBottom();
@@ -834,7 +899,11 @@ public partial class MainWindow : Window
 
     private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
 
-    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e) => SaveLayout();
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_options.SmokeTest && !_options.EditorSmokeTest) SessionGuard.MarkClean();
+        SaveLayout();
+    }
 
     private void SetStatus(string text, bool error)
     {

@@ -55,6 +55,9 @@
 - 新增 M4-B `DesignerFileInspector` 与 `gloaming designer ids`：输出 `designerNodeIds/opaqueNodeIds`；过程式节点自动 opaque，Desktop 树显示 60% + “代码生成”标签，检查器强制只读。
 - 新增 `tests/fixtures/procedural-opaque.scene.cs`（4 opaque / 1 editable）；Editor 11/11、Designer 5/5、CLI 31/31。
 - M4-B 手改 watch 实测 2.9s；作者 2026-12-11 接受并把阈值修订为 ≤3.5s（PRD F10 同步）；新增 ADR-027 与 M4-B 验收报告，SPDX 24 文件。
+- 新增 M4-C `GloamingLegend.Safety`：目录化快照/恢复（manifest + scene/designer、自动 50/手动保留、旧快照兼容、before-restore）、命令日志（1000 条）、审计日志、ArtifactGuard 与 SessionGuard。
+- 新增 CLI `snapshot list|create|restore`、`audit append|list`、`guard verify|rebuild-check`；Desktop 快照中心、Ctrl+K 入口、GL3001 冲突恢复提示与异常退出横幅。
+- 新增 ADR-028 与 M4-C 验收报告；Safety 7/7、Editor 12/12、CLI 34/34、SPDX 29 文件。
 
 ### BREAKING
 

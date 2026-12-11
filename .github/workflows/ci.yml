@@ -36,7 +36,7 @@ jobs:
         env:
           GLOAMING_WATCH_LOG_DIR: ${{ github.workspace }}/artifacts/watch-managed-logs
         run: |
-          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop", "Editor", "Designer")
+          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop", "Editor", "Designer", "Safety")
           foreach ($name in $projects) {
             dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
               --settings tests/coverlet.runsettings `
@@ -145,6 +145,30 @@ jobs:
             throw "Unexpected provenance: designer=$($provenance.designerNodeIds.Count) opaque=$($provenance.opaqueNodeIds.Count)"
           }
           Write-Host "Designer provenance verified: 1 editable / 4 opaque."
+
+      - name: Verify snapshot safety and AI guard
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m4/safety | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          Copy-Item samples/InteriorScene/interior.scene.cs artifacts/m4/safety/interior.scene.cs
+          Copy-Item samples/InteriorScene/interior.scene.designer.cs artifacts/m4/safety/interior.scene.designer.cs
+          $create = dotnet exec $cli snapshot create artifacts/m4/safety/interior.scene.cs --reason manual --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $snapshotId = (($create | Where-Object { $_ -like "Snapshot:*" }) -replace "^Snapshot:\s*", "").Trim()
+          dotnet exec $cli snapshot list artifacts/m4/safety/interior.scene.cs --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content artifacts/m4/safety/interior.scene.cs "// restore drill"
+          dotnet exec $cli snapshot restore artifacts/m4/safety/interior.scene.cs --snapshot $snapshotId --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = (Get-FileHash artifacts/csharp.glb -Algorithm SHA256).Hash.ToLowerInvariant()
+          dotnet exec $cli guard rebuild-check samples/InteriorScene/interior.scene.cs --expected-glb $expected --cache-dir artifacts/m4/guard-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli audit append --task ci --action rebuild --result ok --file artifacts/m4/safety/interior.scene.cs --log artifacts/m4/audit.jsonl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli audit list --log artifacts/m4/audit.jsonl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Snapshot restore and AI guard verified."
 
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json

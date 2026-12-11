@@ -43,6 +43,9 @@
           "GloamingLegend.SceneModel": "[1.0.0, )"
         }
       },
+      "gloaminglegend.safety": {
+        "type": "Project"
+      },
       "gloaminglegend.scenemodel": {
         "type": "Project"
       }

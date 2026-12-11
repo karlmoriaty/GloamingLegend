@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\src\GloamingLegend.Cli\GloamingLegend.Cli.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\GloamingLegend.Editor\GloamingLegend.Editor.csproj" />
     <ProjectReference Include="..\..\src\GloamingLegend.Designer\GloamingLegend.Designer.csproj" />
+    <ProjectReference Include="..\..\src\GloamingLegend.Safety\GloamingLegend.Safety.csproj" />
   </ItemGroup>
 
   <Target Name="CopyPreviewPayload" AfterTargets="Build">
