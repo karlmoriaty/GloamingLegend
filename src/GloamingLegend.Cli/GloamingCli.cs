@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using GloamingLegend.Budget;
+using GloamingLegend.Designer;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
 
@@ -38,6 +39,7 @@ public static class GloamingCli
                 "inspect" => Inspect(args.Skip(1).ToArray(), standardOutput),
                 "build" => Build(args.Skip(1).ToArray(), standardOutput),
                 "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
+                "designer" => Designer(args.Skip(1).ToArray(), standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
@@ -51,6 +53,11 @@ public static class GloamingCli
         {
             WriteDiagnostics(standardError, exception.Diagnostics);
             return 2;
+        }
+        catch (DesignerWriteException exception)
+        {
+            standardError.WriteLine($"{exception.Code}: {exception.Message}");
+            return 1;
         }
         catch (ArgumentException exception)
         {
@@ -162,9 +169,69 @@ public static class GloamingCli
         }, output, error, cancellation.Token);
     }
 
-    private static int Inspect(string[] args, TextWriter output)
+    private static int Designer(string[] args, TextWriter output)
     {
-        string? input = null;
+        if (args.Length == 0) throw new ArgumentException("designer requires a subcommand: write.");
+        return args[0] switch
+        {
+            "write" => DesignerWrite(args.Skip(1).ToArray(), output),
+            _ => throw new ArgumentException($"Unknown designer command '{args[0]}'."),
+        };
+    }
+
+    private static int DesignerWrite(string[] args, TextWriter output)
+    {
+        string? scenePath = null;
+        string? inputPath = null;
+        string? snapshotDirectory = null;
+        var allowCreate = false;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--input" or "-i":
+                    inputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--snapshot-dir":
+                    snapshotDirectory = RequireValue(args, ref index, "--snapshot-dir");
+                    break;
+                case "--create":
+                    allowCreate = true;
+                    break;
+                default:
+                    if (args[index].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException($"Unknown option '{args[index]}'.");
+                    }
+                    if (scenePath is not null) throw new ArgumentException("designer write accepts exactly one scene file.");
+                    scenePath = args[index];
+                    break;
+            }
+        }
+        if (scenePath is null || inputPath is null)
+        {
+            throw new ArgumentException("designer write requires a scene file and --input <model.json>.");
+        }
+        if (!Path.GetExtension(scenePath).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("designer write requires a .cs scene file.");
+        }
+        var document = SceneJsonSerializer.Load(inputPath);
+        var result = DesignerWriter.Write(scenePath, document, new DesignerWriterOptions
+        {
+            SnapshotDirectory = snapshotDirectory,
+            AllowCreate = allowCreate,
+        });
+        output.WriteLine($"Written: {result.FilePath}");
+        output.WriteLine($"Hash: {result.Hash}");
+        output.WriteLine($"Nodes: {result.NodeCount}");
+        output.WriteLine($"Materials: {result.MaterialCount}");
+        if (result.SnapshotPath is not null) output.WriteLine($"Snapshot: {result.SnapshotPath}");
+        return 0;
+    }
+
+    private static int Inspect(string[] args, TextWriter output)
+    {        string? input = null;
         string? outputPath = null;
         var cacheDirectory = DefaultCacheDirectory();
         var timeoutSeconds = 60;
@@ -436,6 +503,7 @@ public static class GloamingCli
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--model-output <model.json>] [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
+        output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");

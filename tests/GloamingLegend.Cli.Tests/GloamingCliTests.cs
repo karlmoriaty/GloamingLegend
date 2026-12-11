@@ -49,6 +49,7 @@ public sealed class GloamingCliTests
         Assert.Equal(0, exit);
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming inspect", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming designer", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming budget", stdout, StringComparison.Ordinal);
@@ -299,6 +300,45 @@ public sealed class GloamingCliTests
         var (exit, _, stderr) = RunCli("inspect", scene, "--output", scene);
         Assert.Equal(2, exit);
         Assert.Contains("must be different", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DesignerWriteIsIdempotentAndCreatesSnapshot()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "test.scene.cs");
+        File.WriteAllText(scenePath, """
+            using GloamingLegend.SceneModel;
+            public sealed partial class TestScene : SceneDefinition
+            {
+                public override SceneDocument Scene()
+                {
+                    var builder = new SceneBuilder("test", "Test");
+                    ComposeDesigner(builder);
+                    return builder.Build();
+                }
+                partial void ComposeDesigner(SceneBuilder builder);
+            }
+            """);
+        var modelPath = Path.Combine(directory.FullName, "scene.model.json");
+        var scene = new SceneBuilder("test", "Test")
+            .Node("room", "Room", NodeKind.Group)
+            .Build();
+        SceneJsonSerializer.Save(scene, modelPath);
+        var snapshots = Path.Combine(directory.FullName, "snapshots");
+        var designerPath = Path.ChangeExtension(scenePath, ".designer.cs");
+
+        var first = RunCli("designer", "write", scenePath, "--input", modelPath, "--create", "--snapshot-dir", snapshots);
+        Assert.Equal(0, first.Exit);
+        Assert.Equal(string.Empty, first.Stderr);
+        Assert.Contains("Written:", first.Stdout, StringComparison.Ordinal);
+        var firstBytes = File.ReadAllBytes(designerPath);
+
+        var second = RunCli("designer", "write", scenePath, "--input", modelPath, "--snapshot-dir", snapshots);
+        Assert.Equal(0, second.Exit);
+        Assert.Equal(string.Empty, second.Stderr);
+        Assert.Equal(firstBytes, File.ReadAllBytes(designerPath));
+        Assert.Single(Directory.GetFiles(snapshots, "*.designer.cs"));
     }
 
     [Fact]

@@ -22,6 +22,7 @@ internal static class WatchRunner
     {
         var inputPath = Path.GetFullPath(options.Input);
         var outputPath = Path.GetFullPath(options.Output);
+        var designerPath = Path.ChangeExtension(inputPath, ".designer.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         using var wake = new AutoResetEvent(false);
@@ -70,11 +71,31 @@ internal static class WatchRunner
         watcher.Deleted += changed;
         watcher.Renamed += renamed;
         watcher.Error += watcherError;
+
+        using var designerWatcher = new FileSystemWatcher(Path.GetDirectoryName(inputPath)!, "*.designer.cs")
+        {
+            IncludeSubdirectories = false,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+        };
+        FileSystemEventHandler designerChanged = (_, eventArgs) =>
+        {
+            if (Path.GetFullPath(eventArgs.FullPath).Equals(designerPath, StringComparison.OrdinalIgnoreCase)) Signal();
+        };
+        RenamedEventHandler designerRenamed = (_, eventArgs) =>
+        {
+            if (Path.GetFullPath(eventArgs.FullPath).Equals(designerPath, StringComparison.OrdinalIgnoreCase)
+                || Path.GetFullPath(eventArgs.OldFullPath).Equals(designerPath, StringComparison.OrdinalIgnoreCase)) Signal();
+        };
+        designerWatcher.Changed += designerChanged;
+        designerWatcher.Created += designerChanged;
+        designerWatcher.Deleted += designerChanged;
+        designerWatcher.Renamed += designerRenamed;
         using var cancellationRegistration = cancellationToken.Register(() => wake.Set());
 
         try
         {
             watcher.EnableRaisingEvents = true;
+            designerWatcher.EnableRaisingEvents = true;
             output.WriteLine($"Watching: {inputPath}");
             output.WriteLine($"Output: {outputPath}");
 
@@ -160,11 +181,16 @@ internal static class WatchRunner
         finally
         {
             watcher.EnableRaisingEvents = false;
+            designerWatcher.EnableRaisingEvents = false;
             watcher.Changed -= changed;
             watcher.Created -= changed;
             watcher.Deleted -= changed;
             watcher.Renamed -= renamed;
             watcher.Error -= watcherError;
+            designerWatcher.Changed -= designerChanged;
+            designerWatcher.Created -= designerChanged;
+            designerWatcher.Deleted -= designerChanged;
+            designerWatcher.Renamed -= designerRenamed;
         }
     }
 
