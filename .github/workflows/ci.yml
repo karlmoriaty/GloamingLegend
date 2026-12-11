@@ -129,6 +129,7 @@ jobs:
           dotnet exec $cli designer write artifacts/m4/conflict/interior.scene.cs --input artifacts/m4/conflict/interior.scene.json --snapshot-dir artifacts/m4/conflict/snapshots
           if ($LASTEXITCODE -ne 1) { throw "Designer conflict did not return exit 1." }
           Write-Host "Designer writeback is idempotent, GLB-stable and conflict-safe."
+          exit 0
 
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json
