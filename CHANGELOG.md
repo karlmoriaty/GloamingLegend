@@ -54,7 +54,7 @@
 - 新增 ADR-026 与 M4-A 验收报告；SPDX allowlist 扩展为 23 文件。
 - 新增 M4-B `DesignerFileInspector` 与 `gloaming designer ids`：输出 `designerNodeIds/opaqueNodeIds`；过程式节点自动 opaque，Desktop 树显示 60% + “代码生成”标签，检查器强制只读。
 - 新增 `tests/fixtures/procedural-opaque.scene.cs`（4 opaque / 1 editable）；Editor 11/11、Designer 5/5、CLI 31/31。
-- M4-B 手改 watch 实测 2.9s（目标 1s），根因为独立 SceneHost + Roslyn 全量编译；性能优化待决策；新增 ADR-027 与 M4-B 验收报告，SPDX 24 文件。
+- M4-B 手改 watch 实测 2.9s；作者 2026-12-11 接受并把阈值修订为 ≤3.5s（PRD F10 同步）；新增 ADR-027 与 M4-B 验收报告，SPDX 24 文件。
 
 ### BREAKING
 

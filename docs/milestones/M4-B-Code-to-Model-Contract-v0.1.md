@@ -23,12 +23,12 @@
 | M4B-02 | 数据来源 | 新增 `gloaming designer ids <scene.cs> --output <json>`，输出 `{designerNodeIds, opaqueNodeIds}`；Desktop 复用同一 `DesignerFileInspector`，不改 SceneDocument/GLB schema |
 | M4B-03 | 树 UI | opaque 节点行 60% 不透明度 + 16px 高“代码生成”标签；不可重命名/拖拽；designer 节点正常 |
 | M4B-04 | 检查器 | opaque 节点全部字段只读并显示“代码生成 · 只读”徽标；designer 节点保持 M3/M4-A 可编辑 |
-| M4B-05 | 刷新口径 | 从源文件写入完成到 viewer `data-scene-ready=true`；基准机热缓存目标 **≤1000ms**（冷缓存另行记录） |
+| M4B-05 | 刷新口径 | 从源文件写入完成到 viewer `data-scene-ready=true`；基准机热缓存目标 **≤3500ms**（2026-12-11 作者接受实测 2946ms，原 1s 目标修订；冷缓存另行记录） |
 | M4B-06 | 增量重建 | 复用 M1-B 编译缓存；watch 只对主文件/designer 变化触发；必要时把 Desktop watch debounce 从 250ms 降至 150ms，不改变语义 |
 | M4B-07 | 测试夹具 | 新增 `tests/fixtures/procedural-opaque.scene.cs`（ComposeHandwritten 循环生成节点 + ComposeDesigner 声明式节点）；不改主 sample |
-| M4B-08 | 验收 | designer 节点可编辑、opaque 节点只读且有标签；手改 fixture 刷新 ≤1s；CLI ids 与 Desktop 显示一致；全部回归绿 |
+| M4B-08 | 验收 | designer 节点可编辑、opaque 节点只读且有标签；手改 fixture 刷新 ≤3500ms；CLI ids 与 Desktop 显示一致；全部回归绿 |
 | M4B-09 | 工时/文件 | 100h；`DesignerFileInspector` 加入 SPDX allowlist（预计 24 文件） |
-| M4B-10 | 停止条件 | opaque 可编辑、designer 被标 opaque、手改刷新 >1s 未定位、改动 SceneDocument schema → 停止 |
+| M4B-10 | 停止条件 | opaque 可编辑、designer 被标 opaque、手改刷新 >3500ms 未定位、改动 SceneDocument schema → 停止 |
 
 ## 4. 数据流
 

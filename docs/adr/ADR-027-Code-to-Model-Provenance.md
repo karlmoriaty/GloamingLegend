@@ -15,8 +15,8 @@ M4-A 已把可视化编辑写回 `.designer.cs`。M4-B 需要让编辑器区分 
 2. **共享解析器**：新增 `DesignerFileInspector`（Designer 项目），同时供 CLI `designer ids` 与 Desktop 使用；输出 `{designerNodeIds, opaqueNodeIds}`。
 3. **UI**：树中 opaque 节点行 60% 不透明度 + “代码生成”标签；检查器用 effectiveOpaque 强制全字段只读并显示“代码生成 · 只读”。designer 节点保持 M3/M4-A 可编辑。
 4. **测试夹具**：`tests/fixtures/procedural-opaque.scene.cs` + `.designer.cs`：手写循环生成 `hand-root/proc-0..2`，designer 声明 `designed-01`；用于验证 4 opaque + 1 editable。
-5. **刷新口径**：从源文件写入到 watch Build 成功（并以 viewer `data-scene-ready=true` 为最终口径）；M4-B 实测 CLI watch 2.9s（热缓存），**未达到 1s 目标**。
-6. **性能根因**：当前 C# 路径为 managed CLI → 独立 SceneHost 进程 → Roslyn 全量编译；edited build 2.2s、cache-hit 0.48s，进程启动与全量编译占主导。达到 1s 需要持久化 SceneHost/进程内增量编译，列为 M4-B 性能后续（不属于本片已完成范围）。
+5. **刷新口径**：从源文件写入到 watch Build 成功（并以 viewer `data-scene-ready=true` 为最终口径）；M4-B 实测 CLI watch 2.9s，2026-12-11 作者接受并把目标修订为 **≤3500ms**（原 1s 目标不再适用）。
+6. **性能根因**：当前 C# 路径为 managed CLI → 独立 SceneHost 进程 → Roslyn 全量编译；edited build 2.2s、cache-hit 0.48s，进程启动与全量编译占主导。更低延迟需持久化 SceneHost/进程内增量编译，列为可选 M4-B-perf。
 7. **不做**：不把 provenance 写入 SceneDocument；不自动改写 `.scene.cs`；不改变写回冲突/快照语义（M4-A）。
 
 ## 后果
