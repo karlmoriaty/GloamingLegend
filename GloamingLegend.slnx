@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/apps/">
     <Project Path="apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj" />
+    <Project Path="apps/GloamingLegend.NativePreview.Smoke/GloamingLegend.NativePreview.Smoke.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/InteriorScene/InteriorScene.csproj" />
@@ -11,6 +12,7 @@
     <Project Path="src/GloamingLegend.Designer/GloamingLegend.Designer.csproj" />
     <Project Path="src/GloamingLegend.Editor/GloamingLegend.Editor.csproj" />
     <Project Path="src/GloamingLegend.Gltf/GloamingLegend.Gltf.csproj" />
+    <Project Path="src/GloamingLegend.NativePreview/GloamingLegend.NativePreview.csproj" />
     <Project Path="src/GloamingLegend.Safety/GloamingLegend.Safety.csproj" />
     <Project Path="src/GloamingLegend.SceneHost/GloamingLegend.SceneHost.csproj" />
     <Project Path="src/GloamingLegend.SceneModel/GloamingLegend.SceneModel.csproj" />
@@ -23,6 +25,7 @@
     <Project Path="tests/GloamingLegend.Desktop.Tests/GloamingLegend.Desktop.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Editor.Tests/GloamingLegend.Editor.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Gltf.Tests/GloamingLegend.Gltf.Tests.csproj" />
+    <Project Path="tests/GloamingLegend.NativePreview.Tests/GloamingLegend.NativePreview.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Safety.Tests/GloamingLegend.Safety.Tests.csproj" />
     <Project Path="tests/GloamingLegend.SceneModel.Tests/GloamingLegend.SceneModel.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Watch.Tests/GloamingLegend.Watch.Tests.csproj" />
