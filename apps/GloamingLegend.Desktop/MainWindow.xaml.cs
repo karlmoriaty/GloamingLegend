@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using GloamingLegend.Designer;
 using GloamingLegend.Editor;
 using GloamingLegend.Editor.Commands;
 using GloamingLegend.SceneModel;
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
         _registry.Register(new EditorCommandDescriptor("reset-transform", "重置选中节点变换", null));
         _registry.Register(new EditorCommandDescriptor("undo", "撤销", "Ctrl+Z"));
         _registry.Register(new EditorCommandDescriptor("redo", "重做", "Ctrl+Y"));
+        _registry.Register(new EditorCommandDescriptor("save-designer", "保存 Designer 写回", "Ctrl+S"));
         _registry.Register(new EditorCommandDescriptor("toggle-bottom", "折叠 / 展开底部面板", "Ctrl+J"));
         _registry.Register(new EditorCommandDescriptor("toggle-sides", "折叠 / 展开侧栏", "Ctrl+\\"));
         _registry.Register(new EditorCommandDescriptor("reload-viewer", "重新加载视口", null));
@@ -616,6 +618,33 @@ public partial class MainWindow : Window
         return false;
     }
 
+    private void SaveDesigner()
+    {
+        if (_store.Document is null)
+        {
+            SetStatus("NO SCENE LOADED", true);
+            return;
+        }
+        try
+        {
+            var result = DesignerWriter.Write(_options.ScenePath, _store.RequireDocument());
+            SaveStateLabel.Text = "已保存";
+            SetStatus($"DESIGNER SAVED / {result.Hash[..12]}", false);
+            AppendConsole($"Designer saved: {result.FilePath}");
+            if (result.SnapshotPath is not null) AppendConsole($"Snapshot: {result.SnapshotPath}");
+        }
+        catch (DesignerWriteException exception)
+        {
+            SetStatus($"{exception.Code} {exception.Message}", true);
+            AppendConsole($"{exception.Code}: {exception.Message}");
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message, true);
+            AppendConsole($"Designer save failed: {exception.Message}");
+        }
+    }
+
     private void OnSceneSearchChanged(object sender, TextChangedEventArgs e)
     {
         RefreshTree(_selectedNode?.Id);
@@ -646,6 +675,11 @@ public partial class MainWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.J)
         {
             ToggleBottom();
+            e.Handled = true;
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S)
+        {
+            SaveDesigner();
             e.Handled = true;
         }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.OemBackslash)
@@ -694,6 +728,9 @@ public partial class MainWindow : Window
                 break;
             case "redo":
                 if (_bus.Redo()) { RenderInspector(); RefreshTree(_selectedNode?.Id); }
+                break;
+            case "save-designer":
+                SaveDesigner();
                 break;
             case "toggle-bottom":
                 ToggleBottom();

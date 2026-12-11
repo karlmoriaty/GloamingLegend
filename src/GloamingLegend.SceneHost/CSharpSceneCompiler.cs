@@ -34,7 +34,9 @@ public sealed class CSharpSceneCompiler
 {
     public SceneCompilation LoadOrCompile(string sourcePath, byte[] sourceBytes, string cacheRoot)
     {
-        var key = ComputeKey(sourcePath, sourceBytes);
+        var designerPath = Path.ChangeExtension(sourcePath, ".designer.cs");
+        var designerBytes = File.Exists(designerPath) ? File.ReadAllBytes(designerPath) : null;
+        var key = ComputeKey(sourcePath, sourceBytes, designerBytes);
         var directory = Path.Combine(cacheRoot, key);
         Directory.CreateDirectory(directory);
         var assemblyPath = Path.Combine(directory, "scene.dll");
@@ -61,7 +63,7 @@ public sealed class CSharpSceneCompiler
 
             var cached = TryLoad(assemblyPath, pdbPath, cacheHit: true);
             if (cached is not null) return cached;
-            Compile(sourcePath, sourceBytes, key, assemblyPath, pdbPath);
+            Compile(sourcePath, sourceBytes, designerPath, designerBytes, key, assemblyPath, pdbPath);
             return TryLoad(assemblyPath, pdbPath, cacheHit: false)
                 ?? throw new InvalidOperationException("A freshly compiled scene could not be loaded.");
         }
@@ -94,16 +96,26 @@ public sealed class CSharpSceneCompiler
         }
     }
 
-    private static void Compile(string sourcePath, byte[] sourceBytes, string key,
-        string assemblyPath, string pdbPath)
+    private static void Compile(string sourcePath, byte[] sourceBytes, string designerPath,
+        byte[]? designerBytes, string key, string assemblyPath, string pdbPath)
     {
         var sourceText = SourceText.From(new MemoryStream(sourceBytes), Encoding.UTF8,
             SourceHashAlgorithm.Sha256);
-        var syntaxTree = CSharpSyntaxTree.ParseText(sourceText,
-            new CSharpParseOptions(LanguageVersion.Latest), path: sourcePath);
+        var trees = new List<SyntaxTree>
+        {
+            CSharpSyntaxTree.ParseText(sourceText,
+                new CSharpParseOptions(LanguageVersion.Latest), path: sourcePath),
+        };
+        if (designerBytes is not null)
+        {
+            trees.Add(CSharpSyntaxTree.ParseText(
+                SourceText.From(new MemoryStream(designerBytes), Encoding.UTF8, SourceHashAlgorithm.Sha256),
+                new CSharpParseOptions(LanguageVersion.Latest),
+                path: designerPath));
+        }
         var compilation = CSharpCompilation.Create(
             "GloamingLegend.Scene_" + key,
-            [syntaxTree],
+            trees,
             GetReferences(),
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
@@ -176,10 +188,11 @@ public sealed class CSharpSceneCompiler
             .ToArray();
     }
 
-    private static string ComputeKey(string sourcePath, byte[] sourceBytes)
+    private static string ComputeKey(string sourcePath, byte[] sourceBytes, byte[]? designerBytes)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AddHashPart(hash, sourceBytes);
+        AddHashPart(hash, designerBytes ?? []);
         AddHashPart(hash, Encoding.UTF8.GetBytes(Path.GetFullPath(sourcePath)));
         AddHashPart(hash, File.ReadAllBytes(typeof(SceneDefinition).Assembly.Location));
         AddHashPart(hash, Encoding.UTF8.GetBytes(typeof(CSharpSceneCompiler).Assembly.GetName().Version?.ToString() ?? "0"));

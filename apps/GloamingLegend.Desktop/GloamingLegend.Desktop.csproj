@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <ProjectReference Include="..\..\src\GloamingLegend.Cli\GloamingLegend.Cli.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\GloamingLegend.Editor\GloamingLegend.Editor.csproj" />
+    <ProjectReference Include="..\..\src\GloamingLegend.Designer\GloamingLegend.Designer.csproj" />
   </ItemGroup>
 
   <Target Name="CopyPreviewPayload" AfterTargets="Build">

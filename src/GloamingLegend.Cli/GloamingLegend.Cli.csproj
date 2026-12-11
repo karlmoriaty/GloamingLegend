@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GloamingLegend.Gltf\GloamingLegend.Gltf.csproj" />
+    <ProjectReference Include="..\GloamingLegend.Designer\GloamingLegend.Designer.csproj" />
     <ProjectReference Include="..\GloamingLegend.SceneHost\GloamingLegend.SceneHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\GloamingLegend.Budget\GloamingLegend.Budget.csproj" />
   </ItemGroup>

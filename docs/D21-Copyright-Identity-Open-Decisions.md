@@ -329,7 +329,7 @@ O5=A
 ### 其他结果
 
 - O2：完整四元组只强制进入 `NOTICE` / `AUTHORS`；当前活动作者行与 CLI banner 使用 `karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty`；Gmail 不进入日常文档。删除未经证实的 GitHub noreply 地址。
-- O4：采用 20 文件 allowlist（M2-A 加入 scene-types 入口，M2-B 加入 Desktop 控制器/选项，M3 加入 Editor 核心 9 文件），C#/TS 使用 SPDX 两行头，Markdown 使用 HTML 注释；v0.5 CI 验证 allowlist 100% 覆盖。
+- O4：采用 23 文件 allowlist（M2-A 加入 scene-types 入口，M2-B 加入 Desktop 控制器/选项，M3 加入 Editor 核心 9 文件，M4-A 加入 Designer 3 文件），C#/TS 使用 SPDX 两行头，Markdown 使用 HTML 注释；v0.5 CI 验证 allowlist 100% 覆盖。
 - O5：M1-D 已合并；本文档在独立 `docs/copyright-identity` PR 交付。2h 从既有 M1/M9 缓冲吸收，总工时仍为 2460h。
 
 ## 8. 后续执行

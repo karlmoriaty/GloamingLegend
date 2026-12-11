@@ -1,6 +1,6 @@
-# M4-A Designer 写回契约 v0.1（待确认）
+# M4-A Designer 写回契约 v0.1（已确认）
 
-> 状态：**待作者确认**
+> 状态：**作者已确认（M4A-01～M4A-11 = A，2026-12-11）**
 > 上游：PRD F9 / F11、ADR-4 双源双向、D12 opaque 边界、M3 编辑器内核
 > 分支：`m4-a-designer-writeback`
 > 估算：F9 100h + F11 最小护栏 20h = 120h

@@ -49,6 +49,9 @@
 - 新增 `GloamingLegend.Editor` 核心库：`SceneDocumentStore`、`EditorCommandBus`（100 步撤销/重做）、Rename/Transform/Material 命令、场景树、检查器投影、布局设置与命令注册表；9/9 单测（含 100 步快照哈希）。
 - 新增 Desktop 三栏编辑器壳（标题栏/轨道/场景树/WebView2 视口/检查器/底部控制台/状态栏）、Ctrl+K 命令面板、树↔视口选择联动、布局持久化与 `--editor-smoke`（本地 `PASS editor ready editorReadyMs=2304 backend="webgpu"`）。
 - 新增 ADR-025 与 M3 验收报告；SPDX allowlist 扩展到 Editor 核心 9 文件（20/20）。
+- 新增 M4-A Designer 写回：partial `ComposeDesigner(SceneBuilder)` 模板、Roslyn 生成 `.designer.cs`、`GLOAMINGLEGEND-HASH` 冲突检测、写前快照与原子写入；样例迁移后 GLB SHA-256 保持 `7cf84d63…15a2`。
+- 新增 `gloaming designer write` 与 Desktop Ctrl+S；SceneHost 同时编译 `.designer.cs`，watch 监听 designer 文件；Designer 4/4、CLI 30/30、Watch 26/26、CSharpScene 29/29。
+- 新增 ADR-026 与 M4-A 验收报告；SPDX allowlist 扩展为 23 文件。
 
 ### BREAKING
 
