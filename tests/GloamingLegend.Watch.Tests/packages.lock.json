@@ -147,7 +147,8 @@
         "dependencies": {
           "GloamingLegend.Budget": "[1.0.0, )",
           "GloamingLegend.Designer": "[1.0.0, )",
-          "GloamingLegend.Gltf": "[1.0.0, )"
+          "GloamingLegend.Gltf": "[1.0.0, )",
+          "GloamingLegend.Safety": "[1.0.0, )"
         }
       },
       "gloaminglegend.budget": {
@@ -166,6 +167,9 @@
           "GloamingLegend.SceneModel": "[1.0.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
+      },
+      "gloaminglegend.safety": {
+        "type": "Project"
       },
       "gloaminglegend.scenemodel": {
         "type": "Project"

@@ -187,6 +187,24 @@ public sealed class EditorCoreTests
         Assert.All(sections.SelectMany(section => section.Fields), field => Assert.True(field.ReadOnly));
     }
 
+    [Fact]
+    public void CommandBusEmitsAuditHashes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var audits = new List<CommandAuditEntry>();
+        bus.Audit += (_, entry) => audits.Add(entry);
+
+        bus.Execute(new RenameNodeCommand("room", "Renamed"));
+        Assert.Single(audits);
+        Assert.NotEqual(audits[0].BeforeHash, audits[0].AfterHash);
+        bus.Undo();
+        Assert.Equal(2, audits.Count);
+        Assert.Equal(audits[0].BeforeHash, audits[1].AfterHash);
+    }
+
     private static IEnumerable<SceneTreeNode> Flatten(IEnumerable<SceneTreeNode> nodes)
     {
         foreach (var node in nodes)

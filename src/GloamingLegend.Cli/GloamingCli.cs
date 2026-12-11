@@ -4,6 +4,7 @@ using System.Text;
 using GloamingLegend.Budget;
 using GloamingLegend.Designer;
 using GloamingLegend.Gltf;
+using GloamingLegend.Safety;
 using GloamingLegend.SceneModel;
 
 namespace GloamingLegend.Cli;
@@ -40,6 +41,7 @@ public static class GloamingCli
                 "build" => Build(args.Skip(1).ToArray(), standardOutput),
                 "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
                 "designer" => Designer(args.Skip(1).ToArray(), standardOutput),
+                "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
@@ -57,6 +59,21 @@ public static class GloamingCli
         catch (DesignerWriteException exception)
         {
             standardError.WriteLine($"{exception.Code}: {exception.Message}");
+            return 1;
+        }
+        catch (SnapshotException exception)
+        {
+            standardError.WriteLine($"{exception.Code}: {exception.Message}");
+            return 1;
+        }
+        catch (ArtifactGuardException exception)
+        {
+            standardError.WriteLine($"{exception.Code}: {exception.Message}");
+            return 1;
+        }
+        catch (InvalidOperationException exception)
+        {
+            standardError.WriteLine(exception.Message);
             return 1;
         }
         catch (ArgumentException exception)
@@ -483,7 +500,7 @@ public static class GloamingCli
             null)]);
     }
 
-    private static string DefaultCacheDirectory()
+    internal static string DefaultCacheDirectory()
     {
         return Environment.GetEnvironmentVariable("GLOAMING_CACHE_DIR") ?? "cache/scene-csharp";
     }
@@ -568,6 +585,9 @@ public static class GloamingCli
         output.WriteLine("      [--model-output <model.json>] [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
         output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
+        output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
+        output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
+        output.WriteLine("  gloaming guard verify|rebuild-check <scene.cs|artifact> [--expected <sha>] [--expected-glb <sha>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");

@@ -74,6 +74,9 @@
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
       },
+      "gloaminglegend.safety": {
+        "type": "Project"
+      },
       "gloaminglegend.scenemodel": {
         "type": "Project"
       }
