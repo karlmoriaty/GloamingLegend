@@ -138,6 +138,7 @@
         "dependencies": {
           "GloamingLegend.Designer": "[1.0.0, )",
           "GloamingLegend.Editor": "[1.0.0, )",
+          "GloamingLegend.Safety": "[1.0.0, )",
           "Microsoft.Web.WebView2": "[1.0.4370.26, )"
         }
       },
@@ -146,6 +147,9 @@
         "dependencies": {
           "GloamingLegend.SceneModel": "[1.0.0, )"
         }
+      },
+      "gloaminglegend.safety": {
+        "type": "Project"
       },
       "gloaminglegend.scenemodel": {
         "type": "Project"
