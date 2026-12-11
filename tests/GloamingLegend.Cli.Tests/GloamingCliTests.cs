@@ -48,6 +48,7 @@ public sealed class GloamingCliTests
         var (exit, stdout, _) = RunCli("--help");
         Assert.Equal(0, exit);
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming inspect", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming budget", stdout, StringComparison.Ordinal);
@@ -260,6 +261,44 @@ public sealed class GloamingCliTests
         Assert.Equal(0x46546C67, BitConverter.ToInt32(bytes, 0));
         var expectedHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         Assert.Contains(expectedHash, stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InspectWritesCanonicalModelAndReportsHash()
+    {
+        using var directory = new TempDirectory();
+        var first = Path.Combine(directory.FullName, "first.model.json");
+        var second = Path.Combine(directory.FullName, "second.model.json");
+
+        var (exit, stdout, stderr) = RunCli("inspect", SamplePath, "--output", first);
+        Assert.Equal(0, exit);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Contains("Inspected:", stdout, StringComparison.Ordinal);
+        Assert.Contains("Nodes:", stdout, StringComparison.Ordinal);
+        Assert.Contains("SHA-256:", stdout, StringComparison.Ordinal);
+
+        var scene = SceneJsonSerializer.Load(first);
+        Assert.NotEmpty(scene.Nodes);
+        Assert.Equal(0, RunCli("inspect", SamplePath, "--output", second).Exit);
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public void InspectRejectsNonJsonOutput()
+    {
+        var (exit, _, stderr) = RunCli("inspect", SamplePath, "--output", "model.txt");
+        Assert.Equal(2, exit);
+        Assert.Contains(".json", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InspectRejectsSameInputAndOutputPath()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("scene"));
+        var (exit, _, stderr) = RunCli("inspect", scene, "--output", scene);
+        Assert.Equal(2, exit);
+        Assert.Contains("must be different", stderr, StringComparison.Ordinal);
     }
 
     [Fact]

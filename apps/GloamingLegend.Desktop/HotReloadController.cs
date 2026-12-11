@@ -40,6 +40,8 @@ public sealed class HotReloadController : IDisposable
         startInfo.ArgumentList.Add(_options.ScenePath);
         startInfo.ArgumentList.Add("--output");
         startInfo.ArgumentList.Add(_options.OutputPath);
+        startInfo.ArgumentList.Add("--model-output");
+        startInfo.ArgumentList.Add(_options.ModelOutputPath);
         startInfo.ArgumentList.Add("--debounce-ms");
         startInfo.ArgumentList.Add("250");
 

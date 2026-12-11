@@ -9,9 +9,11 @@ public sealed record DesktopOptions
     public required string ScenePath { get; init; }
     public required string CliDllPath { get; init; }
     public required string OutputPath { get; init; }
+    public required string ModelOutputPath { get; init; }
     public required string ViewerSourcePath { get; init; }
     public required string WebRootPath { get; init; }
     public bool SmokeTest { get; init; }
+    public bool EditorSmokeTest { get; init; }
     public string? SmokeLogPath { get; init; }
 
     public static DesktopOptions Parse(string[] args)
@@ -19,9 +21,11 @@ public sealed record DesktopOptions
         string? scene = null;
         string? cli = null;
         string? output = null;
+        string? modelOutput = null;
         string? viewer = null;
         string? smokeLog = null;
         var smoke = false;
+        var editorSmoke = false;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -35,11 +39,17 @@ public sealed record DesktopOptions
                 case "--output":
                     output = Next(args, ref index, "--output");
                     break;
+                case "--model-output":
+                    modelOutput = Next(args, ref index, "--model-output");
+                    break;
                 case "--viewer":
                     viewer = Next(args, ref index, "--viewer");
                     break;
                 case "--smoke":
                     smoke = true;
+                    break;
+                case "--editor-smoke":
+                    editorSmoke = true;
                     break;
                 case "--smoke-log":
                     smokeLog = Next(args, ref index, "--smoke-log");
@@ -60,6 +70,9 @@ public sealed record DesktopOptions
         output = Path.GetFullPath(output ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "GloamingLegend", "preview", "interior.glb"));
+        modelOutput = Path.GetFullPath(modelOutput ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GloamingLegend", "preview", "interior.model.json"));
         if (!File.Exists(scene)) throw new FileNotFoundException("Scene source was not found.", scene);
         if (!File.Exists(cli)) throw new FileNotFoundException("CLI was not found.", cli);
         if (!Directory.Exists(viewer)) throw new DirectoryNotFoundException($"Viewer assets were not found at '{viewer}'.");
@@ -67,15 +80,21 @@ public sealed record DesktopOptions
         {
             throw new ArgumentException("Desktop preview output must use the .glb extension.");
         }
+        if (!Path.GetExtension(modelOutput).Equals(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Desktop model output must use the .json extension.");
+        }
 
         return new DesktopOptions
         {
             ScenePath = scene,
             CliDllPath = cli,
             OutputPath = output,
+            ModelOutputPath = modelOutput,
             ViewerSourcePath = viewer,
             WebRootPath = webRoot,
             SmokeTest = smoke,
+            EditorSmokeTest = editorSmoke,
             SmokeLogPath = smokeLog is null ? null : Path.GetFullPath(smokeLog),
         };
     }

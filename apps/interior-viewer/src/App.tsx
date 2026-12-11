@@ -34,6 +34,11 @@ function pipelineLabel(backend: RenderBackend | null): string {
   return "C# → GLB → …";
 }
 
+type GloamingWindow = Window & {
+  __gloamingExperience?: Experience;
+  chrome?: { webview?: { postMessage(message: unknown): void } };
+};
+
 export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
@@ -64,8 +69,12 @@ export function App() {
       cameraNodeId: cameraId,
       controls: true,
       ...(backendPreference ? { backend: backendPreference } : {}),
+      onNodePick: (nodeId) => {
+        (window as GloamingWindow).chrome?.webview?.postMessage({ type: "node-pick", nodeId });
+      },
       onReady: (instance) => {
         if (cancelled) return;
+        (window as GloamingWindow).__gloamingExperience = instance;
         setReady(true);
         setBackend(instance.backend);
         setFallbackReason(instance.fallbackReason ?? null);
@@ -95,6 +104,9 @@ export function App() {
 
     return () => {
       cancelled = true;
+      if ((window as GloamingWindow).__gloamingExperience === experience.current) {
+        delete (window as GloamingWindow).__gloamingExperience;
+      }
       experience.current?.dispose();
       experience.current = null;
     };

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using GloamingLegend.Budget;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
@@ -34,6 +35,7 @@ public static class GloamingCli
             return args[0] switch
             {
                 "validate" => Validate(args.Skip(1).ToArray(), standardOutput),
+                "inspect" => Inspect(args.Skip(1).ToArray(), standardOutput),
                 "build" => Build(args.Skip(1).ToArray(), standardOutput),
                 "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
@@ -72,6 +74,7 @@ public static class GloamingCli
     {
         string? input = null;
         string? outputPath = null;
+        string? modelOutputPath = null;
         var cacheDirectory = DefaultCacheDirectory();
         var timeoutSeconds = 60;
         var debounceMilliseconds = 500;
@@ -81,6 +84,9 @@ public static class GloamingCli
             {
                 case "--output" or "-o":
                     outputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--model-output":
+                    modelOutputPath = RequireValue(args, ref index, "--model-output");
                     break;
                 case "--cache-dir":
                     cacheDirectory = RequireValue(args, ref index, args[index]);
@@ -113,6 +119,18 @@ public static class GloamingCli
         {
             throw new ArgumentException("Input and output paths must be different.");
         }
+        if (modelOutputPath is not null)
+        {
+            if (!Path.GetExtension(modelOutputPath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("Watch model output must use the .json extension.");
+            }
+            if (Path.GetFullPath(input).Equals(Path.GetFullPath(modelOutputPath), StringComparison.OrdinalIgnoreCase)
+                || Path.GetFullPath(outputPath).Equals(Path.GetFullPath(modelOutputPath), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("Watch model output must differ from input and GLB output.");
+            }
+        }
         var extension = Path.GetExtension(input);
         if (!extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
             && !extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
@@ -137,10 +155,65 @@ public static class GloamingCli
         {
             Input = input,
             Output = outputPath,
+            ModelOutput = modelOutputPath,
             CacheDirectory = cacheDirectory,
             TimeoutSeconds = timeoutSeconds,
             DebounceMilliseconds = debounceMilliseconds,
         }, output, error, cancellation.Token);
+    }
+
+    private static int Inspect(string[] args, TextWriter output)
+    {
+        string? input = null;
+        string? outputPath = null;
+        var cacheDirectory = DefaultCacheDirectory();
+        var timeoutSeconds = 60;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--output" or "-o":
+                    outputPath = RequireValue(args, ref index, args[index]);
+                    break;
+                case "--cache-dir":
+                    cacheDirectory = RequireValue(args, ref index, "--cache-dir");
+                    break;
+                case "--scene-timeout":
+                    timeoutSeconds = ParseTimeout(RequireValue(args, ref index, "--scene-timeout"));
+                    break;
+                default:
+                    if (args[index].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException($"Unknown option '{args[index]}'.");
+                    }
+                    if (input is not null) throw new ArgumentException("inspect accepts exactly one scene file.");
+                    input = args[index];
+                    break;
+            }
+        }
+        if (input is null || outputPath is null)
+        {
+            throw new ArgumentException("inspect requires a scene file and --output.");
+        }
+        if (!Path.GetExtension(outputPath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Inspect output must use the .json extension.");
+        }
+        if (Path.GetFullPath(input).Equals(Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Input and output paths must be different.");
+        }
+
+        var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
+        var json = SceneJsonSerializer.Serialize(scene);
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        WriteAllBytesAtomically(outputPath, bytes);
+        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        output.WriteLine($"Inspected: {Path.GetFullPath(outputPath)}");
+        output.WriteLine($"Nodes: {scene.Nodes.Count}");
+        output.WriteLine($"Materials: {scene.Materials.Count}");
+        output.WriteLine($"SHA-256: {hash}");
+        return 0;
     }
 
     private static int Validate(string[] args, TextWriter output)
@@ -358,10 +431,11 @@ public static class GloamingCli
     {
         output.WriteLine($"GloamingLegend scene pipeline (M1-D) · gloaming {Version}");
         output.WriteLine("  gloaming validate <scene.json|scene.cs> [--format text|json] [--cache-dir <path>] [--scene-timeout <seconds>]");
+        output.WriteLine("  gloaming inspect <scene.json|scene.cs> --output <model.json> [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming build <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--diagnostics <file>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
-        output.WriteLine("      [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
+        output.WriteLine("      [--model-output <model.json>] [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");

@@ -3,12 +3,25 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:GloamingLegend.Desktop">
     <Application.Resources>
-        <SolidColorBrush x:Key="InkBrush" Color="#0C0C0A" />
-        <SolidColorBrush x:Key="PanelBrush" Color="#14140F" />
-        <SolidColorBrush x:Key="PaperBrush" Color="#E9E5DA" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#8E8A7D" />
-        <SolidColorBrush x:Key="LineBrush" Color="#33332B" />
-        <SolidColorBrush x:Key="AmberBrush" Color="#D9A35D" />
+        <SolidColorBrush x:Key="InkBrush" Color="#0A0B0D" />
+        <SolidColorBrush x:Key="AppBrush" Color="#0E1012" />
+        <SolidColorBrush x:Key="PanelBrush" Color="#131518" />
+        <SolidColorBrush x:Key="RaisedBrush" Color="#181A1E" />
+        <SolidColorBrush x:Key="InputBrush" Color="#0C0E10" />
+        <SolidColorBrush x:Key="HoverBrush" Color="#1C1F23" />
+        <SolidColorBrush x:Key="ActiveBrush" Color="#23262B" />
+        <SolidColorBrush x:Key="PaperBrush" Color="#ECEBE6" />
+        <SolidColorBrush x:Key="SecondaryBrush" Color="#A8A8A2" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#85877F" />
+        <SolidColorBrush x:Key="LineBrush" Color="#202329" />
+        <SolidColorBrush x:Key="BorderDefaultBrush" Color="#33373D" />
+        <SolidColorBrush x:Key="BorderStrongBrush" Color="#4E535B" />
+        <SolidColorBrush x:Key="AmberBrush" Color="#D2A55C" />
+        <SolidColorBrush x:Key="SuccessBrush" Color="#6FAE8B" />
+        <SolidColorBrush x:Key="WarningBrush" Color="#D3A055" />
+        <SolidColorBrush x:Key="DangerBrush" Color="#CE6A60" />
+        <SolidColorBrush x:Key="ViewportBrush" Color="#08090A" />
+        <SolidColorBrush x:Key="SelectionBrush" Color="#1E2126" />
         <Style TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
             <Setter Property="Foreground" Value="{StaticResource PaperBrush}" />
@@ -17,10 +30,20 @@
             <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
             <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Padding" Value="10,5" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="FontFamily" Value="Cascadia Mono" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource PaperBrush}" />
+            <Setter Property="Background" Value="{StaticResource InputBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="CaretBrush" Value="{StaticResource AmberBrush}" />
         </Style>
     </Application.Resources>
 </Application>

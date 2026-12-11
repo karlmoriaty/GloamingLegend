@@ -60,6 +60,7 @@ export interface CreateExperienceOptions {
   cameraNodeId?: string;
   controls?: boolean;
   onReady?: (experience: Experience) => void;
+  onNodePick?: (nodeId: string) => void;
   onError?: (error: RuntimeError) => void;
 }
 
@@ -71,6 +72,7 @@ export interface Experience {
   readonly cameraNodeId: string;
   readonly backend: RenderBackend;
   readonly fallbackReason: string | undefined;
+  setSelection(nodeIds: readonly string[]): void;
   setQuality(quality: QualityTier): void;
   dispose(): void;
 }
@@ -265,6 +267,11 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       scene.add(ambient);
     }
     gltf.scene.updateMatrixWorld(true);
+    const selectableNodes = new Map<string, THREE.Object3D>();
+    gltf.scene.traverse((object) => {
+      const id = readGloamingId(object);
+      if (id) selectableNodes.set(id, object);
+    });
     camera = prepareCamera(gltf.scene, options.cameraNodeId);
     scene.add(camera);
     applyShadows(scene, settings.shadows);
@@ -277,6 +284,54 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       controls.target.set(0, 1.1, 0);
       controls.update();
     }
+
+    const selectionHelpers: THREE.BoxHelper[] = [];
+    const clearSelection = () => {
+      for (const helper of selectionHelpers) {
+        helper.removeFromParent();
+        helper.geometry.dispose();
+        helper.material.dispose();
+      }
+      selectionHelpers.length = 0;
+    };
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDown = false;
+    let pointerStartX = 0;
+    let pointerStartY = 0;
+    const onPointerDown = (event: PointerEvent) => {
+      pointerDown = true;
+      pointerStartX = event.clientX;
+      pointerStartY = event.clientY;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      const dx = event.clientX - pointerStartX;
+      const dy = event.clientY - pointerStartY;
+      if (dx * dx + dy * dy > 16) return;
+      const rect = canvas.getBoundingClientRect();
+      pointer.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -(((event.clientY - rect.top) / rect.height) * 2 - 1),
+      );
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      for (const hit of hits) {
+        if (!(hit.object instanceof THREE.Mesh)) continue;
+        let current: THREE.Object3D | null = hit.object;
+        while (current) {
+          const id = readGloamingId(current);
+          if (id && selectableNodes.has(id)) {
+            options.onNodePick?.(id);
+            return;
+          }
+          current = current.parent;
+        }
+      }
+    };
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointerup", onPointerUp);
 
     const contextLost = (event: Event) => {
       event.preventDefault();
@@ -345,6 +400,20 @@ export async function createExperience(options: CreateExperienceOptions): Promis
           textureBytes,
         };
       },
+      setSelection(nodeIds) {
+        if (disposed) return;
+        clearSelection();
+        for (const id of nodeIds) {
+          const object = selectableNodes.get(id);
+          if (!object) continue;
+          const helper = new THREE.BoxHelper(object, 0xe8a34a);
+          helper.material.depthTest = false;
+          helper.material.transparent = true;
+          helper.renderOrder = 999;
+          scene.add(helper);
+          selectionHelpers.push(helper);
+        }
+      },
       setQuality(next: QualityTier) {
         if (disposed) return;
         qualitySettings(next);
@@ -363,6 +432,9 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         resizeObserver = null;
         controls?.dispose();
         controls = null;
+        clearSelection();
+        canvas.removeEventListener("pointerdown", onPointerDown);
+        canvas.removeEventListener("pointerup", onPointerUp);
         canvas.removeEventListener("webglcontextlost", contextLost);
         disposeScene(scene);
         renderer.dispose();

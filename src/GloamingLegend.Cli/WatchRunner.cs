@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
 
@@ -8,6 +9,7 @@ internal sealed class WatchOptions
 {
     internal required string Input { get; init; }
     internal required string Output { get; init; }
+    internal string? ModelOutput { get; init; }
     internal required string CacheDirectory { get; init; }
     internal required int TimeoutSeconds { get; init; }
     internal required int DebounceMilliseconds { get; init; }
@@ -112,6 +114,11 @@ internal static class WatchRunner
                     var bytes = GltfExporter.Export(scene, Path.GetDirectoryName(inputPath));
                     cancellationToken.ThrowIfCancellationRequested();
                     GloamingCli.WriteAllBytesAtomically(outputPath, bytes);
+                    if (options.ModelOutput is not null)
+                    {
+                        var modelJson = SceneJsonSerializer.Serialize(scene);
+                        GloamingCli.WriteAllBytesAtomically(options.ModelOutput, new UTF8Encoding(false).GetBytes(modelJson));
+                    }
                     var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
                     output.WriteLine($"Build #{currentBuild} succeeded: {bytes.Length} bytes, SHA-256 {hash}");
                 }
