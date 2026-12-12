@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GloamingLegend.Assets;
 using GloamingLegend.Gltf;
 using GloamingLegend.SceneModel;
@@ -83,16 +84,29 @@ public sealed class AssetLibraryTests
     }
 
     [Fact]
-    public void OptimizeProducesMeshoptVariant()
+    public void OptimizeRegistersVariant()
     {
+        if (!NodeAvailable()) return;
         using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-optimize.mjs"), """
+            import { copyFileSync, mkdirSync } from "node:fs";
+            import { dirname } from "node:path";
+            const args = process.argv.slice(2);
+            const output = args[args.indexOf("--output") + 1];
+            mkdirSync(dirname(output), { recursive: true });
+            copyFileSync(args[args.indexOf("--input") + 1], output);
+            console.log(JSON.stringify({ profile: "web", ratio: 1 }));
+            """);
+
         var source = Path.Combine(directory.FullName, "opt.glb");
         File.WriteAllBytes(source, GltfExporter.Export(new SceneBuilder("opt", "Opt")
             .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
             .Build()));
         var library = new AssetLibrary(Path.Combine(directory.FullName, "assets", "library"));
         var asset = Assert.Single(library.Import([source]));
-        var tool = AssetLibrary.FindRepositoryTool(AppContext.BaseDirectory);
+        var tool = AssetLibrary.FindRepositoryTool(library.RootDirectory);
         Assert.NotNull(tool);
 
         var result = AssetOptimizer.Optimize(library, asset.Id, "web", false, tool!);
@@ -101,6 +115,24 @@ public sealed class AssetLibraryTests
         Assert.NotNull(variantPath);
         Assert.True(new FileInfo(variantPath).Length > 0);
         Assert.Contains("web", Assert.Single(result.Record!.Variants!).Profile);
+    }
+
+    private static bool NodeAvailable()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("node", "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            return process is not null && process.WaitForExit(5000) && process.ExitCode == 0;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private sealed class TempDirectory : IDisposable

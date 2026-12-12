@@ -19,7 +19,7 @@
 | 项目 | 结果 |
 | --- | --- |
 | 解决方案/Desktop 构建 | **0 warning / 0 error** |
-| Assets.Tests | **5/5**（新增 `OptimizeProducesMeshoptVariant`） |
+| Assets.Tests | **5/5**（新增 `OptimizeRegistersVariant`；用自包含假工具验证编排，不依赖根 node_modules） |
 | CLI.Tests | **37/37**（新增 `asset optimize` 跳过语义与变体登记） |
 | Node golden / runtime 单测 | **20/20**（新增 meshopt 变体 ≤70% + 报告/扩展断言） |
 | `npm run test:webgl` | PASS：forced webgl2 **3 draw calls / 542 triangles**；auto → `webgpu`；W07 diff **0.455% ≤2%** |
