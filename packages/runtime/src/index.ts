@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type QualityTier = "high" | "medium" | "low";
@@ -255,7 +256,9 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   let camera: THREE.Camera;
 
   try {
-    const gltf = await new GLTFLoader().loadAsync(options.sceneUrl);
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync(options.sceneUrl);
     const environment = readEnvironment(gltf.scene);
     scene.background = new THREE.Color().setRGB(...environment.backgroundColor, THREE.LinearSRGBColorSpace);
     scene.add(gltf.scene);

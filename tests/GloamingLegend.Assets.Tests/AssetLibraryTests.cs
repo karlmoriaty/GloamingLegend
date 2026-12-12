@@ -82,6 +82,27 @@ public sealed class AssetLibraryTests
         Assert.Equal("GL6002", exception.Code);
     }
 
+    [Fact]
+    public void OptimizeProducesMeshoptVariant()
+    {
+        using var directory = new TempDirectory();
+        var source = Path.Combine(directory.FullName, "opt.glb");
+        File.WriteAllBytes(source, GltfExporter.Export(new SceneBuilder("opt", "Opt")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build()));
+        var library = new AssetLibrary(Path.Combine(directory.FullName, "assets", "library"));
+        var asset = Assert.Single(library.Import([source]));
+        var tool = AssetLibrary.FindRepositoryTool(AppContext.BaseDirectory);
+        Assert.NotNull(tool);
+
+        var result = AssetOptimizer.Optimize(library, asset.Id, "web", false, tool!);
+        Assert.False(result.Skipped, result.Error);
+        var variantPath = library.ResolveVariantPath(asset.Id, "web");
+        Assert.NotNull(variantPath);
+        Assert.True(new FileInfo(variantPath).Length > 0);
+        Assert.Contains("web", Assert.Single(result.Record!.Variants!).Profile);
+    }
+
     private sealed class TempDirectory : IDisposable
     {
         public TempDirectory()

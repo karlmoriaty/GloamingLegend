@@ -25,11 +25,15 @@
     "validate:glb": "node tools/validate-glb.mjs"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@playwright/test": "^1.65.2",
     "@types/three": "^0.180.0",
     "ajv": "^8.20.0",
     "gltf-validator": "^2.0.0-dev.3.10",
     "json-schema-to-typescript": "^16.0.0",
+    "meshoptimizer": "^1.3.0",
     "three": "^0.180.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

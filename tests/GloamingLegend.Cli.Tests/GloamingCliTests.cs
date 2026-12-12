@@ -470,6 +470,84 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
+    public void AssetOptimizeSkipsWhenToolIsMissing()
+    {
+        using var directory = new TempDirectory();
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "prop.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var optimize = RunCli("asset", "optimize", id, "--library", library);
+        Assert.Equal(0, optimize.Exit);
+        Assert.Contains("SKIPPED: tools/asset-optimize.mjs was not found.", optimize.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AssetOptimizeRegistersVariantWithRepositoryTool()
+    {
+        if (!NodeAvailable()) return;
+        using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-optimize.mjs"), """
+            import { copyFileSync, mkdirSync } from "node:fs";
+            import { dirname } from "node:path";
+            const args = process.argv.slice(2);
+            const output = args[args.indexOf("--output") + 1];
+            mkdirSync(dirname(output), { recursive: true });
+            copyFileSync(args[args.indexOf("--input") + 1], output);
+            console.log(JSON.stringify({ profile: "web", ratio: 1 }));
+            """);
+
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "prop.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var optimize = RunCli("asset", "optimize", id, "--library", library, "--profile", "web");
+        Assert.Equal(0, optimize.Exit);
+        Assert.Contains("Optimized:", optimize.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"Variant: glb/{id}/variants/web.glb", optimize.Stdout, StringComparison.Ordinal);
+
+        var updated = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var variants = updated["assets"]![0]!["variants"]!.AsArray();
+        Assert.Single(variants);
+        Assert.Equal("web", variants[0]!["profile"]!.GetValue<string>());
+        Assert.True(File.Exists(Path.Combine(library, "glb", id, "variants", "web.glb")));
+    }
+
+    private static bool NodeAvailable()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("node", "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            return process is not null && process.WaitForExit(5000) && process.ExitCode == 0;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
     public void BuildRequiresOutputOption()
     {
         var (exit, _, _) = RunCli("build", SamplePath);

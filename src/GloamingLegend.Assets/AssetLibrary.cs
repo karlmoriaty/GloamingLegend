@@ -7,6 +7,14 @@ using GloamingLegend.SceneModel;
 
 namespace GloamingLegend.Assets;
 
+public sealed record AssetVariant(
+    string Name,
+    string Profile,
+    string RelativePath,
+    string Sha256,
+    long Size,
+    DateTimeOffset CreatedAt);
+
 public sealed record AssetRecord(
     string Id,
     string Name,
@@ -14,7 +22,8 @@ public sealed record AssetRecord(
     string RelativePath,
     string Sha256,
     long Size,
-    DateTimeOffset ImportedAt);
+    DateTimeOffset ImportedAt,
+    IReadOnlyList<AssetVariant>? Variants = null);
 
 public sealed class AssetException : Exception
 {
@@ -87,6 +96,50 @@ public sealed class AssetLibrary
         return File.Exists(path) ? path : null;
     }
 
+    public string? ResolveVariantPath(string assetId, string profile)
+    {
+        var record = Find(assetId);
+        var variant = record?.Variants?.FirstOrDefault(item =>
+            string.Equals(item.Profile, profile, StringComparison.OrdinalIgnoreCase));
+        if (variant is null) return null;
+        var path = Path.Combine(RootDirectory, variant.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(path) ? path : null;
+    }
+
+    public AssetRecord RegisterVariant(string assetId, string profile, string sourcePath)
+    {
+        var records = Load().ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
+        if (!records.TryGetValue(assetId, out var record))
+        {
+            throw new AssetException("GL6001", $"Asset '{assetId}' was not found.");
+        }
+        var fullSource = Path.GetFullPath(sourcePath);
+        var bytes = File.ReadAllBytes(fullSource);
+        var relativePath = $"glb/{assetId}/variants/{profile}.glb";
+        var destination = Path.Combine(RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        WriteAtomically(destination, bytes);
+        var variants = (record.Variants ?? []).Where(item =>
+            !string.Equals(item.Profile, profile, StringComparison.OrdinalIgnoreCase)).ToList();
+        var variant = new AssetVariant(profile, profile, relativePath, Sha256(bytes), bytes.LongLength,
+            DateTimeOffset.UtcNow);
+        variants.Add(variant);
+        records[assetId] = record with { Variants = variants };
+        Save(records.Values);
+        return records[assetId];
+    }
+
+    public static string? FindRepositoryTool(string startDirectory)
+    {
+        var directory = new DirectoryInfo(Path.GetFullPath(startDirectory));
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "tools", "asset-optimize.mjs");
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
     public IReadOnlyList<AssetRecord> Import(IEnumerable<string> sourcePaths)
     {
         var records = Load().ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
@@ -120,7 +173,8 @@ public sealed class AssetLibrary
             }
             WriteAtomically(destination, bytes);
             var record = new AssetRecord(id, Path.GetFileNameWithoutExtension(name), extension[1..],
-                relativePath.Replace('\\', '/'), hash, bytes.LongLength, DateTimeOffset.UtcNow);
+                relativePath.Replace('\\', '/'), hash, bytes.LongLength, DateTimeOffset.UtcNow,
+                records.TryGetValue(id, out var previous) ? previous.Variants : null);
             records[id] = record;
             imported.Add(record);
         }
@@ -162,6 +216,24 @@ public sealed class AssetLibrary
             text.Append($"\"sha256\":\"{record.Sha256}\",");
             text.Append($"\"size\":{record.Size},");
             text.Append($"\"importedAt\":\"{record.ImportedAt:O}\"");
+            var variants = record.Variants ?? [];
+            if (variants.Count > 0)
+            {
+                text.Append(",\"variants\":[");
+                for (var variantIndex = 0; variantIndex < variants.Count; variantIndex++)
+                {
+                    var variant = variants[variantIndex];
+                    text.Append("{");
+                    text.Append($"\"name\":\"{Escape(variant.Name)}\",");
+                    text.Append($"\"profile\":\"{Escape(variant.Profile)}\",");
+                    text.Append($"\"path\":\"{Escape(variant.RelativePath)}\",");
+                    text.Append($"\"sha256\":\"{variant.Sha256}\",");
+                    text.Append($"\"size\":{variant.Size},");
+                    text.Append($"\"createdAt\":\"{variant.CreatedAt:O}\"");
+                    text.Append(variantIndex == variants.Count - 1 ? "}" : "},");
+                }
+                text.Append("]");
+            }
             text.Append(index == sorted.Count - 1 ? "}\n" : "},\n");
         }
         text.AppendLine("  ]");
@@ -171,6 +243,17 @@ public sealed class AssetLibrary
 
     private static AssetRecord ReadRecord(JsonElement element)
     {
+        IReadOnlyList<AssetVariant>? variants = null;
+        if (element.TryGetProperty("variants", out var variantArray))
+        {
+            variants = variantArray.EnumerateArray().Select(variant => new AssetVariant(
+                variant.GetProperty("name").GetString() ?? string.Empty,
+                variant.GetProperty("profile").GetString() ?? string.Empty,
+                variant.GetProperty("path").GetString() ?? string.Empty,
+                variant.GetProperty("sha256").GetString() ?? string.Empty,
+                variant.GetProperty("size").GetInt64(),
+                variant.GetProperty("createdAt").GetDateTimeOffset())).ToList();
+        }
         return new AssetRecord(
             element.GetProperty("id").GetString() ?? string.Empty,
             element.GetProperty("name").GetString() ?? string.Empty,
@@ -178,7 +261,8 @@ public sealed class AssetLibrary
             element.GetProperty("path").GetString() ?? string.Empty,
             element.GetProperty("sha256").GetString() ?? string.Empty,
             element.GetProperty("size").GetInt64(),
-            element.GetProperty("importedAt").GetDateTimeOffset());
+            element.GetProperty("importedAt").GetDateTimeOffset(),
+            variants);
     }
 
     private static void ValidateGltf(string path, string extension)
