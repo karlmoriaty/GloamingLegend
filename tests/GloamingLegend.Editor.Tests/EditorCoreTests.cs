@@ -98,6 +98,63 @@ public sealed class EditorCoreTests
     }
 
     [Fact]
+    public void MaterialCommandRoundTripsAllProperties()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.BaseColor, new[] { 0.1, 0.2, 0.3, 1d }));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.Metallic, 0.6d));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.Roughness, 0.25d));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.Emissive, new[] { 0.05, 0d, 0d }));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.DoubleSided, true));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.AlphaMode, AlphaMode.Mask));
+        bus.Execute(new SetMaterialPropertyCommand("linen", MaterialProperty.AlphaCutoff, 0.4d));
+
+        var material = store.FindMaterial("linen")!;
+        Assert.Equal([0.1d, 0.2d, 0.3d, 1d], material.BaseColor.ToArray());
+        Assert.Equal(0.6d, material.Metallic);
+        Assert.Equal(0.25d, material.Roughness);
+        Assert.Equal([0.05d, 0d, 0d], material.Emissive.ToArray());
+        Assert.True(material.DoubleSided);
+        Assert.Equal(AlphaMode.Mask, material.AlphaMode);
+        Assert.Equal(0.4d, material.AlphaCutoff);
+
+        while (bus.Undo())
+        {
+        }
+        var reverted = store.FindMaterial("linen")!;
+        Assert.Equal([1d, 1d, 1d, 1d], reverted.BaseColor.ToArray());
+        Assert.Equal(0d, reverted.Metallic);
+        Assert.Equal(1d, reverted.Roughness);
+        Assert.Equal([0d, 0d, 0d], reverted.Emissive.ToArray());
+        Assert.False(reverted.DoubleSided);
+        Assert.Equal(AlphaMode.Opaque, reverted.AlphaMode);
+        Assert.Null(reverted.AlphaCutoff);
+    }
+
+    [Fact]
+    public void InspectorExposesEditableMaterialFields()
+    {
+        var document = CreateScene();
+        var room = document.Nodes.Single(node => node.Id == "room");
+        var section = Assert.Single(InspectorModelBuilder.Build(document, room), item => item.Title == "材质");
+        var ids = section.Fields.Select(field => field.Id).ToArray();
+
+        Assert.Contains("material.baseColor", ids);
+        Assert.Contains("material.metallic", ids);
+        Assert.Contains("material.roughness", ids);
+        Assert.Contains("material.emissive", ids);
+        Assert.Contains("material.doubleSided", ids);
+        Assert.Contains("material.alphaMode", ids);
+        Assert.Contains("material.alphaCutoff", ids);
+        Assert.True(section.Fields.Single(field => field.Id == "material.id").ReadOnly);
+        Assert.All(section.Fields.Where(field => field.Id != "material.id"), field => Assert.False(field.ReadOnly));
+    }
+
+    [Fact]
     public void TreeBuilderKeepsHierarchyAndOrphansAsRoots()
     {
         var document = CreateScene();

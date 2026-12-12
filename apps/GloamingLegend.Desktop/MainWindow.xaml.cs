@@ -691,7 +691,8 @@ public partial class MainWindow : Window
     private static bool IsEditableField(string fieldId)
     {
         return fieldId is "name" or "translation" or "rotation" or "scale"
-            or "material.roughness" or "material.metallic";
+            or "material.baseColor" or "material.metallic" or "material.roughness" or "material.emissive"
+            or "material.doubleSided" or "material.alphaMode" or "material.alphaCutoff";
     }
 
     private void OnInspectorKeyDown(object sender, KeyEventArgs e)
@@ -740,12 +741,34 @@ public partial class MainWindow : Window
                         node.Transform.Translation.ToArray(), node.Transform.Rotation.ToArray(), scale));
                     RenderInspector();
                     break;
+                case "material.baseColor":
+                    RequireVector(editor.Text, 4, out var baseColor);
+                    ExecuteMaterial(node, MaterialProperty.BaseColor, baseColor);
+                    RenderInspector();
+                    break;
+                case "material.emissive":
+                    RequireVector(editor.Text, 3, out var emissive);
+                    ExecuteMaterial(node, MaterialProperty.Emissive, emissive);
+                    RenderInspector();
+                    break;
                 case "material.roughness":
                     ExecuteMaterial(node, MaterialProperty.Roughness, RequireNumber(editor.Text));
                     RenderInspector();
                     break;
                 case "material.metallic":
                     ExecuteMaterial(node, MaterialProperty.Metallic, RequireNumber(editor.Text));
+                    RenderInspector();
+                    break;
+                case "material.doubleSided":
+                    ExecuteMaterial(node, MaterialProperty.DoubleSided, RequireBool(editor.Text));
+                    RenderInspector();
+                    break;
+                case "material.alphaMode":
+                    ExecuteMaterial(node, MaterialProperty.AlphaMode, ParseAlphaMode(editor.Text));
+                    RenderInspector();
+                    break;
+                case "material.alphaCutoff":
+                    ExecuteMaterial(node, MaterialProperty.AlphaCutoff, RequireNumber(editor.Text));
                     RenderInspector();
                     break;
             }
@@ -758,10 +781,24 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ExecuteMaterial(SceneNode node, MaterialProperty property, double value)
+    private void ExecuteMaterial(SceneNode node, MaterialProperty property, object? value)
     {
         if (node.MaterialId is null) return;
         _bus.Execute(new SetMaterialPropertyCommand(node.MaterialId, property, value));
+    }
+
+    private static bool RequireBool(string text)
+    {
+        if (bool.TryParse(text, out var value)) return value;
+        if (text == "1") return true;
+        if (text == "0") return false;
+        throw new FormatException($"'{text}' 不是有效布尔值（true/false）。");
+    }
+
+    private static GloamingLegend.SceneModel.AlphaMode ParseAlphaMode(string text)
+    {
+        if (Enum.TryParse<GloamingLegend.SceneModel.AlphaMode>(text, ignoreCase: true, out var value)) return value;
+        throw new FormatException($"'{text}' 不是有效透明模式（opaque/mask/blend）。");
     }
 
     private static double RequireNumber(string text)
