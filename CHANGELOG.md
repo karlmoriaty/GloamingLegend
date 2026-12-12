@@ -70,6 +70,9 @@
 - 新增 `GloamingLegend.Assets`：`assets/library/assets.json`、UUID-v5 风格 GUID、SHA-256、GLB/自包含 glTF 导入与幂等 manifest；100 资产导入无冲突。
 - 新增 `GeometryRef.assetId`（schema 可选）与 `GL6001` 缺失引用；exporter/build/watch/guard 通过 resolver 解析资产。
 - 新增 CLI `asset import|list|verify` 与 Desktop `AssetBrowserWindow`；Assets 4/4、CLI 35/35、Desktop 11/11；ADR-032 与 M6-A 验收报告；SPDX 40 文件。
+- 新增 `tools/asset-optimize.mjs`：dedup/prune/meshopt(medium)/instance 优化管线，可选 KTX2 失败降级，`--report` JSON 统计；室内样例 20,548 → 11,464 bytes（-44.21%）。
+- 新增 `AssetOptimizer`、`AssetVariant` 与 `glb/<guid>/variants/<profile>.glb` 变体登记；CLI `asset optimize` 跳过语义（Node 缺失/失败不阻断）与 Desktop 优化动作/变体状态展示。
+- runtime `GLTFLoader` 注入 `MeshoptDecoder`；新增 `tools/asset-visual-check.mjs` 固定相机验收（diff **1.57% ≤2%**，正反序确定性）与 `test:webgl` 端口防污染；Assets 5/5、CLI 37/37、Node/runtime 20/20；ADR-033 与 M6-B 验收报告；SPDX 45 文件。
 
 ### BREAKING
 

@@ -11,12 +11,13 @@ internal static class AssetsCli
 {
     internal static int Run(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify.");
+        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize.");
         return args[0] switch
         {
             "import" => Import(args.Skip(1).ToArray(), output),
             "list" => List(args.Skip(1).ToArray(), output),
             "verify" => Verify(args.Skip(1).ToArray(), output),
+            "optimize" => Optimize(args.Skip(1).ToArray(), output),
             _ => throw new ArgumentException($"Unknown asset command '{args[0]}'."),
         };
     }
@@ -109,6 +110,54 @@ internal static class AssetsCli
         foreach (var issue in issues) output.WriteLine(issue);
         if (issues.Count > 0) return 1;
         output.WriteLine($"Asset references OK: {scene.Nodes.Count(node => node.Geometry?.AssetId is not null)} asset references.");
+        return 0;
+    }
+
+    private static int Optimize(string[] args, TextWriter output)
+    {
+        string? target = null;
+        string? libraryRoot = null;
+        var profile = "web";
+        var ktx2 = false;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--library":
+                    libraryRoot = RequireValue(args, ref index, "--library");
+                    break;
+                case "--profile":
+                    profile = RequireValue(args, ref index, "--profile");
+                    break;
+                case "--ktx2":
+                    ktx2 = true;
+                    break;
+                default:
+                    if (target is not null) throw new ArgumentException("asset optimize accepts exactly one target.");
+                    target = args[index];
+                    break;
+            }
+        }
+        if (target is null) throw new ArgumentException("asset optimize requires an asset id or GLB file.");
+        libraryRoot ??= AssetLibrary.FindRoot(Environment.CurrentDirectory)
+            ?? Path.Combine(Environment.CurrentDirectory, "assets", "library");
+        var library = new AssetLibrary(libraryRoot);
+        var assetId = File.Exists(target) ? library.Import([target])[0].Id : target;
+        var tool = AssetLibrary.FindRepositoryTool(library.RootDirectory);
+        if (tool is null)
+        {
+            output.WriteLine("SKIPPED: tools/asset-optimize.mjs was not found.");
+            return 0;
+        }
+        var result = AssetOptimizer.Optimize(library, assetId, profile, ktx2, tool);
+        if (result.Skipped)
+        {
+            output.WriteLine($"SKIPPED: {result.Error}");
+            return 0;
+        }
+        output.WriteLine($"Optimized: {assetId} profile={profile}");
+        output.WriteLine($"Bytes: {result.BeforeBytes} -> {result.AfterBytes}");
+        output.WriteLine($"Variant: {result.Variant?.RelativePath}");
         return 0;
     }
 

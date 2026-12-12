@@ -225,6 +225,19 @@ jobs:
           npm run test:webgl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Asset optimization pipeline
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6 | Out-Null
+          Copy-Item apps/interior-viewer/public/scenes/interior/interior.glb artifacts/m6/interior.original.glb
+          node tools/asset-optimize.mjs --input artifacts/m6/interior.original.glb --output artifacts/m6/interior.opt.glb --profile web --report artifacts/m6/optimize-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content artifacts/m6/optimize-report.json | ConvertFrom-Json
+          Write-Host ("Asset size {0} -> {1} bytes (ratio {2})" -f $report.beforeBytes, $report.afterBytes, $report.ratio)
+          if ($report.ratio -gt 0.7) { throw "Optimized asset ratio $($report.ratio) exceeds 0.70." }
+          node tools/asset-visual-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -355,4 +368,5 @@ jobs:
             artifacts/m2-c/**
             artifacts/m3/**
             artifacts/m4/**
+            artifacts/m6/**
           if-no-files-found: error

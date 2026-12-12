@@ -39,6 +39,7 @@
             <Border Grid.Row="2" Background="{StaticResource AppBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0">
                     <Button Content="导入资产" Margin="0,0,8,0" Click="OnImportClicked" />
+                    <Button Content="优化" Margin="0,0,8,0" Click="OnOptimizeClicked" />
                     <Button Content="刷新" Margin="0,0,8,0" Click="OnRefreshClicked" />
                     <Button Content="关闭" Click="OnCloseClicked" />
                 </StackPanel>

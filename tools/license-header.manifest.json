@@ -34,6 +34,7 @@
     { "path": "apps/GloamingLegend.Desktop/NativeViewportHost.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.Desktop/DriftAnalyzer.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Assets/AssetLibrary.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Assets/AssetOptimizer.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Cli/AssetsCli.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.Desktop/AssetBrowserWindow.xaml.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
@@ -54,6 +55,10 @@
     { "path": "apps/GloamingLegend.Desktop/DesktopOptions.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.Desktop/HotReloadController.cs", "kind": "csharp" },
     { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
+    { "path": "tools/asset-optimize.mjs", "kind": "typescript" },
+    { "path": "tools/asset-visual-check.mjs", "kind": "typescript" },
+    { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
+    { "path": "tools/lib/preview.mjs", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
   ]
 }

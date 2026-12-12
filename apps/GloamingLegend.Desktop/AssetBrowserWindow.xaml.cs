@@ -38,7 +38,8 @@ public partial class AssetBrowserWindow : Window
     {
         if (AssetList.SelectedItem is not ListBoxItem { Tag: AssetRecord asset }) return;
         DetailTitle.Text = asset.Name;
-        DetailMeta.Text = $"GUID {asset.Id}  ·  {asset.Kind}  ·  {asset.Size} bytes  ·  {asset.ImportedAt:O}";
+        DetailMeta.Text =
+            $"GUID {asset.Id}  ·  {asset.Kind}  ·  {asset.Size} bytes  ·  {asset.ImportedAt:O}\n{VariantSummary(asset)}";
         DetailPath.Text = asset.RelativePath;
     }
 
@@ -63,6 +64,39 @@ public partial class AssetBrowserWindow : Window
     }
 
     private void OnRefreshClicked(object sender, RoutedEventArgs e) => Refresh();
+
+    private static string VariantSummary(AssetRecord asset)
+    {
+        if (asset.Variants is not { Count: > 0 }) return "变体：原始（尚未优化）";
+        var variants = asset.Variants.Select(variant =>
+        {
+            var share = asset.Size > 0 ? variant.Size * 100d / asset.Size : 100d;
+            return $"{variant.Profile} {variant.Size} bytes（原始 {share:0.#}%）";
+        });
+        return $"变体：{string.Join("  ·  ", variants)}";
+    }
+
+    private void OnOptimizeClicked(object sender, RoutedEventArgs e)
+    {
+        if (AssetList.SelectedItem is not ListBoxItem { Tag: AssetRecord asset }) return;
+        var tool = AssetLibrary.FindRepositoryTool(_library.RootDirectory);
+        if (tool is null)
+        {
+            MessageBox.Show(this, "tools/asset-optimize.mjs was not found.", "优化跳过",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var result = AssetOptimizer.Optimize(_library, asset.Id, "web", false, tool);
+        if (result.Skipped)
+        {
+            MessageBox.Show(this, $"SKIPPED: {result.Error}", "优化跳过",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        MessageBox.Show(this, $"Bytes: {result.BeforeBytes} -> {result.AfterBytes}\nVariant: web",
+            "优化完成", MessageBoxButton.OK, MessageBoxImage.Information);
+        Refresh();
+    }
 
     private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
 
