@@ -47,6 +47,10 @@ public partial class MainWindow : Window
     private double _nativeSwitchMs;
     private NativeViewportHost? _nativeHost;
     private string? _servedGlbPath;
+    private bool _driftRunning;
+    private bool _driftCompleted;
+    private DriftResult? _lastDrift;
+    private string? _driftReportPath;
 
     public MainWindow(DesktopOptions options)
     {
@@ -87,6 +91,7 @@ public partial class MainWindow : Window
         _registry.Register(new EditorCommandDescriptor("save-designer", "保存 Designer 写回", "Ctrl+S"));
         _registry.Register(new EditorCommandDescriptor("snapshot-center", "打开快照中心", null));
         _registry.Register(new EditorCommandDescriptor("create-snapshot", "创建手动快照", null));
+        _registry.Register(new EditorCommandDescriptor("drift-check", "双后端漂移检测", null));
         _registry.Register(new EditorCommandDescriptor("toggle-bottom", "折叠 / 展开底部面板", "Ctrl+J"));
         _registry.Register(new EditorCommandDescriptor("toggle-sides", "折叠 / 展开侧栏", "Ctrl+\\"));
         _registry.Register(new EditorCommandDescriptor("reload-viewer", "重新加载视口", null));
@@ -129,13 +134,14 @@ public partial class MainWindow : Window
             SetStatus("WATCHING FOR CHANGES", false);
             StartTelemetry();
 
-            if (_options.SmokeTest || _options.EditorSmokeTest || _options.NativeHostSmoke)
+            if (_options.SmokeTest || _options.EditorSmokeTest || _options.NativeHostSmoke || _options.DriftSmoke)
             {
                 _smokeStarted = DateTime.UtcNow;
                 _smokeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
                 _smokeTimer.Tick += async (_, _) =>
                 {
-                    if (_options.NativeHostSmoke) await CheckNativeHostSmokeAsync();
+                    if (_options.DriftSmoke) await CheckDriftSmokeAsync();
+                    else if (_options.NativeHostSmoke) await CheckNativeHostSmokeAsync();
                     else if (_options.EditorSmokeTest) await CheckEditorSmokeAsync();
                     else await CheckPreviewSmokeAsync();
                 };
@@ -335,6 +341,175 @@ public partial class MainWindow : Window
         if (_nativeSwitchMs <= 0) return;
         ShowFaithful();
         await FinishSmokeAsync(true, $"native host ready switchMs={_nativeSwitchMs:0}");
+    }
+
+    private async Task CheckDriftSmokeAsync()
+    {
+        if (_smokeFinished) return;
+        if (DateTime.UtcNow - _smokeStarted > TimeSpan.FromSeconds(90))
+        {
+            await FinishSmokeAsync(false, "drift smoke timeout");
+            return;
+        }
+        if (!_editorReady) return;
+        if (!_driftCompleted)
+        {
+            await RunDriftCheckAsync();
+            return;
+        }
+        if (_lastDrift is null || _driftReportPath is null || !File.Exists(_driftReportPath))
+        {
+            await FinishSmokeAsync(false, "drift report missing");
+            return;
+        }
+        if (_lastDrift.Error is not null)
+        {
+            await FinishSmokeAsync(false, $"drift failed: {_lastDrift.Error}");
+            return;
+        }
+        await FinishSmokeAsync(true, $"drift {_lastDrift.MeanDiffPercent:0.###}% warning={_lastDrift.Warning}");
+    }
+
+    private async Task RunDriftCheckAsync()
+    {
+        if (_driftRunning) return;
+        _driftRunning = true;
+        var outputDirectory = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "artifacts", "m5"));
+        Directory.CreateDirectory(outputDirectory);
+        var faithfulPath = Path.Combine(outputDirectory, "drift-faithful.png");
+        var nativePath = Path.Combine(outputDirectory, "drift-native.png");
+        var reportPath = Path.Combine(outputDirectory, "drift-report.json");
+        _driftReportPath = reportPath;
+        try
+        {
+            ShowDraft();
+            if (!await WaitForNativeReadyAsync(TimeSpan.FromSeconds(20)))
+            {
+                var detail = _nativeHost is null
+                    ? "host null"
+                    : $"ready={_nativeHost.IsNativeReady} failed={_nativeHost.HasFailed} error={_nativeHost.Error}";
+                throw new InvalidOperationException($"native host did not become ready ({detail})");
+            }
+            ShowFaithful();
+            NavigateViewer(drift: true);
+            if (!await WaitForViewerSceneReadyAsync(TimeSpan.FromSeconds(30)))
+            {
+                throw new InvalidOperationException("faithful viewer did not become ready");
+            }
+            await Task.Delay(500);
+            await CaptureFaithfulAsync(faithfulPath);
+            ShowDraft();
+            await Task.Delay(300);
+            if (_nativeHost is null || !_nativeHost.IsNativeReady)
+            {
+                throw new InvalidOperationException("native host is not ready for capture");
+            }
+            await _nativeHost.CaptureScreenshotAsync(nativePath);
+            var result = DriftAnalyzer.Compare(File.ReadAllBytes(faithfulPath), File.ReadAllBytes(nativePath));
+            _lastDrift = result;
+            WriteDriftReport(reportPath, result, faithfulPath, nativePath);
+            UpdateDriftUi(result, reportPath);
+        }
+        catch (Exception exception)
+        {
+            var failed = new DriftResult(0, 0, 0, 0, false, exception.Message);
+            _lastDrift = failed;
+            WriteDriftReport(reportPath, failed, faithfulPath, nativePath);
+            UpdateDriftUi(failed, reportPath);
+        }
+        finally
+        {
+            ShowFaithful();
+            NavigateViewer(drift: false);
+            _driftRunning = false;
+            _driftCompleted = true;
+        }
+    }
+
+    private void NavigateViewer(bool drift)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        _viewerSceneReady = false;
+        var suffix = drift ? "?drift=1" : string.Empty;
+        Viewer.CoreWebView2.Navigate($"https://{PreviewHost}/index.html{suffix}");
+    }
+
+    private async Task<bool> WaitForViewerSceneReadyAsync(TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (_viewerReady && await ReadAttributeAsync("data-scene-ready") == "true") return true;
+            await Task.Delay(100);
+        }
+        return false;
+    }
+
+    private async Task<bool> WaitForNativeReadyAsync(TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (_nativeHost?.IsNativeReady == true) return true;
+            if (_nativeHost?.HasFailed == true) return false;
+            await Task.Delay(100);
+        }
+        return false;
+    }
+
+    private async Task CaptureFaithfulAsync(string path)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null)
+        {
+            throw new InvalidOperationException("WebView2 is not ready");
+        }
+        using var stream = new MemoryStream();
+        await Viewer.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+        File.WriteAllBytes(path, stream.ToArray());
+    }
+
+    private void WriteDriftReport(string path, DriftResult result, string faithfulPath, string nativePath)
+    {
+        var report = new
+        {
+            generatedAt = DateTimeOffset.UtcNow,
+            scene = _options.ScenePath,
+            camera = "camera-main",
+            viewport = new { width = result.Width, height = result.Height },
+            faithful = "WebView2",
+            native = "Silk.NET",
+            meanDiffPercent = result.MeanDiffPercent,
+            changedPixelRatio = result.ChangedPixelRatio,
+            threshold = 5,
+            warning = result.Warning,
+            error = result.Error,
+            faithfulPng = faithfulPath,
+            nativePng = nativePath,
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private void UpdateDriftUi(DriftResult result, string reportPath)
+    {
+        DriftBanner.Visibility = result.Warning ? Visibility.Visible : Visibility.Collapsed;
+        if (result.Error is not null)
+        {
+            SetStatus($"DRIFT SKIPPED: {result.Error}", true);
+        }
+        else
+        {
+            SetStatus($"DRIFT {result.MeanDiffPercent:0.###}% {(result.Warning ? ">5%" : "≤5%")}", result.Warning);
+        }
+        AppendConsole($"Drift report: {reportPath}");
+    }
+
+    private void OnDriftBannerClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (_driftReportPath is null || !File.Exists(_driftReportPath)) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_driftReportPath)
+        {
+            UseShellExecute = true,
+        });
     }
 
     private async Task FinishSmokeAsync(bool success, string message)
@@ -909,6 +1084,9 @@ public partial class MainWindow : Window
             case "create-snapshot":
                 CreateManualSnapshot();
                 break;
+            case "drift-check":
+                _ = RunDriftCheckAsync();
+                break;
             case "toggle-bottom":
                 ToggleBottom();
                 break;
@@ -1004,7 +1182,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_options.SmokeTest && !_options.EditorSmokeTest && !_options.NativeHostSmoke) SessionGuard.MarkClean();
+        if (!_options.SmokeTest && !_options.EditorSmokeTest && !_options.NativeHostSmoke && !_options.DriftSmoke) SessionGuard.MarkClean();
         SaveLayout();
     }
 

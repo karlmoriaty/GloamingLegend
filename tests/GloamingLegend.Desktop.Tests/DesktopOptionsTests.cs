@@ -24,7 +24,7 @@ public sealed class DesktopOptionsTests
             var options = DesktopOptions.Parse([
                 "--scene", scene, "--cli", cli, "--output", output, "--model-output", model,
                 "--viewer", Path.Combine(directory, "viewer"), "--smoke", "--editor-smoke",
-                "--native-host-smoke", "--smoke-log", Path.Combine(directory, "smoke.log"),
+                "--native-host-smoke", "--drift-smoke", "--smoke-log", Path.Combine(directory, "smoke.log"),
             ]);
             Assert.Equal(Path.GetFullPath(scene), options.ScenePath);
             Assert.Equal(Path.GetFullPath(cli), options.CliDllPath);
@@ -33,6 +33,7 @@ public sealed class DesktopOptionsTests
             Assert.True(options.SmokeTest);
             Assert.True(options.EditorSmokeTest);
             Assert.True(options.NativeHostSmoke);
+            Assert.True(options.DriftSmoke);
         }
         finally
         {

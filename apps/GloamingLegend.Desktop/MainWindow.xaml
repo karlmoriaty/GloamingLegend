@@ -163,6 +163,11 @@
                             <TextBlock x:Name="DraftBadge" Text="草稿视图 · 仅编辑期" FontSize="9"
                                        Foreground="{StaticResource WarningBrush}" Margin="10,0,0,0"
                                        VerticalAlignment="Center" Visibility="Collapsed" />
+                            <Border x:Name="DriftBanner" Visibility="Collapsed" Background="{StaticResource WarningBrush}"
+                                    BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" Padding="8,3" Margin="10,0,0,0">
+                                <TextBlock Text="双后端漂移 &gt;5% · 查看报告" FontSize="9" Foreground="#0A0B0D"
+                                           Cursor="Hand" MouseLeftButtonDown="OnDriftBannerClicked" />
+                            </Border>
                         </StackPanel>
                     </Grid>
                 </Border>
