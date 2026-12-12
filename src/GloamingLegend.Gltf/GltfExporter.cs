@@ -14,10 +14,11 @@ namespace GloamingLegend.Gltf;
 
 public static class GltfExporter
 {
-    public static byte[] Export(SceneDocument scene, string? sourceDirectory = null)
+    public static byte[] Export(SceneDocument scene, string? sourceDirectory = null,
+        Func<string, string?>? assetResolver = null)
     {
         SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
-        var model = ExportModel(scene, sourceDirectory);
+        var model = ExportModel(scene, sourceDirectory, assetResolver);
         var settings = new WriteSettings
         {
             JsonIndented = false,
@@ -26,7 +27,8 @@ public static class GltfExporter
         return model.WriteGLB(settings).ToArray();
     }
 
-    public static ModelRoot ExportModel(SceneDocument scene, string? sourceDirectory = null)
+    public static ModelRoot ExportModel(SceneDocument scene, string? sourceDirectory = null,
+        Func<string, string?>? assetResolver = null)
     {
         SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
         var model = ModelRoot.CreateModel();
@@ -52,7 +54,7 @@ public static class GltfExporter
                     : CreateMaterial(scene.Materials.Single(item => item.Id == sourceNode.MaterialId));
                 if (sourceNode.Geometry.Kind == GeometryKind.External)
                 {
-                    var externalMesh = ExternalGeometry.Create(sourceNode, material, sourceDirectory);
+                    var externalMesh = ExternalGeometry.Create(sourceNode, material, sourceDirectory, assetResolver);
                     var importedNode = targetNode.CreateNode(sourceNode.Id + "-external");
                     importedNode.LocalMatrix = externalMesh.WorldMatrix;
                     importedNode.WithMesh(model.CreateMesh(externalMesh.Mesh));

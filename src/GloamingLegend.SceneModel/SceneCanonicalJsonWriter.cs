@@ -142,6 +142,7 @@ internal static class SceneCanonicalJsonWriter
                 if (geometry.Segments is { } segments && segments != 32) writer.WriteNumber("segments", segments);
                 break;
             case GeometryKind.External:
+                if (geometry.AssetId is not null) writer.WriteString("assetId", geometry.AssetId);
                 writer.WriteString("uri", geometry.Uri);
                 if (geometry.Node is not null) writer.WriteString("node", geometry.Node);
                 break;

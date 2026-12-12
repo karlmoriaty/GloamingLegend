@@ -4,6 +4,7 @@
     <ProjectReference Include="..\GloamingLegend.Gltf\GloamingLegend.Gltf.csproj" />
     <ProjectReference Include="..\GloamingLegend.Designer\GloamingLegend.Designer.csproj" />
     <ProjectReference Include="..\GloamingLegend.Safety\GloamingLegend.Safety.csproj" />
+    <ProjectReference Include="..\GloamingLegend.Assets\GloamingLegend.Assets.csproj" />
     <ProjectReference Include="..\GloamingLegend.SceneHost\GloamingLegend.SceneHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\GloamingLegend.Budget\GloamingLegend.Budget.csproj" />
   </ItemGroup>

@@ -58,7 +58,11 @@
       },
       "minItems": 3,
       "maxItems": 3,
-      "default": [0, 0, 0]
+      "default": [
+        0,
+        0,
+        0
+      ]
     },
     "rotation": {
       "type": "array",
@@ -67,7 +71,12 @@
       },
       "minItems": 4,
       "maxItems": 4,
-      "default": [0, 0, 0, 1]
+      "default": [
+        0,
+        0,
+        0,
+        1
+      ]
     },
     "scale": {
       "type": "array",
@@ -77,7 +86,11 @@
       },
       "minItems": 3,
       "maxItems": 3,
-      "default": [1, 1, 1]
+      "default": [
+        1,
+        1,
+        1
+      ]
     },
     "rgbColor": {
       "type": "array",
@@ -107,7 +120,11 @@
     "sceneNode": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "kind"],
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
       "properties": {
         "id": {
           "$ref": "#/$defs/id"
@@ -116,7 +133,13 @@
           "$ref": "#/$defs/displayName"
         },
         "kind": {
-          "enum": ["group", "mesh", "light", "camera", "anchor"]
+          "enum": [
+            "group",
+            "mesh",
+            "light",
+            "camera",
+            "anchor"
+          ]
         },
         "parentId": {
           "anyOf": [
@@ -216,7 +239,9 @@
             }
           },
           "then": {
-            "required": ["geometry"],
+            "required": [
+              "geometry"
+            ],
             "properties": {
               "geometry": {
                 "$ref": "#/$defs/geometry"
@@ -241,7 +266,9 @@
             }
           },
           "then": {
-            "required": ["light"],
+            "required": [
+              "light"
+            ],
             "properties": {
               "light": {
                 "$ref": "#/$defs/light"
@@ -263,7 +290,9 @@
             }
           },
           "then": {
-            "required": ["camera"],
+            "required": [
+              "camera"
+            ],
             "properties": {
               "camera": {
                 "$ref": "#/$defs/camera"
@@ -283,7 +312,9 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "properties": {
             "kind": {
               "const": "box"
@@ -296,14 +327,20 @@
               },
               "minItems": 3,
               "maxItems": 3,
-              "default": [1, 1, 1]
+              "default": [
+                1,
+                1,
+                1
+              ]
             }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "properties": {
             "kind": {
               "const": "plane"
@@ -316,14 +353,19 @@
               },
               "minItems": 2,
               "maxItems": 2,
-              "default": [1, 1]
+              "default": [
+                1,
+                1
+              ]
             }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "properties": {
             "kind": {
               "const": "sphere"
@@ -344,7 +386,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "uri"],
+          "required": [
+            "kind",
+            "uri"
+          ],
           "properties": {
             "kind": {
               "const": "external"
@@ -363,6 +408,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "assetId": {
+              "type": "string",
+              "minLength": 1
             }
           }
         }
@@ -371,7 +420,10 @@
     "material": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name"],
+      "required": [
+        "id",
+        "name"
+      ],
       "properties": {
         "id": {
           "$ref": "#/$defs/id"
@@ -388,7 +440,12 @@
           },
           "minItems": 4,
           "maxItems": 4,
-          "default": [1, 1, 1, 1]
+          "default": [
+            1,
+            1,
+            1,
+            1
+          ]
         },
         "metallic": {
           "type": "number",
@@ -410,14 +467,22 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "default": [0, 0, 0]
+          "default": [
+            0,
+            0,
+            0
+          ]
         },
         "doubleSided": {
           "type": "boolean",
           "default": false
         },
         "alphaMode": {
-          "enum": ["opaque", "mask", "blend"],
+          "enum": [
+            "opaque",
+            "mask",
+            "blend"
+          ],
           "default": "opaque"
         },
         "alphaCutoff": {
@@ -430,13 +495,17 @@
       "allOf": [
         {
           "if": {
-            "required": ["alphaCutoff"],
+            "required": [
+              "alphaCutoff"
+            ],
             "properties": {
               "alphaCutoff": true
             }
           },
           "then": {
-            "required": ["alphaMode"],
+            "required": [
+              "alphaMode"
+            ],
             "properties": {
               "alphaMode": {
                 "const": "mask"
@@ -449,14 +518,24 @@
     "light": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "properties": {
         "kind": {
-          "enum": ["directional", "point", "spot"]
+          "enum": [
+            "directional",
+            "point",
+            "spot"
+          ]
         },
         "color": {
           "$ref": "#/$defs/rgbColor",
-          "default": [1, 1, 1]
+          "default": [
+            1,
+            1,
+            1
+          ]
         },
         "intensity": {
           "type": "number",
@@ -526,7 +605,9 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "properties": {
             "kind": {
               "const": "perspective"
@@ -571,7 +652,9 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "properties": {
             "kind": {
               "const": "orthographic"
@@ -606,11 +689,19 @@
       "properties": {
         "backgroundColor": {
           "$ref": "#/$defs/rgbColor",
-          "default": [0.02, 0.022, 0.025]
+          "default": [
+            0.02,
+            0.022,
+            0.025
+          ]
         },
         "ambientColor": {
           "$ref": "#/$defs/rgbColor",
-          "default": [1, 1, 1]
+          "default": [
+            1,
+            1,
+            1
+          ]
         },
         "ambientIntensity": {
           "type": "number",
@@ -622,7 +713,9 @@
     "anchor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
         "name": {
           "$ref": "#/$defs/id"
@@ -638,7 +731,10 @@
     "slotReference": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "targetNodeId"],
+      "required": [
+        "name",
+        "targetNodeId"
+      ],
       "properties": {
         "name": {
           "$ref": "#/$defs/id"

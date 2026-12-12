@@ -60,6 +60,7 @@ export type Geometry =
       kind: "external";
       uri: string;
       node?: string | null;
+      assetId?: string;
     };
 export type Light = {
   kind: "directional" | "point" | "spot";

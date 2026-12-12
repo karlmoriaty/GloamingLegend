@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C 已完成；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A 已完成；M6-B/C/D 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -30,11 +30,12 @@
 - M5-A：Silk.NET.OpenGL 4.3 原生 draft 渲染核心（SharpGLTF GLB、简化 PBR、多灯光、方向光 shadow map、相机/orbit、PNG/stats）；native smoke 542 triangles/135fps，200978-triangle benchmark 250fps；WPF HwndHost/切换留 M5-B，漂移检测留 M5-C。
 - M5-B：WPF `HwndHost` 原生视口（延迟创建、airspace 隐藏 WPF HUD、草稿徽标）、保真/草稿分段切换 **851ms <1s**、原生鼠标 orbit/dolly、WebView2 回退；`--native-host-smoke` PASS。
 - M5-C：固定相机双后端漂移检测（`?drift=1` 关闭 orbit/隐藏 HTML UI、WebView2/原生截图、DPI 归一、5% 阈值）；`--drift-smoke` PASS **14.412% warning=True**，报告与 PNG 生成。
+- M6-A：`GloamingLegend.Assets` 资产库（`assets/library/assets.json`、GUID、SHA-256、GLB/自包含 glTF 导入、幂等 manifest）、`GeometryRef.assetId`、`gloaming asset import|list|verify`、`GL6001` 缺失引用、Desktop 资产浏览器；100 资产导入 4/4 单测。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
@@ -58,6 +59,7 @@
 | `src/GloamingLegend.Designer/` | `.designer.cs` Roslyn 生成、hash 冲突检测、快照与原子写入 |
 | `src/GloamingLegend.Safety/` | 目录化快照/恢复、命令日志、审计日志、生成物 hash 与 session guard |
 | `src/GloamingLegend.NativePreview/` | Silk.NET.OpenGL 原生 draft 渲染、GLB 加载、阴影/相机/benchmark |
+| `src/GloamingLegend.Assets/` | 资产库 manifest、GUID、GLB/自包含 glTF 导入、assetId 解析 |
 | `packages/runtime/` | framework-independent three.js WebGPU/WebGL2 runtime |
 | `packages/scene-types/` | Schema 生成的 TypeScript 类型与 interior 场景/节点/材质 ID |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |

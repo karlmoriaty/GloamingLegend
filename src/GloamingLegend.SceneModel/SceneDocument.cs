@@ -44,6 +44,7 @@ public sealed class GeometryRef
     public IReadOnlyList<double>? Size { get; set; }
     public double? Radius { get; set; }
     public int? Segments { get; set; }
+    public string? AssetId { get; set; }
     public string? Uri { get; set; }
     public string? Node { get; set; }
 }

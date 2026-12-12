@@ -145,10 +145,17 @@
       "gloaming": {
         "type": "Project",
         "dependencies": {
+          "GloamingLegend.Assets": "[1.0.0, )",
           "GloamingLegend.Budget": "[1.0.0, )",
           "GloamingLegend.Designer": "[1.0.0, )",
           "GloamingLegend.Gltf": "[1.0.0, )",
           "GloamingLegend.Safety": "[1.0.0, )"
+        }
+      },
+      "gloaminglegend.assets": {
+        "type": "Project",
+        "dependencies": {
+          "GloamingLegend.SceneModel": "[1.0.0, )"
         }
       },
       "gloaminglegend.budget": {
