@@ -43,10 +43,14 @@ public static class InspectorModelBuilder
             if (material is not null)
             {
                 sections.Add(new InspectorSection("材质", [
-                    new InspectorField("material.id", "材质", material.Name, readOnly),
+                    new InspectorField("material.id", "材质", material.Name, true),
                     new InspectorField("material.baseColor", "基础色", Format(material.BaseColor), readOnly),
                     new InspectorField("material.metallic", "金属度", Number(material.Metallic), readOnly),
                     new InspectorField("material.roughness", "粗糙度", Number(material.Roughness), readOnly),
+                    new InspectorField("material.emissive", "自发光", Format(material.Emissive), readOnly),
+                    new InspectorField("material.doubleSided", "双面", material.DoubleSided ? "true" : "false", readOnly),
+                    new InspectorField("material.alphaMode", "透明模式", material.AlphaMode.ToString().ToLowerInvariant(), readOnly),
+                    new InspectorField("material.alphaCutoff", "透明度阈值", material.AlphaCutoff is { } cutoff ? Number(cutoff) : "", readOnly),
                 ]));
             }
         }

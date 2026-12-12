@@ -151,6 +151,40 @@ public sealed class DesignerWriterTests
         return scenePath;
     }
 
+    [Fact]
+    public void WriteEmitsAllMaterialProperties()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = WriteScene(directory.FullName);
+        var document = new SceneBuilder("test", "Test")
+            .Material("linen", "Linen", material => material
+                .BaseColor(0.2, 0.3, 0.4, 1)
+                .Metallic(0.5)
+                .Roughness(0.7)
+                .Emissive(0.1, 0.2, 0.3)
+                .DoubleSided()
+                .AlphaMode(AlphaMode.Mask)
+                .AlphaCutoff(0.25))
+            .Node("room", "Room", NodeKind.Group)
+            .Node("chair", "Chair", NodeKind.Mesh, node => node.Parent("room").Box(1, 1, 1).Material("linen"))
+            .Build();
+
+        var result = DesignerWriter.Write(scenePath, document, new DesignerWriterOptions
+        {
+            SnapshotDirectory = Path.Combine(directory.FullName, "snapshots"),
+            AllowCreate = true,
+        });
+
+        var text = File.ReadAllText(result.FilePath);
+        Assert.Contains("BaseColor(", text, StringComparison.Ordinal);
+        Assert.Contains("Metallic(0.5d)", text, StringComparison.Ordinal);
+        Assert.Contains("Roughness(0.7d)", text, StringComparison.Ordinal);
+        Assert.Contains("Emissive(", text, StringComparison.Ordinal);
+        Assert.Contains("DoubleSided()", text, StringComparison.Ordinal);
+        Assert.Contains("AlphaMode(AlphaMode.Mask)", text, StringComparison.Ordinal);
+        Assert.Contains("AlphaCutoff(0.25d)", text, StringComparison.Ordinal);
+    }
+
     private static SceneDocument CreateDocument()
     {
         return new SceneBuilder("test", "Test")

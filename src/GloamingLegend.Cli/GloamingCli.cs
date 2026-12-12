@@ -409,8 +409,16 @@ public static class GloamingCli
         try
         {
             var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
-            if (format == "json") output.Write("[]\n");
-            else output.WriteLine($"Valid: {Path.GetFullPath(input)} ({scene.Nodes.Count} nodes, {scene.Materials.Count} materials)");
+            var warnings = CollectExportWarnings(input, scene);
+            if (format == "json")
+            {
+                output.Write(warnings.Count == 0 ? "[]\n" : SceneJsonSerializer.SerializeDiagnostics(warnings));
+            }
+            else
+            {
+                WriteDiagnostics(output, warnings);
+                output.WriteLine($"Valid: {Path.GetFullPath(input)} ({scene.Nodes.Count} nodes, {scene.Materials.Count} materials)");
+            }
             return 0;
         }
         catch (SceneValidationException exception) when (format == "json")
@@ -473,12 +481,14 @@ public static class GloamingCli
             var scene = LoadScene(input, cacheDirectory, timeoutSeconds);
             var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(input));
             var assetLibraryRoot = AssetLibrary.FindRoot(sourceDirectory!);
-            var bytes = GltfExporter.Export(scene, sourceDirectory, AssetLibrary.CreateResolver(assetLibraryRoot));
+            var export = GltfExporter.ExportWithDiagnostics(scene, sourceDirectory, AssetLibrary.CreateResolver(assetLibraryRoot));
+            var bytes = export.Glb;
             WriteAllBytesAtomically(outputPath, bytes);
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             output.WriteLine($"Built: {Path.GetFullPath(outputPath)}");
             output.WriteLine($"Bytes: {bytes.Length}");
             output.WriteLine($"SHA-256: {hash}");
+            WriteDiagnostics(output, export.Warnings);
             return 0;
         }
         catch (SceneValidationException exception) when (diagnosticsPath is not null)
@@ -538,6 +548,32 @@ public static class GloamingCli
     {
         if (++index >= args.Length) throw new ArgumentException($"{option} requires a value.");
         return args[index];
+    }
+
+    private static IReadOnlyList<SceneDiagnostic> CollectExportWarnings(string input, SceneDocument scene)
+    {
+        try
+        {
+            var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(input));
+            var libraryRoot = AssetLibrary.FindRoot(sourceDirectory!);
+            return GltfExporter.ExportWithDiagnostics(scene, sourceDirectory, AssetLibrary.CreateResolver(libraryRoot)).Warnings;
+        }
+        catch (SceneValidationException)
+        {
+            return [];
+        }
+        catch (SceneCSharpExecutionException)
+        {
+            return [];
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+        catch (InvalidOperationException)
+        {
+            return [];
+        }
     }
 
     internal static void WriteDiagnostics(TextWriter output, IEnumerable<SceneDiagnostic> diagnostics)

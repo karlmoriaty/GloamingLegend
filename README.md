@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B 已完成；M6-C/D 待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C 已完成；M6-D 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -32,11 +32,12 @@
 - M5-C：固定相机双后端漂移检测（`?drift=1` 关闭 orbit/隐藏 HTML UI、WebView2/原生截图、DPI 归一、5% 阈值）；`--drift-smoke` PASS **14.412% warning=True**，报告与 PNG 生成。
 - M6-A：`GloamingLegend.Assets` 资产库（`assets/library/assets.json`、GUID、SHA-256、GLB/自包含 glTF 导入、幂等 manifest）、`GeometryRef.assetId`、`gloaming asset import|list|verify`、`GL6001` 缺失引用、Desktop 资产浏览器；100 资产导入 4/4 单测。
 - M6-B：gltf-transform 优化管线（dedup/prune/meshopt/instance、可选 KTX2）、`asset optimize` 与 Desktop 优化动作、`glb/<guid>/variants/<profile>.glb`、runtime `MeshoptDecoder`；样例 **20,548 → 11,464 bytes（-44.21%）**，固定相机截图 diff **1.57% ≤2%**；Assets 5/5、CLI 37/37。
+- M6-C：基础 PBR 材质编辑器（检查器可编辑 baseColor/metallic/roughness/emissive/doubleSided/alphaMode/alphaCutoff，命令撤销/重做、Designer 写回）、glTF KHR 扩展白名单与 `GL7001` 告警（不阻断）；写回前后 GLB SHA 一致、材质截图 diff **0%**；Editor 14/14、Gltf 21/21、Designer 6/6、CLI 37/37。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
@@ -64,7 +65,7 @@
 | `packages/runtime/` | framework-independent three.js WebGPU/WebGL2 runtime |
 | `packages/scene-types/` | Schema 生成的 TypeScript 类型与 interior 场景/节点/材质 ID |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
-| `apps/GloamingLegend.Desktop/` | WPF 三栏编辑器、WebView2 保真视口、命令面板与编辑器 smoke |
+| `apps/GloamingLegend.Desktop/` | WPF 三栏编辑器、WebView2 保真视口、命令面板、材质编辑与编辑器 smoke |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12（`schemaVersion = 1`） |
 | `tests/` | C# xUnit、watch 进程测试、runtime/typegen/Budget/Desktop 测试、Playwright E2E |

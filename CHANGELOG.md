@@ -73,6 +73,9 @@
 - 新增 `tools/asset-optimize.mjs`：dedup/prune/meshopt(medium)/instance 优化管线，可选 KTX2 失败降级，`--report` JSON 统计；室内样例 20,548 → 11,464 bytes（-44.21%）。
 - 新增 `AssetOptimizer`、`AssetVariant` 与 `glb/<guid>/variants/<profile>.glb` 变体登记；CLI `asset optimize` 跳过语义（Node 缺失/失败不阻断）与 Desktop 优化动作/变体状态展示。
 - runtime `GLTFLoader` 注入 `MeshoptDecoder`；新增 `tools/asset-visual-check.mjs` 固定相机验收（diff **1.57% ≤2%**，正反序确定性）与 `test:webgl` 端口防污染；Assets 5/5、CLI 37/37、Node/runtime 20/20；ADR-033 与 M6-B 验收报告；SPDX 45 文件。
+- 检查器材质 7 项可编辑（baseColor/metallic/roughness/emissive/doubleSided/alphaMode/alphaCutoff），`SetMaterialPropertyCommand` 扩展并接入撤销栈；Designer 写回 7 项，写回前后 GLB SHA-256 保持 `7cf84d63…15a2`。
+- 新增 glTF KHR 扩展白名单（`KHR_lights_punctual`/`KHR_materials_emissive_strength`/`KHR_texture_transform`）与 `GL7001` 告警；`build/validate` 输出警告且不阻断，覆盖外部资产扩展扫描。
+- 新增材质写回固定相机截图回归（diff **0%**）与 CI 步骤；Editor 14/14、Gltf 21/21、Designer 6/6、CLI 37/37；ADR-034 与 M6-C 验收报告；SPDX 45 文件。
 
 ### BREAKING
 

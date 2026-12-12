@@ -238,6 +238,13 @@ jobs:
           node tools/asset-visual-check.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Material writeback visual regression
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6-c | Out-Null
+          node tools/asset-visual-check.mjs --original artifacts/first.glb --optimized artifacts/m4/designer.glb --output artifacts/m6-c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -369,4 +376,5 @@ jobs:
             artifacts/m3/**
             artifacts/m4/**
             artifacts/m6/**
+            artifacts/m6-c/**
           if-no-files-found: error
