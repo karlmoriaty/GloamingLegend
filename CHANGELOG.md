@@ -61,6 +61,9 @@
 - 新增 `GloamingLegend.NativePreview`：Silk.NET.OpenGL 4.3 原生 draft 渲染（SharpGLTF GLB、简化 PBR、多灯光、方向光 shadow map、GLB 相机、orbit API、PNG/stats）。
 - 新增 `GloamingLegend.NativePreview.Smoke`：`--native-smoke` / `--native-benchmark`；本机 542 triangles/135fps、200978 triangles/250fps（1280×720）。
 - 新增 ADR-029 与 M5-A 验收报告；NativePreview 4/4；SPDX 35 文件。
+- 新增 `NativeViewportHost`：WPF HwndHost 延迟创建 + Silk.NET GL 上下文、airspace 隐藏 WPF HUD、Resize/DPI、鼠标 orbit/dolly、WebView2 失败回退。
+- Desktop 保真/草稿分段切换 **851ms <1s**；草稿徽标与 `--native-host-smoke`；`--editor-smoke` 回归 PASS。
+- 新增 ADR-030 与 M5-B 验收报告；SPDX 36 文件。
 
 ### BREAKING
 
