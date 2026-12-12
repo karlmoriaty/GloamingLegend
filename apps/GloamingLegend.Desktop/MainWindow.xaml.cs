@@ -42,6 +42,11 @@ public partial class MainWindow : Window
     private IReadOnlySet<string> _designerNodeIds = new HashSet<string>(StringComparer.Ordinal);
     private readonly SnapshotStore _snapshotStore;
     private readonly CommandLog _commandLog = new();
+    private bool _draftMode;
+    private long _nativeSwitchStarted;
+    private double _nativeSwitchMs;
+    private NativeViewportHost? _nativeHost;
+    private string? _servedGlbPath;
 
     public MainWindow(DesktopOptions options)
     {
@@ -60,6 +65,7 @@ public partial class MainWindow : Window
             }
         };
         InitializeComponent();
+
         RegisterCommands();
         SceneTabText.Text = Path.GetFileName(options.ScenePath);
         ViewportTabText.Text = Path.GetFileName(options.ScenePath);
@@ -123,13 +129,14 @@ public partial class MainWindow : Window
             SetStatus("WATCHING FOR CHANGES", false);
             StartTelemetry();
 
-            if (_options.SmokeTest || _options.EditorSmokeTest)
+            if (_options.SmokeTest || _options.EditorSmokeTest || _options.NativeHostSmoke)
             {
                 _smokeStarted = DateTime.UtcNow;
                 _smokeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
                 _smokeTimer.Tick += async (_, _) =>
                 {
-                    if (_options.EditorSmokeTest) await CheckEditorSmokeAsync();
+                    if (_options.NativeHostSmoke) await CheckNativeHostSmokeAsync();
+                    else if (_options.EditorSmokeTest) await CheckEditorSmokeAsync();
                     else await CheckPreviewSmokeAsync();
                 };
                 _smokeTimer.Start();
@@ -166,6 +173,12 @@ public partial class MainWindow : Window
                     _viewerSceneReady = true;
                     UpdateEditorReady();
                 }
+                if (_draftMode && _nativeHost?.HasFailed == true)
+                {
+                    var error = _nativeHost.Error ?? "native viewport failed";
+                    ShowFaithful();
+                    ShowError($"GLR4002: {error}");
+                }
             }
             catch
             {
@@ -190,6 +203,8 @@ public partial class MainWindow : Window
                 {
                     File.Copy(_options.OutputPath, served, overwrite: true);
                 }
+                _servedGlbPath = served;
+                _nativeHost?.SetScene(served);
             }
             catch (Exception exception)
             {
@@ -301,6 +316,25 @@ public partial class MainWindow : Window
         {
             await FinishSmokeAsync(false, exception.Message);
         }
+    }
+
+    private async Task CheckNativeHostSmokeAsync()
+    {
+        if (_smokeFinished) return;
+        if (DateTime.UtcNow - _smokeStarted > TimeSpan.FromSeconds(35))
+        {
+            await FinishSmokeAsync(false, "native host smoke timeout");
+            return;
+        }
+        if (!_editorReady) return;
+        if (!_draftMode)
+        {
+            ShowDraft();
+            return;
+        }
+        if (_nativeSwitchMs <= 0) return;
+        ShowFaithful();
+        await FinishSmokeAsync(true, $"native host ready switchMs={_nativeSwitchMs:0}");
     }
 
     private async Task FinishSmokeAsync(bool success, string message)
@@ -718,6 +752,75 @@ public partial class MainWindow : Window
 
     private void OnCrashBannerClicked(object sender, RoutedEventArgs e) => OpenSnapshotCenter();
 
+    private void OnFaithfulClicked(object sender, MouseButtonEventArgs e) => ShowFaithful();
+
+    private void OnDraftClicked(object sender, MouseButtonEventArgs e) => ShowDraft();
+
+    private void ShowDraft()
+    {
+        if (_draftMode) return;
+        try
+        {
+            if (_nativeHost is null)
+            {
+                _nativeHost = new NativeViewportHost
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                };
+                _nativeHost.FirstFrame += OnNativeFirstFrame;
+                ViewportHost.Children.Add(_nativeHost);
+            }
+            _draftMode = true;
+            _nativeSwitchStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            _nativeHost.SetScene(_servedGlbPath ?? Path.Combine(_options.WebRootPath, "scenes", "interior", "interior.glb"));
+            _nativeHost.Visibility = Visibility.Visible;
+            Viewer.Visibility = Visibility.Collapsed;
+            ViewportHudLeft.Visibility = Visibility.Collapsed;
+            ViewportHudRight.Visibility = Visibility.Collapsed;
+            LoadingBanner.Visibility = Visibility.Collapsed;
+            ErrorPanel.Visibility = Visibility.Collapsed;
+            CrashBanner.Visibility = Visibility.Collapsed;
+            DraftBadge.Visibility = Visibility.Visible;
+            FaithfulTab.Background = System.Windows.Media.Brushes.Transparent;
+            DraftTab.Background = (System.Windows.Media.Brush)FindResource("ActiveBrush");
+            SetStatus("SWITCHING TO DRAFT", false);
+        }
+        catch (Exception exception)
+        {
+            _draftMode = false;
+            if (_nativeHost is not null) _nativeHost.Visibility = Visibility.Collapsed;
+            Viewer.Visibility = Visibility.Visible;
+            ShowError($"GLR4001: {exception.Message}");
+        }
+    }
+
+    private void ShowFaithful()
+    {
+        _draftMode = false;
+        _nativeHost?.Visibility = Visibility.Collapsed;
+        Viewer.Visibility = Visibility.Visible;
+        ViewportHudLeft.Visibility = Visibility.Visible;
+        ViewportHudRight.Visibility = Visibility.Visible;
+        LoadingBanner.Visibility = Visibility.Collapsed;
+        DraftBadge.Visibility = Visibility.Collapsed;
+        FaithfulTab.Background = (System.Windows.Media.Brush)FindResource("ActiveBrush");
+        DraftTab.Background = System.Windows.Media.Brushes.Transparent;
+        SetStatus("FAITHFUL VIEW", false);
+    }
+
+    private void OnNativeFirstFrame(object? sender, EventArgs e)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!_draftMode) return;
+            _nativeSwitchMs = (System.Diagnostics.Stopwatch.GetTimestamp() - _nativeSwitchStarted)
+                * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            SetStatus($"DRAFT READY / {_nativeSwitchMs:0}ms", false);
+            AppendConsole($"Native draft first frame: {_nativeSwitchMs:0}ms");
+        });
+    }
+
     private void OnRailSceneClicked(object sender, RoutedEventArgs e)
     {
         SceneSearch.Focus();
@@ -901,7 +1004,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_options.SmokeTest && !_options.EditorSmokeTest) SessionGuard.MarkClean();
+        if (!_options.SmokeTest && !_options.EditorSmokeTest && !_options.NativeHostSmoke) SessionGuard.MarkClean();
         SaveLayout();
     }
 

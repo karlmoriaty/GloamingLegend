@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A 已完成；M5-B/C 待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B 已完成；M5-C 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -28,11 +28,12 @@
 - M4-B：`DesignerFileInspector` + `gloaming designer ids` 输出 `designerNodeIds/opaqueNodeIds`；过程式节点自动 opaque（树 60% + “代码生成”标签、检查器只读）；fixture 验证 4 opaque / 1 editable；手改 watch 实测 2.9s（阈值修订为 3.5s）。
 - M4-C：`GloamingLegend.Safety` 目录化快照（manifest + scene/designer、自动 50/手动保留、旧快照兼容）、任意恢复与 before-restore、命令日志、快照中心、异常退出提示；AI 四件套 CLI（`snapshot`/`guard verify|rebuild-check`/`audit`）；`guard rebuild-check` 样例 GLB 哈希一致。
 - M5-A：Silk.NET.OpenGL 4.3 原生 draft 渲染核心（SharpGLTF GLB、简化 PBR、多灯光、方向光 shadow map、相机/orbit、PNG/stats）；native smoke 542 triangles/135fps，200978-triangle benchmark 250fps；WPF HwndHost/切换留 M5-B，漂移检测留 M5-C。
+- M5-B：WPF `HwndHost` 原生视口（延迟创建、airspace 隐藏 WPF HUD、草稿徽标）、保真/草稿分段切换 **851ms <1s**、原生鼠标 orbit/dolly、WebView2 回退；`--native-host-smoke` PASS。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
@@ -180,6 +181,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [M4-B 代码→模型契约](docs/milestones/M4-B-Code-to-Model-Contract-v0.1.md) / [验收报告](docs/milestones/M4-B-Acceptance-Report-v0.1.md)
 - [M4-C 同步安全契约](docs/milestones/M4-C-Sync-Safety-Contract-v0.1.md) / [验收报告](docs/milestones/M4-C-Acceptance-Report-v0.1.md)
 - [M5-A 原生渲染契约](docs/milestones/M5-A-Native-Renderer-Contract-v0.1.md) / [验收报告](docs/milestones/M5-A-Acceptance-Report-v0.1.md)
+- [M5-B 原生宿主契约](docs/milestones/M5-B-Native-Host-Contract-v0.1.md) / [验收报告](docs/milestones/M5-B-Acceptance-Report-v0.1.md)
 - [ADR-015：M1-A 场景管线初始实现契约](docs/adr/ADR-015-M1A-Scene-Pipeline.md)
 - [ADR-016：托管 SceneHost 子进程](docs/adr/ADR-016-CSharp-SceneHost.md)
 - [ADR-017：watch 串行重建状态机](docs/adr/ADR-017-Watch-Serial-Rebuild.md)
@@ -195,6 +197,7 @@ dotnet publish src/GloamingLegend.Cli/GloamingLegend.Cli.csproj -c Release -r wi
 - [ADR-027：代码→模型 provenance 与 opaque 标记](docs/adr/ADR-027-Code-to-Model-Provenance.md)
 - [ADR-028：快照安全、命令审计与 AI 写生成物护栏](docs/adr/ADR-028-Snapshot-Safety-AI-Guardrails.md)
 - [ADR-029：原生 draft 渲染核心](docs/adr/ADR-029-Native-Draft-Renderer.md)
+- [ADR-030：原生视口宿主与保真/草稿切换](docs/adr/ADR-030-Native-Host-Switch.md)
 - [D21 版权署名与标识拍板记录](docs/D21-Copyright-Identity-Open-Decisions.md)
 
 ## 命名与包

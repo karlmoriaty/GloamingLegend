@@ -31,6 +31,7 @@
     { "path": "src/GloamingLegend.NativePreview/NativeBenchmark.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.NativePreview/PngWriter.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.NativePreview.Smoke/Program.cs", "kind": "csharp" },
+    { "path": "apps/GloamingLegend.Desktop/NativeViewportHost.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriter.cs", "kind": "csharp" },
