@@ -113,3 +113,11 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   .telemetry-label, .telemetry .mono { display: none; }
   .frame-tl, .frame-br { display: none; }
 }
+.app-shell.drift-mode { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.app-shell.drift-mode .inspector,
+.app-shell.drift-mode .viewport-meta,
+.app-shell.drift-mode .telemetry,
+.app-shell.drift-mode .frame-corner,
+.app-shell.drift-mode .loading-cover,
+.app-shell.drift-mode .error-cover { display: none; }
+.app-shell.drift-mode .viewport-shell { grid-column: 1; grid-row: 1; }

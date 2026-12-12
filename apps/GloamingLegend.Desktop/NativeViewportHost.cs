@@ -1,5 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using GloamingLegend.NativePreview;
@@ -22,6 +23,8 @@ public sealed class NativeViewportHost : HwndHost
     private string? _pendingScene;
     private bool _dragging;
     private System.Numerics.Vector2 _lastMouse;
+    private TaskCompletionSource<string?>? _capture;
+    private string? _capturePath;
     private bool _firstFrame;
     private string? _error;
 
@@ -44,10 +47,21 @@ public sealed class NativeViewportHost : HwndHost
 
     public void Dolly(float delta) => _renderer?.DollyCamera(delta);
 
+    public Task<string?> CaptureScreenshotAsync(string path)
+    {
+        var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (this)
+        {
+            _capture = completion;
+            _capturePath = path;
+        }
+        return completion.Task;
+    }
+
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
         if (_thread is null) StartWindowThread();
-        if (!_windowReady.Wait(TimeSpan.FromSeconds(8)) || _handle == 0)
+        if (!_windowReady.Wait(TimeSpan.FromSeconds(20)) || _handle == 0)
         {
             _error ??= "Native window did not start.";
             throw new InvalidOperationException(_error);
@@ -106,8 +120,6 @@ public sealed class NativeViewportHost : HwndHost
                         ContextFlags.ForwardCompatible, new APIVersion(3, 3)),
                 };
                 _window = Window.Create(options);
-                _handle = _window.Handle;
-                _windowReady.Set();
                 _window.Load += OnWindowLoad;
                 _window.Render += OnWindowRender;
                 _window.Run();
@@ -129,6 +141,8 @@ public sealed class NativeViewportHost : HwndHost
     private void OnWindowLoad()
     {
         if (_window is null) return;
+        _handle = _window.Handle;
+        _windowReady.Set();
         _gl = _window.CreateOpenGL();
         _renderer = new NativePreviewRenderer(_gl);
         if (!string.IsNullOrEmpty(_scenePath)) _pendingScene = _scenePath;
@@ -180,6 +194,28 @@ public sealed class NativeViewportHost : HwndHost
         }
         var size = _window.FramebufferSize;
         _renderer.Render((uint)Math.Max(1, size.X), (uint)Math.Max(1, size.Y), delta * 1000);
+        TaskCompletionSource<string?>? capture;
+        string? capturePath;
+        lock (this)
+        {
+            capture = _capture;
+            capturePath = _capturePath;
+            _capture = null;
+            _capturePath = null;
+        }
+        if (capture is not null && capturePath is not null)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(capturePath))!);
+                _renderer.SaveScreenshot(capturePath, (uint)Math.Max(1, size.X), (uint)Math.Max(1, size.Y));
+                capture.SetResult(capturePath);
+            }
+            catch (Exception exception)
+            {
+                capture.SetException(exception);
+            }
+        }
         if (!_firstFrame)
         {
             _firstFrame = true;

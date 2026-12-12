@@ -1,6 +1,6 @@
-# M5-C 双后端漂移检测契约 v0.1（待确认）
+# M5-C 双后端漂移检测契约 v0.1（已确认）
 
-> 状态：**待作者确认**
+> 状态：**作者已确认（M5C-01～M5C-10 = A，2026-12-12）**
 > 上游：PRD F13、ADR-3、R8、M5-A/M5-B
 > 分支：`m5-c-drift-detection`
 > 估算：≈36h（F13 30h + 20% 缓冲）
@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | M5C-01 | 入口 | Desktop 命令面板“双后端漂移检测” + `--drift-smoke`（本地/GPU 基准机）；CI 只编译+单测 |
 | M5C-02 | 固定相机 | viewer `?drift=1` 关闭 OrbitControls 并隐藏 HTML HUD/telemetry；原生使用同一 GLB `camera-main`；捕获期间不改变相机/窗口尺寸 |
-| M5C-03 | 捕获 | WebView2 `CapturePreviewAsync(Png)`；原生 renderer 输出 PNG；两者必须同像素尺寸，尺寸不一致直接失败并写报告 |
+| M5C-03 | 捕获 | WebView2 `CapturePreviewAsync(Png)`；原生 renderer 输出 PNG；同纵横比 DPI 尺寸差把 faithful 降采样到 native 尺寸，纵横比差 >0.02 直接失败并写报告 |
 | M5C-04 | 差异算法 | 逐像素 RGB 平均绝对差 /255 *100 = `meanDiffPercent`；同时记录 `changedPixelRatio`（通道差>5.1 的像素比例）；**>5% 告警** |
 | M5C-05 | 报告 | `artifacts/m5/drift-report.json`：时间、scene、camera、viewport、backend、meanDiffPercent、changedPixelRatio、threshold=5、warning、两张 PNG 路径；PNG 为 `drift-faithful.png`/`drift-native.png` |
 | M5C-06 | UI | 结果 >5% 时显示视口上方琥珀横幅“双后端漂移 >5%”并链接报告；不自动弹窗；≤5% 状态栏显示“漂移 X% ≤5%” |

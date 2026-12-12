@@ -15,6 +15,7 @@ public sealed record DesktopOptions
     public bool SmokeTest { get; init; }
     public bool EditorSmokeTest { get; init; }
     public bool NativeHostSmoke { get; init; }
+    public bool DriftSmoke { get; init; }
     public string? SmokeLogPath { get; init; }
 
     public static DesktopOptions Parse(string[] args)
@@ -28,6 +29,7 @@ public sealed record DesktopOptions
         var smoke = false;
         var editorSmoke = false;
         var nativeHostSmoke = false;
+        var driftSmoke = false;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -55,6 +57,9 @@ public sealed record DesktopOptions
                     break;
                 case "--native-host-smoke":
                     nativeHostSmoke = true;
+                    break;
+                case "--drift-smoke":
+                    driftSmoke = true;
                     break;
                 case "--smoke-log":
                     smokeLog = Next(args, ref index, "--smoke-log");
@@ -101,6 +106,7 @@ public sealed record DesktopOptions
             SmokeTest = smoke,
             EditorSmokeTest = editorSmoke,
             NativeHostSmoke = nativeHostSmoke,
+            DriftSmoke = driftSmoke,
             SmokeLogPath = smokeLog is null ? null : Path.GetFullPath(smokeLog),
         };
     }

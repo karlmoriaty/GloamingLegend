@@ -64,6 +64,9 @@
 - 新增 `NativeViewportHost`：WPF HwndHost 延迟创建 + Silk.NET GL 上下文、airspace 隐藏 WPF HUD、Resize/DPI、鼠标 orbit/dolly、WebView2 失败回退。
 - Desktop 保真/草稿分段切换 **851ms <1s**；草稿徽标与 `--native-host-smoke`；`--editor-smoke` 回归 PASS。
 - 新增 ADR-030 与 M5-B 验收报告；SPDX 36 文件。
+- 新增 viewer `?drift=1` 固定相机/隐藏 HTML UI；WebView2 `CapturePreviewAsync` + 原生截图桥。
+- 新增 `DriftAnalyzer`（StbImageSharp）与 `--drift-smoke`：DPI 同纵横比归一、mean RGB 差、5% 告警、JSON/PNG 报告；本机 **14.412% warning=True**。
+- 新增 Desktop 命令“双后端漂移检测”与琥珀告警横幅；ADR-031 与 M5-C 验收报告；SPDX 37 文件。
 
 ### BREAKING
 

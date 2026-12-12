@@ -42,6 +42,7 @@ type GloamingWindow = Window & {
 export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
+  const driftMode = new URLSearchParams(window.location.search).has("drift");
   const [quality, setQuality] = useState<QualityTier>("high");
   const [cameraId, setCameraId] = useState("camera-main");
   const [reloadKey, setReloadKey] = useState(0);
@@ -67,7 +68,7 @@ export function App() {
       sceneUrl,
       quality,
       cameraNodeId: cameraId,
-      controls: true,
+      controls: !driftMode,
       ...(backendPreference ? { backend: backendPreference } : {}),
       onNodePick: (nodeId) => {
         (window as GloamingWindow).chrome?.webview?.postMessage({ type: "node-pick", nodeId });
@@ -110,7 +111,7 @@ export function App() {
       experience.current?.dispose();
       experience.current = null;
     };
-  }, [data, cameraId, reloadKey]);
+  }, [data, cameraId, reloadKey, driftMode]);
 
   useEffect(() => {
     experience.current?.setQuality(quality);
@@ -141,7 +142,7 @@ export function App() {
   const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${driftMode ? " drift-mode" : ""}`}>
       <aside className="inspector">
         <header className="masthead">
           <div className="mark" aria-hidden="true">
