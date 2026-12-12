@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\GloamingLegend.Designer\GloamingLegend.Designer.csproj" />
     <ProjectReference Include="..\..\src\GloamingLegend.Safety\GloamingLegend.Safety.csproj" />
     <ProjectReference Include="..\..\src\GloamingLegend.NativePreview\GloamingLegend.NativePreview.csproj" />
+    <ProjectReference Include="..\..\src\GloamingLegend.Assets\GloamingLegend.Assets.csproj" />
   </ItemGroup>
 
   <Target Name="CopyPreviewPayload" AfterTargets="Build">

@@ -67,6 +67,9 @@
 - 新增 viewer `?drift=1` 固定相机/隐藏 HTML UI；WebView2 `CapturePreviewAsync` + 原生截图桥。
 - 新增 `DriftAnalyzer`（StbImageSharp）与 `--drift-smoke`：DPI 同纵横比归一、mean RGB 差、5% 告警、JSON/PNG 报告；本机 **14.412% warning=True**。
 - 新增 Desktop 命令“双后端漂移检测”与琥珀告警横幅；ADR-031 与 M5-C 验收报告；SPDX 37 文件。
+- 新增 `GloamingLegend.Assets`：`assets/library/assets.json`、UUID-v5 风格 GUID、SHA-256、GLB/自包含 glTF 导入与幂等 manifest；100 资产导入无冲突。
+- 新增 `GeometryRef.assetId`（schema 可选）与 `GL6001` 缺失引用；exporter/build/watch/guard 通过 resolver 解析资产。
+- 新增 CLI `asset import|list|verify` 与 Desktop `AssetBrowserWindow`；Assets 4/4、CLI 35/35、Desktop 11/11；ADR-032 与 M6-A 验收报告；SPDX 40 文件。
 
 ### BREAKING
 

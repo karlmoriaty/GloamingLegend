@@ -252,6 +252,12 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "gloaminglegend.assets": {
+        "type": "Project",
+        "dependencies": {
+          "GloamingLegend.SceneModel": "[1.0.0, )"
+        }
+      },
       "gloaminglegend.designer": {
         "type": "Project",
         "dependencies": {
@@ -262,6 +268,7 @@
       "gloaminglegend.desktop": {
         "type": "Project",
         "dependencies": {
+          "GloamingLegend.Assets": "[1.0.0, )",
           "GloamingLegend.Designer": "[1.0.0, )",
           "GloamingLegend.Editor": "[1.0.0, )",
           "GloamingLegend.NativePreview": "[1.0.0, )",

@@ -1,0 +1,237 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using GloamingLegend.SceneModel;
+
+namespace GloamingLegend.Assets;
+
+public sealed record AssetRecord(
+    string Id,
+    string Name,
+    string Kind,
+    string RelativePath,
+    string Sha256,
+    long Size,
+    DateTimeOffset ImportedAt);
+
+public sealed class AssetException : Exception
+{
+    public AssetException(string code, string message, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Code = code;
+    }
+
+    public string Code { get; }
+}
+
+public sealed class AssetLibrary
+{
+    private const string ManifestName = "assets.json";
+
+    public AssetLibrary(string rootDirectory)
+    {
+        RootDirectory = Path.GetFullPath(rootDirectory);
+        ManifestPath = Path.Combine(RootDirectory, ManifestName);
+        GlbDirectory = Path.Combine(RootDirectory, "glb");
+    }
+
+    public string RootDirectory { get; }
+    public string ManifestPath { get; }
+    public string GlbDirectory { get; }
+
+    public static string? FindRoot(string startDirectory)
+    {
+        var directory = new DirectoryInfo(Path.GetFullPath(startDirectory));
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "assets", "library");
+            if (File.Exists(Path.Combine(candidate, ManifestName)) || Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+            directory = directory.Parent;
+        }
+        return null;
+    }
+
+    public static Func<string, string?> CreateResolver(string? rootDirectory)
+    {
+        if (rootDirectory is null) return _ => null;
+        var library = new AssetLibrary(rootDirectory);
+        return library.ResolvePath;
+    }
+
+    public IReadOnlyList<AssetRecord> Load()
+    {
+        if (!File.Exists(ManifestPath)) return [];
+        using var document = JsonDocument.Parse(File.ReadAllText(ManifestPath));
+        var root = document.RootElement;
+        if (!root.TryGetProperty("assets", out var assets)) return [];
+        return assets.EnumerateArray().Select(ReadRecord).ToList();
+    }
+
+    public AssetRecord? Find(string assetId)
+    {
+        return Load().FirstOrDefault(record =>
+            string.Equals(record.Id, assetId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public string? ResolvePath(string assetId)
+    {
+        var record = Find(assetId);
+        if (record is null) return null;
+        var path = Path.Combine(RootDirectory, record.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(path) ? path : null;
+    }
+
+    public IReadOnlyList<AssetRecord> Import(IEnumerable<string> sourcePaths)
+    {
+        var records = Load().ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
+        var imported = new List<AssetRecord>();
+        foreach (var source in sourcePaths.Select(Path.GetFullPath))
+        {
+            if (!File.Exists(source)) throw new AssetException("GL6002", $"Asset '{source}' was not found.");
+            var extension = Path.GetExtension(source).ToLowerInvariant();
+            if (extension is not (".glb" or ".gltf"))
+            {
+                throw new AssetException("GL6002", $"Unsupported asset format '{extension}'; import GLB or self-contained glTF.");
+            }
+            ValidateGltf(source, extension);
+            var name = Path.GetFileName(source);
+            var id = CreateGuid(name);
+            var relativePath = $"glb/{id}/{name}";
+            var destination = Path.Combine(RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(destination) && !records.ContainsKey(id))
+            {
+                throw new AssetException("GL6003", $"Asset destination '{relativePath}' exists without a manifest record.");
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var bytes = File.ReadAllBytes(source);
+            var hash = Sha256(bytes);
+            if (records.TryGetValue(id, out var existing)
+                && string.Equals(existing.Sha256, hash, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(destination))
+            {
+                imported.Add(existing);
+                continue;
+            }
+            WriteAtomically(destination, bytes);
+            var record = new AssetRecord(id, Path.GetFileNameWithoutExtension(name), extension[1..],
+                relativePath.Replace('\\', '/'), hash, bytes.LongLength, DateTimeOffset.UtcNow);
+            records[id] = record;
+            imported.Add(record);
+        }
+        Save(records.Values);
+        return imported;
+    }
+
+    public IReadOnlyList<string> Verify(SceneDocument scene)
+    {
+        var records = Load().ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
+        var issues = new List<string>();
+        foreach (var node in scene.Nodes)
+        {
+            if (node.Geometry is not { Kind: GeometryKind.External } geometry) continue;
+            if (string.IsNullOrWhiteSpace(geometry.AssetId)) continue;
+            if (!records.TryGetValue(geometry.AssetId, out var record) || ResolvePath(record.Id) is null)
+            {
+                issues.Add($"GL6001: node '{node.Id}' references missing asset '{geometry.AssetId}'.");
+            }
+        }
+        return issues;
+    }
+
+    private void Save(IEnumerable<AssetRecord> records)
+    {
+        var sorted = records.OrderBy(record => record.Id, StringComparer.Ordinal).ToList();
+        var text = new StringBuilder();
+        text.AppendLine("{");
+        text.AppendLine("  \"version\": 1,");
+        text.AppendLine("  \"assets\": [");
+        for (var index = 0; index < sorted.Count; index++)
+        {
+            var record = sorted[index];
+            text.Append("    {");
+            text.Append($"\"id\":\"{Escape(record.Id)}\",");
+            text.Append($"\"name\":\"{Escape(record.Name)}\",");
+            text.Append($"\"kind\":\"{Escape(record.Kind)}\",");
+            text.Append($"\"path\":\"{Escape(record.RelativePath)}\",");
+            text.Append($"\"sha256\":\"{record.Sha256}\",");
+            text.Append($"\"size\":{record.Size},");
+            text.Append($"\"importedAt\":\"{record.ImportedAt:O}\"");
+            text.Append(index == sorted.Count - 1 ? "}\n" : "},\n");
+        }
+        text.AppendLine("  ]");
+        text.AppendLine("}");
+        WriteAtomically(ManifestPath, Encoding.UTF8.GetBytes(text.ToString()));
+    }
+
+    private static AssetRecord ReadRecord(JsonElement element)
+    {
+        return new AssetRecord(
+            element.GetProperty("id").GetString() ?? string.Empty,
+            element.GetProperty("name").GetString() ?? string.Empty,
+            element.GetProperty("kind").GetString() ?? "glb",
+            element.GetProperty("path").GetString() ?? string.Empty,
+            element.GetProperty("sha256").GetString() ?? string.Empty,
+            element.GetProperty("size").GetInt64(),
+            element.GetProperty("importedAt").GetDateTimeOffset());
+    }
+
+    private static void ValidateGltf(string path, string extension)
+    {
+        if (extension != ".gltf") return;
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        foreach (var section in new[] { "buffers", "images" })
+        {
+            if (!document.RootElement.TryGetProperty(section, out var items)) continue;
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.TryGetProperty("uri", out var uri)
+                    && uri.GetString() is { } value
+                    && !value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AssetException("GL6002", $"glTF '{path}' has external {section} URI '{value}'.");
+                }
+            }
+        }
+    }
+
+    private static string CreateGuid(string fileName)
+    {
+        var hash = SHA1.HashData(Encoding.UTF8.GetBytes("gloaming-assets:" + fileName.ToLowerInvariant()));
+        var bytes = new byte[16];
+        Array.Copy(hash, bytes, bytes.Length);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes).ToString("D");
+    }
+
+    private static string Sha256(byte[] bytes) =>
+        Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private static void WriteAtomically(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporary, bytes);
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    private static string Escape(string value)
+    {
+        return value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+    }
+}

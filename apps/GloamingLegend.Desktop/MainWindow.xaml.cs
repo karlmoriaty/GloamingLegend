@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using GloamingLegend.Designer;
 using GloamingLegend.Editor;
 using GloamingLegend.Safety;
+using GloamingLegend.Assets;
 using GloamingLegend.Editor.Commands;
 using GloamingLegend.SceneModel;
 using Microsoft.Web.WebView2.Core;
@@ -999,6 +1000,15 @@ public partial class MainWindow : Window
     private void OnRailSceneClicked(object sender, RoutedEventArgs e)
     {
         SceneSearch.Focus();
+    }
+
+    private void OnRailAssetsClicked(object sender, RoutedEventArgs e)
+    {
+        var sceneDirectory = Path.GetDirectoryName(Path.GetFullPath(_options.ScenePath))!;
+        var root = AssetLibrary.FindRoot(sceneDirectory)
+            ?? Path.Combine(sceneDirectory, "assets", "library");
+        var window = new AssetBrowserWindow(root) { Owner = this };
+        window.ShowDialog();
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)

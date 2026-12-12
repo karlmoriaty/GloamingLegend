@@ -429,6 +429,47 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
+    public void AssetImportListAndVerify()
+    {
+        using var directory = new TempDirectory();
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var first = Path.Combine(directory.FullName, "first.glb");
+        var second = Path.Combine(directory.FullName, "second.glb");
+        File.WriteAllBytes(first, glb);
+        File.WriteAllBytes(second, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+
+        var import = RunCli("asset", "import", first, second, "--library", library);
+        Assert.Equal(0, import.Exit);
+        Assert.Contains("Imported: 2", import.Stdout, StringComparison.Ordinal);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+        var list = RunCli("asset", "list", "--library", library);
+        Assert.Equal(0, list.Exit);
+        Assert.Contains(id, list.Stdout, StringComparison.Ordinal);
+
+        var scenePath = Path.Combine(directory.FullName, "scene.json");
+        SceneJsonSerializer.Save(new SceneBuilder("scene", "Scene")
+            .Node("prop", "Prop", NodeKind.Mesh, node => node.External("first.glb").AssetId(id))
+            .Build(), scenePath);
+        var verify = RunCli("asset", "verify", scenePath, "--library", library);
+        Assert.Equal(0, verify.Exit);
+        Assert.Contains("Asset references OK", verify.Stdout, StringComparison.Ordinal);
+
+        var missingPath = Path.Combine(directory.FullName, "missing.json");
+        SceneJsonSerializer.Save(new SceneBuilder("missing", "Missing")
+            .Node("prop", "Prop", NodeKind.Mesh, node => node
+                .External("first.glb")
+                .AssetId("00000000-0000-0000-0000-000000000000"))
+            .Build(), missingPath);
+        var missing = RunCli("asset", "verify", missingPath, "--library", library);
+        Assert.Equal(1, missing.Exit);
+        Assert.Contains("GL6001", missing.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BuildRequiresOutputOption()
     {
         var (exit, _, _) = RunCli("build", SamplePath);

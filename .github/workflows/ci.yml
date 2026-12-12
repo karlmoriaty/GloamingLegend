@@ -36,7 +36,7 @@ jobs:
         env:
           GLOAMING_WATCH_LOG_DIR: ${{ github.workspace }}/artifacts/watch-managed-logs
         run: |
-          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop", "Editor", "Designer", "Safety", "NativePreview")
+          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop", "Editor", "Designer", "Safety", "NativePreview", "Assets")
           foreach ($name in $projects) {
             dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
               --settings tests/coverlet.runsettings `

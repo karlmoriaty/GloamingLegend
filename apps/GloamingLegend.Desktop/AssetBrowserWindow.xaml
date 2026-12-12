@@ -1,0 +1,48 @@
+<Window x:Class="GloamingLegend.Desktop.AssetBrowserWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="资产浏览器" Width="860" Height="600"
+        WindowStyle="None" ResizeMode="NoResize"
+        Background="{StaticResource InkBrush}"
+        WindowStartupLocation="CenterOwner"
+        MouseLeftButtonDown="OnTitleBarMouseDown">
+    <Border BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="40" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="48" />
+            </Grid.RowDefinitions>
+            <Border Background="{StaticResource AppBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
+                <Grid Margin="12,0">
+                    <TextBlock Text="资产浏览器" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Content="×" Width="30" Height="24" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnCloseClicked" />
+                </Grid>
+            </Border>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="340" />
+                    <ColumnDefinition Width="1" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="AssetList" Grid.Column="0" Background="{StaticResource PanelBrush}" BorderThickness="0"
+                         SelectionChanged="OnAssetSelected" />
+                <Border Grid.Column="1" Background="{StaticResource LineBrush}" />
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16,12">
+                        <TextBlock x:Name="DetailTitle" Text="选择资产" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock x:Name="DetailMeta" Margin="0,6,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DetailPath" Margin="0,14,0,0" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+            <Border Grid.Row="2" Background="{StaticResource AppBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0">
+                    <Button Content="导入资产" Margin="0,0,8,0" Click="OnImportClicked" />
+                    <Button Content="刷新" Margin="0,0,8,0" Click="OnRefreshClicked" />
+                    <Button Content="关闭" Click="OnCloseClicked" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 using System.Globalization;
 using System.Security.Cryptography;
+using GloamingLegend.Assets;
 using GloamingLegend.Gltf;
 using GloamingLegend.Safety;
 using GloamingLegend.SceneModel;
@@ -253,7 +254,9 @@ internal static class SafetyCli
             throw new ArgumentException("guard rebuild-check requires a scene file and --expected-glb <sha256>.");
         }
         var document = GloamingCli.LoadScene(scenePath, cacheDirectory, timeoutSeconds);
-        var bytes = GltfExporter.Export(document, Path.GetDirectoryName(Path.GetFullPath(scenePath)));
+        var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(scenePath))!;
+        var bytes = GltfExporter.Export(document, sourceDirectory,
+            AssetLibrary.CreateResolver(AssetLibrary.FindRoot(sourceDirectory)));
         var actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         output.WriteLine($"Actual GLB SHA-256: {actual}");
         if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))

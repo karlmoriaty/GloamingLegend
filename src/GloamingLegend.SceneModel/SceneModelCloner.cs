@@ -40,6 +40,7 @@ internal static class SceneModelCloner
                 Size = source.Geometry.Size is null ? null : ReadOnlyNumbers(source.Geometry.Size),
                 Radius = source.Geometry.Radius,
                 Segments = source.Geometry.Segments,
+                AssetId = source.Geometry.AssetId,
                 Uri = source.Geometry.Uri,
                 Node = source.Geometry.Node,
             },

@@ -157,6 +157,12 @@
         "resolved": "3.4.0",
         "contentHash": "Iy22JopynbOJ32vA0lBhFEzGi65GQJBuJHYBYRBpydrDpNoTiHnjIXfA65Gu+8qsOr/ZEoIF8r9aHCgAXuO6DA=="
       },
+      "gloaminglegend.assets": {
+        "type": "Project",
+        "dependencies": {
+          "GloamingLegend.SceneModel": "[1.0.0, )"
+        }
+      },
       "gloaminglegend.designer": {
         "type": "Project",
         "dependencies": {

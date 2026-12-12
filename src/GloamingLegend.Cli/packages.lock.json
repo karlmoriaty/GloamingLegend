@@ -57,6 +57,12 @@
           "SharpGLTF.Runtime": "1.0.7"
         }
       },
+      "gloaminglegend.assets": {
+        "type": "Project",
+        "dependencies": {
+          "GloamingLegend.SceneModel": "[1.0.0, )"
+        }
+      },
       "gloaminglegend.budget": {
         "type": "Project"
       },

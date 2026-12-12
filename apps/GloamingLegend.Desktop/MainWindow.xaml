@@ -105,7 +105,7 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <Button Style="{StaticResource RailButton}" Content="场景" Click="OnRailSceneClicked" Foreground="{StaticResource AmberBrush}" />
-                        <Button Style="{StaticResource RailButton}" Content="资产" IsEnabled="False" />
+                        <Button Style="{StaticResource RailButton}" Content="资产" Click="OnRailAssetsClicked" />
                         <Button Style="{StaticResource RailButton}" Content="构建" IsEnabled="False" />
                         <Button Style="{StaticResource RailButton}" Content="作业" IsEnabled="False" />
                         <Button Style="{StaticResource RailButton}" Content="审计" IsEnabled="False" />
