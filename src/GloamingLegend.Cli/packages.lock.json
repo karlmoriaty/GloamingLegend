@@ -63,6 +63,9 @@
           "GloamingLegend.SceneModel": "[1.0.0, )"
         }
       },
+      "gloaminglegend.blender": {
+        "type": "Project"
+      },
       "gloaminglegend.budget": {
         "type": "Project"
       },
