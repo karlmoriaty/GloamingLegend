@@ -117,6 +117,45 @@ public sealed class AssetLibraryTests
         Assert.Contains("web", Assert.Single(result.Record!.Variants!).Profile);
     }
 
+    [Fact]
+    public void TextureInspectorParsesReport()
+    {
+        if (!NodeAvailable()) return;
+        using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-textures.mjs"), """
+            import { writeFileSync } from "node:fs";
+            const args = process.argv.slice(2);
+            const report = args[args.indexOf("--report") + 1];
+            writeFileSync(report, JSON.stringify({
+              input: "x",
+              maxSize: 4096,
+              textures: [{ index: 0, name: "t", mimeType: "image/png", width: 4096, height: 4096, bytes: 100, sha256: "ab", slots: ["baseColorTexture"] }],
+              duplicateGroups: [],
+              warnings: [{ code: "GL8001", message: "big", texture: 0 }],
+              summary: { count: 1, totalBytes: 100, uniqueBytes: 100, duplicateGroups: 0, warningCount: 1 }
+            }) + "\n");
+            """);
+
+        var source = Path.Combine(directory.FullName, "textured.glb");
+        File.WriteAllBytes(source, GltfExporter.Export(new SceneBuilder("tex", "Tex")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build()));
+        var library = new AssetLibrary(Path.Combine(directory.FullName, "assets", "library"));
+        var asset = Assert.Single(library.Import([source]));
+        var tool = AssetLibrary.FindRepositoryTool(library.RootDirectory, "asset-textures.mjs");
+        Assert.NotNull(tool);
+
+        var result = AssetTextureInspector.Inspect(library, asset.Id, tool!);
+        Assert.False(result.Skipped, result.Error);
+        var report = Assert.IsType<AssetTextureReport>(result.Report);
+        Assert.Equal(1, report.Count);
+        Assert.Equal(4096, Assert.Single(report.Textures).Width);
+        Assert.Equal("GL8001", Assert.Single(report.Warnings).Code);
+        Assert.NotNull(result.RawJson);
+    }
+
     private static bool NodeAvailable()
     {
         try

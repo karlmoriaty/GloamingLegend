@@ -245,6 +245,15 @@ jobs:
           node tools/asset-visual-check.mjs --original artifacts/first.glb --optimized artifacts/m4/designer.glb --output artifacts/m6-c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Texture governance report
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6-d | Out-Null
+          node tools/asset-textures.mjs --input artifacts/m6/interior.original.glb --report artifacts/m6-d/interior-textures.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content artifacts/m6-d/interior-textures.json | ConvertFrom-Json
+          Write-Host ("Textures: {0}, total {1} bytes, warnings {2}" -f $report.summary.count, $report.summary.totalBytes, $report.summary.warningCount)
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -377,4 +386,5 @@ jobs:
             artifacts/m4/**
             artifacts/m6/**
             artifacts/m6-c/**
+            artifacts/m6-d/**
           if-no-files-found: error

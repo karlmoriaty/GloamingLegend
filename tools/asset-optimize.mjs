@@ -7,12 +7,16 @@ import { MeshoptEncoder } from "meshoptimizer";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+const SUPPORTED_TEXTURE_FORMATS = new Set(["jpeg", "png", "webp", "avif"]);
+
 const args = process.argv.slice(2);
 let input;
 let output;
 let profile = "web";
 let ktx2 = false;
 let report;
+let textureMax;
+let textureFormat;
 for (let index = 0; index < args.length; index += 1) {
   switch (args[index]) {
     case "--input":
@@ -27,6 +31,12 @@ for (let index = 0; index < args.length; index += 1) {
     case "--ktx2":
       ktx2 = true;
       break;
+    case "--texture-max":
+      textureMax = Number(args[++index]);
+      break;
+    case "--texture-format":
+      textureFormat = args[++index];
+      break;
     case "--report":
       report = args[++index];
       break;
@@ -35,6 +45,12 @@ for (let index = 0; index < args.length; index += 1) {
   }
 }
 if (!input || !output) throw new Error("--input and --output are required.");
+if (textureMax !== undefined && (!Number.isInteger(textureMax) || textureMax <= 0)) {
+  throw new Error("--texture-max requires a positive integer.");
+}
+if (textureFormat !== undefined && !SUPPORTED_TEXTURE_FORMATS.has(textureFormat)) {
+  throw new Error(`--texture-format must be one of ${[...SUPPORTED_TEXTURE_FORMATS].join(", ")}.`);
+}
 
 const inputPath = resolve(input);
 const outputPath = resolve(output);
@@ -50,13 +66,30 @@ await document.transform(
   instance(),
 );
 
+let textureCompression;
 if (ktx2) {
+  console.warn("KTX2 is not supported by @gltf-transform/functions textureCompress; --ktx2 degraded.");
+}
+if (textureMax !== undefined || textureFormat !== undefined) {
+  const targetFormat = textureFormat ?? "webp";
   const textures = document.getRoot().listTextures();
-  if (textures.length > 0) {
+  if (textures.length === 0) {
+    textureCompression = { applied: false, targetFormat, maxSize: textureMax ?? null, reason: "no textures" };
+  } else {
     try {
-      await document.transform(textureCompress({ targetFormat: "ktx2", resize: [2048, 2048] }));
+      const { default: sharp } = await import("sharp");
+      const options = { encoder: sharp, targetFormat };
+      if (textureMax !== undefined) options.resize = [textureMax, textureMax];
+      await document.transform(textureCompress(options));
+      textureCompression = { applied: true, targetFormat, maxSize: textureMax ?? null };
     } catch (error) {
-      console.warn(`KTX2 compression skipped: ${error instanceof Error ? error.message : error}`);
+      console.warn(`Texture compression skipped: ${error instanceof Error ? error.message : error}`);
+      textureCompression = {
+        applied: false,
+        targetFormat,
+        maxSize: textureMax ?? null,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 }
@@ -74,6 +107,7 @@ const payload = {
   ratio: Number(ratio.toFixed(4)),
   reductionPercent: Number(((1 - ratio) * 100).toFixed(2)),
   ktx2,
+  textureCompression: textureCompression ?? null,
 };
 if (report) {
   const reportPath = resolve(report);

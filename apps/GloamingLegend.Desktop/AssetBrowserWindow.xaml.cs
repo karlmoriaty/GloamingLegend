@@ -10,6 +10,7 @@ namespace GloamingLegend.Desktop;
 public partial class AssetBrowserWindow : Window
 {
     private readonly AssetLibrary _library;
+    private readonly Dictionary<string, string> _textureSummaries = new(StringComparer.OrdinalIgnoreCase);
 
     public AssetBrowserWindow(string libraryRoot)
     {
@@ -20,6 +21,7 @@ public partial class AssetBrowserWindow : Window
 
     private void Refresh()
     {
+        _textureSummaries.Clear();
         AssetList.Items.Clear();
         foreach (var asset in _library.Load())
         {
@@ -39,7 +41,8 @@ public partial class AssetBrowserWindow : Window
         if (AssetList.SelectedItem is not ListBoxItem { Tag: AssetRecord asset }) return;
         DetailTitle.Text = asset.Name;
         DetailMeta.Text =
-            $"GUID {asset.Id}  ·  {asset.Kind}  ·  {asset.Size} bytes  ·  {asset.ImportedAt:O}\n{VariantSummary(asset)}";
+            $"GUID {asset.Id}  ·  {asset.Kind}  ·  {asset.Size} bytes  ·  {asset.ImportedAt:O}\n" +
+            $"{VariantSummary(asset)}\n{TextureSummary(asset)}";
         DetailPath.Text = asset.RelativePath;
     }
 
@@ -64,6 +67,27 @@ public partial class AssetBrowserWindow : Window
     }
 
     private void OnRefreshClicked(object sender, RoutedEventArgs e) => Refresh();
+
+    private string TextureSummary(AssetRecord asset)
+    {
+        var key = $"{asset.Id}:{asset.Size}";
+        if (_textureSummaries.TryGetValue(key, out var cached)) return cached;
+        var tool = AssetLibrary.FindRepositoryTool(_library.RootDirectory, "asset-textures.mjs");
+        string summary;
+        if (tool is null)
+        {
+            summary = "纹理：检查不可用（工具缺失）";
+        }
+        else
+        {
+            var result = AssetTextureInspector.Inspect(_library, asset.Id, tool);
+            summary = result is { Skipped: false, Report: not null }
+                ? $"纹理：{result.Report.Count} · {result.Report.TotalBytes / 1024.0:0.#} KiB · 告警 {result.Report.WarningCount}"
+                : $"纹理：检查跳过（{result.Error}）";
+        }
+        _textureSummaries[key] = summary;
+        return summary;
+    }
 
     private static string VariantSummary(AssetRecord asset)
     {

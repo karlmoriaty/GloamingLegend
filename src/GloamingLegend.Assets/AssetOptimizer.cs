@@ -19,7 +19,9 @@ public static class AssetOptimizer
         string assetId,
         string profile,
         bool ktx2,
-        string nodeToolPath)
+        string nodeToolPath,
+        int? textureMax = null,
+        string? textureFormat = null)
     {
         var source = library.ResolvePath(assetId);
         if (source is null)
@@ -44,6 +46,16 @@ public static class AssetOptimizer
         startInfo.ArgumentList.Add("--profile");
         startInfo.ArgumentList.Add(profile);
         if (ktx2) startInfo.ArgumentList.Add("--ktx2");
+        if (textureMax is { } max)
+        {
+            startInfo.ArgumentList.Add("--texture-max");
+            startInfo.ArgumentList.Add(max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (textureFormat is not null)
+        {
+            startInfo.ArgumentList.Add("--texture-format");
+            startInfo.ArgumentList.Add(textureFormat);
+        }
 
         try
         {

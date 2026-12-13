@@ -128,12 +128,12 @@ public sealed class AssetLibrary
         return records[assetId];
     }
 
-    public static string? FindRepositoryTool(string startDirectory)
+    public static string? FindRepositoryTool(string startDirectory, string fileName = "asset-optimize.mjs")
     {
         var directory = new DirectoryInfo(Path.GetFullPath(startDirectory));
         while (directory is not null)
         {
-            var candidate = Path.Combine(directory.FullName, "tools", "asset-optimize.mjs");
+            var candidate = Path.Combine(directory.FullName, "tools", fileName);
             if (File.Exists(candidate)) return candidate;
             directory = directory.Parent;
         }
