@@ -67,6 +67,8 @@
     { "path": "tools/asset-optimize.mjs", "kind": "typescript" },
     { "path": "tools/asset-textures.mjs", "kind": "typescript" },
     { "path": "tools/blender-worker.py", "kind": "python" },
+    { "path": "tools/blender-golden-check.mjs", "kind": "typescript" },
+    { "path": "tests/blender-fixtures/generate.py", "kind": "python" },
     { "path": "tools/asset-visual-check.mjs", "kind": "typescript" },
     { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
     { "path": "tools/lib/preview.mjs", "kind": "typescript" },

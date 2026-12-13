@@ -254,6 +254,30 @@ jobs:
           $report = Get-Content artifacts/m6-d/interior-textures.json | ConvertFrom-Json
           Write-Host ("Textures: {0}, total {1} bytes, warnings {2}" -f $report.summary.count, $report.summary.totalBytes, $report.summary.warningCount)
 
+      - name: Cache Blender 4.5 LTS
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\blender
+          key: blender-4.5.10-windows-x64
+
+      - name: Install Blender 4.5 LTS
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\blender | Out-Null
+          Invoke-WebRequest -Uri "https://download.blender.org/release/Blender4.5/blender-4.5.10-windows-x64.zip" -OutFile "C:\blender\blender.zip"
+          Expand-Archive -Path "C:\blender\blender.zip" -DestinationPath "C:\blender" -Force
+          Remove-Item "C:\blender\blender.zip" -Force
+
+      - name: Blender golden recipes
+        shell: pwsh
+        env:
+          GLOAMING_BLENDER: C:\blender\blender-4.5.10-windows-x64\blender.exe
+        run: |
+          node tools/blender-golden-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -387,4 +411,5 @@ jobs:
             artifacts/m6/**
             artifacts/m6-c/**
             artifacts/m6-d/**
+            artifacts/m7-b/**
           if-no-files-found: error
