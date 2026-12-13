@@ -34,7 +34,12 @@ def cube(name, location, scale, mat):
 
 
 def export(name):
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUTPUT, name), export_format="GLB")
+    bpy.ops.export_scene.gltf(
+        filepath=os.path.join(OUTPUT, name),
+        export_format="GLB",
+        export_cameras=True,
+        export_lights=True,
+    )
 
 
 reset()
@@ -67,5 +72,26 @@ cleanup.data.materials.append(unused)
 for index, polygon in enumerate(cleanup.data.polygons):
     polygon.material_index = 1 if index == 1 else 0
 export("material-cleanup.glb")
+
+reset()
+lod_material = material("LodMat", (0.4, 0.4, 0.4))
+bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32)
+lod = bpy.context.object
+lod.name = "LodSphere"
+lod.data.materials.append(lod_material)
+bpy.ops.object.light_add(type="SUN", location=(3, -3, 5))
+bpy.ops.object.camera_add(location=(0, -6, 1.5), rotation=(math.radians(75), 0, 0))
+camera = bpy.context.object
+camera.name = "camera-main"
+bpy.context.scene.camera = camera
+export("lod.glb")
+
+reset()
+bake_material = material("BakeMat", (0.6, 0.3, 0.2))
+bpy.ops.mesh.primitive_cube_add()
+bake = bpy.context.object
+bake.name = "BakeCube"
+bake.data.materials.append(bake_material)
+export("uv-bake.glb")
 
 print("fixtures generated")

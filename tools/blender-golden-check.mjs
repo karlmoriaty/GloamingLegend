@@ -8,7 +8,6 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 
 const root = resolve(import.meta.dirname, "..");
 const fixtures = resolve(root, "tests/blender-fixtures");
-const outputRoot = resolve(root, "artifacts/m7-b/golden");
 const worker = resolve(root, "tools/blender-worker.py");
 
 function findBlender() {
@@ -33,6 +32,7 @@ const cases = [
     input: "normalize.glb",
     recipe: "normalize",
     params: {},
+    outputRoot: "artifacts/m7-b/golden",
     verify: async (document, result) => {
       if (result.metrics?.materials !== 2) throw new Error("normalize: expected 2 materials");
       const names = [...document.getRoot().listNodes(), ...document.getRoot().listMaterials()]
@@ -47,6 +47,7 @@ const cases = [
     input: "boolean.glb",
     recipe: "boolean",
     params: { operation: "union", targets: ["BoxA", "BoxB"] },
+    outputRoot: "artifacts/m7-b/golden",
     verify: async (_document, result) => {
       if (result.metrics?.nonManifold !== 0) throw new Error("boolean: result is non-manifold");
       if (!(result.metrics?.triangles > 0)) throw new Error("boolean: no triangles produced");
@@ -57,11 +58,38 @@ const cases = [
     input: "material-cleanup.glb",
     recipe: "material-cleanup",
     params: {},
+    outputRoot: "artifacts/m7-b/golden",
     verify: async (document, result) => {
       if (result.metrics?.materials !== 1) throw new Error("material-cleanup: expected 1 material");
       if (document.getRoot().listMaterials().length !== 1) {
         throw new Error("material-cleanup: output GLB still has duplicate materials");
       }
+    },
+  },
+  {
+    name: "lod-chain",
+    input: "lod.glb",
+    recipe: "lod-chain",
+    params: { sceneType: "interior" },
+    outputRoot: "artifacts/m7-c/golden",
+    verify: async (_document, result) => {
+      const levels = result.metrics?.lodLevels ?? [];
+      if (levels.length !== 2) throw new Error("lod-chain: expected 2 levels for interior");
+      if (!(levels[0].triangles > 0)) throw new Error("lod-chain: L0 has no triangles");
+      if (levels[1].actualRatio > 0.55) throw new Error(`lod-chain: L1 ratio ${levels[1].actualRatio}`);
+    },
+  },
+  {
+    name: "uv-bake",
+    input: "uv-bake.glb",
+    recipe: "uv-bake",
+    params: { resolution: 512 },
+    outputRoot: "artifacts/m7-c/golden",
+    verify: async (document, result) => {
+      if (!result.metrics?.uvBaked) throw new Error("uv-bake: not baked");
+      if (result.metrics?.bakeResolution !== 512) throw new Error("uv-bake: wrong resolution");
+      if (!(result.metrics?.bakeMean > 0)) throw new Error("uv-bake: empty bake");
+      if (document.getRoot().listTextures().length < 1) throw new Error("uv-bake: texture missing");
     },
   },
 ];
@@ -70,7 +98,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const report = [];
 let failed = false;
 for (const item of cases) {
-  const directory = join(outputRoot, item.name);
+  const directory = join(resolve(root, item.outputRoot ?? "artifacts/m7-b/golden"), item.name);
   rmSync(directory, { recursive: true, force: true });
   mkdirSync(directory, { recursive: true });
   const jobPath = join(directory, "job.json");
@@ -91,7 +119,7 @@ for (const item of cases) {
     execFileSync(
       blender,
       ["--background", "--factory-startup", "--python", worker, "--", "--job", jobPath, "--result", resultPath],
-      { stdio: "pipe", timeout: 300_000 },
+      { stdio: "pipe", timeout: 600_000 },
     );
     const result = JSON.parse(readFileSync(resultPath, "utf8"));
     if (result.status !== "ok") throw new Error(`${item.name}: ${result.error?.code} ${result.error?.message}`);
@@ -105,6 +133,6 @@ for (const item of cases) {
     console.error(`FAIL ${item.name}: ${error instanceof Error ? error.message : error}`);
   }
 }
-mkdirSync(outputRoot, { recursive: true });
-writeFileSync(join(outputRoot, "golden-report.json"), `${JSON.stringify(report, null, 2)}\n`);
+mkdirSync(resolve(root, "artifacts/m7-c"), { recursive: true });
+writeFileSync(resolve(root, "artifacts/m7-c/golden-report.json"), `${JSON.stringify(report, null, 2)}\n`);
 process.exit(failed ? 1 : 0);

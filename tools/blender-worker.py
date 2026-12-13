@@ -4,13 +4,14 @@
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
 import time
 
 ALLOWED_JOB_FIELDS = {"version", "id", "input", "output", "recipe", "params", "cacheKey"}
-SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup"}
+SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake"}
 
 
 class RecipeError(Exception):
@@ -209,6 +210,109 @@ def material_cleanup(params):
         material.name = unique_name(existing, "mat_" + snake_case(material.name.removeprefix("mat_")))
 
 
+def lod_chain(params, input_path, output_path):
+    import bpy
+
+    scene_type = str(params.get("sceneType", "interior")).lower()
+    ratios = {
+        "interior": [1.0, 0.45],
+        "map": [1.0, 0.5, 0.2],
+        "small": [1.0, 0.5],
+    }.get(scene_type)
+    if ratios is None:
+        raise RecipeError("BL7101", f"Unsupported sceneType '{scene_type}'.")
+    source_triangles = sum(mesh_triangles(obj) for obj in mesh_objects())
+    if scene_type == "small" and source_triangles < 500:
+        ratios = [1.0]
+    if source_triangles == 0:
+        raise RecipeError("BL7201", "LOD source has no triangles.")
+    base = output_path[:-4] if output_path.lower().endswith(".glb") else output_path
+    levels = []
+    for index, target_ratio in enumerate(ratios):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=input_path)
+        if target_ratio < 1.0:
+            for obj in mesh_objects():
+                bpy.context.view_layer.objects.active = obj
+                obj.select_set(True)
+                modifier = obj.modifiers.new(name="GloamingLOD", type="DECIMATE")
+                modifier.ratio = target_ratio
+                bpy.ops.object.modifier_apply(modifier=modifier.name)
+        triangles = sum(mesh_triangles(obj) for obj in mesh_objects())
+        level_path = f"{base}.lod{index}.glb"
+        bpy.ops.export_scene.gltf(filepath=level_path, export_format="GLB", export_cameras=True, export_lights=True)
+        levels.append({
+            "name": f"lod{index}",
+            "targetRatio": target_ratio,
+            "actualRatio": round(triangles / source_triangles, 4) if source_triangles else 0,
+            "triangles": triangles,
+            "file": level_path,
+        })
+    hits = sum(1 for level in levels if abs(level["actualRatio"] - level["targetRatio"]) <= 0.05)
+    hit_rate = hits / len(levels) if levels else 0
+    if hit_rate < 0.95:
+        for level in levels:
+            if os.path.exists(level["file"]):
+                os.remove(level["file"])
+        raise RecipeError("BL7201", f"LOD hit rate {hit_rate:.0%} is below 95%.")
+    return levels
+
+
+def uv_bake(params):
+    import bpy
+
+    resolution = int(params.get("resolution", 2048))
+    if resolution < 64 or resolution > 8192:
+        raise RecipeError("BL7202", "resolution must be between 64 and 8192.")
+    bpy.context.scene.render.engine = "CYCLES"
+    bpy.context.scene.cycles.device = "CPU"
+    bpy.context.scene.cycles.samples = 1
+    for obj in mesh_objects():
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.02)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    image = bpy.data.images.new("GloamingBake", width=resolution, height=resolution, alpha=False)
+    for material in bpy.data.materials:
+        if not material.use_nodes or not material.node_tree:
+            continue
+        node = material.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = image
+        material.node_tree.nodes.active = node
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in mesh_objects():
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = mesh_objects()[0]
+    bpy.context.scene.render.bake.use_pass_direct = False
+    bpy.context.scene.render.bake.use_pass_indirect = False
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True, margin=4)
+    image.pack()
+    for material in bpy.data.materials:
+        if not material.use_nodes or not material.node_tree:
+            continue
+        nodes = material.node_tree.nodes
+        bsdf = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+        image_node = next((node for node in nodes if node.type == "TEX_IMAGE" and node.image == image), None)
+        if bsdf is None or image_node is None:
+            continue
+        for link in list(bsdf.inputs["Base Color"].links):
+            material.node_tree.links.remove(link)
+        material.node_tree.links.new(image_node.outputs["Color"], bsdf.inputs["Base Color"])
+    pixels = image.pixels
+    total = 0.0
+    count = 0
+    for index in range(0, len(pixels), 4 * 97):
+        total += (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3
+        count += 1
+    mean = total / count if count else 0
+    if mean <= 0:
+        raise RecipeError("BL7202", "UV bake produced an empty image.")
+    return {"uvBaked": True, "bakeResolution": resolution, "bakeMean": round(mean, 4)}
+
+
 def collect_metrics():
     import bpy
 
@@ -271,6 +375,24 @@ def main():
             boolean(params)
         elif recipe == "material-cleanup":
             material_cleanup(params)
+        elif recipe == "lod-chain":
+            levels = lod_chain(params, input_path, output_path)
+            payload["metrics"]["lodLevels"] = levels
+            payload["outputs"] = [level["file"] for level in levels]
+            payload["metrics"]["triangles"] = levels[0]["triangles"] if levels else 0
+            payload["metrics"]["materials"] = collect_metrics()[1]
+            os.makedirs(os.path.dirname(output_path), exist_ok=True)
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=input_path)
+            bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB", export_cameras=True, export_lights=True)
+            payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
+            atomic_write(result_path, payload)
+            return
+        elif recipe == "uv-bake":
+            payload["metrics"].update(uv_bake(params))
+            triangles, materials = collect_metrics()
+            payload["metrics"]["triangles"] = triangles
+            payload["metrics"]["materials"] = materials
         triangles, materials = collect_metrics()
         payload["metrics"]["triangles"] = triangles
         payload["metrics"]["materials"] = materials
@@ -278,7 +400,7 @@ def main():
             base = mesh_objects()[0]
             payload["metrics"]["nonManifold"] = count_non_manifold(base.data)
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB")
+        bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB", export_cameras=True, export_lights=True)
     except RecipeError as exception:
         payload["status"] = "failed"
         payload["error"] = {"code": exception.code, "message": str(exception)}
