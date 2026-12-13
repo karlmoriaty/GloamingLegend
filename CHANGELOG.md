@@ -82,6 +82,9 @@
 - 新增 `GloamingLegend.Blender`：Blender 探测（env/PATH/常见目录、≥4.0）、`BlenderProcessRunner`（超时/进程树终止）、`BlenderRunner`（job v1 校验、input SHA-256/recipe hash、result/log 原子写）。
 - 新增 `tools/blender-worker.py`（`--background --factory-startup` 导入/导出 GLB）与 CLI `blender probe|run`；job/result v1 含 metrics 与 BL7001–BL7006 错误码。
 - 新增 Blender.Tests 11/11（成功/超时/缺 result/坏 JSON/100 作业）；真实 Blender 4.5.10 空跑 3.7s；ADR-036 与 M7-A 验收报告；SPDX 52 文件（新增 python 头格式）。
+- `blender-worker.py` 新增三类配方：`normalize`（修改器/变换/米制/底部中心原点/snake_case）、`boolean`（union/difference、EXACT、非流形 `BL7101`）、`material-cleanup`（未使用槽删除、重复材质合并、`mat_` 命名）；result metrics 增 triangles/materials/nonManifold。
+- 新增 `tests/blender-fixtures/`（3 个 golden GLB + 生成脚本）与 `tools/blender-golden-check.mjs`；真实 Blender 4.5.10 golden 3/3 通过。
+- CI 缓存并安装 Blender 4.5.10 LTS（约 380MB zip）并执行 golden；ADR-037 与 M7-B 验收报告；SPDX 54 文件。
 
 ### BREAKING
 

@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A 已完成；M7-B–E（Blender 配方/编排/碰撞）待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B 已完成；M7-C–E（Blender LOD/UV、编排、碰撞）待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -35,11 +35,12 @@
 - M6-C：基础 PBR 材质编辑器（检查器可编辑 baseColor/metallic/roughness/emissive/doubleSided/alphaMode/alphaCutoff，命令撤销/重做、Designer 写回）、glTF KHR 扩展白名单与 `GL7001` 告警（不阻断）；写回前后 GLB SHA 一致、材质截图 diff **0%**；Editor 14/14、Gltf 21/21、Designer 6/6、CLI 37/37。
 - M6-D：纹理治理（`tools/asset-textures.mjs` 扫描尺寸/格式/字节/SHA-256、`GL8001` 4K+ 告警、`GL8002` 重复纹理、`GL8003` 不支持格式）、`asset textures` 与 `asset optimize --texture-max/--texture-format`（WebP）、Desktop 纹理摘要；4096→2048 WebP 压缩 **-95.83%**；Assets 6/6、CLI 38/38；KTX2 按契约明确降级。
 - M7-A：Blender 无头工作器（env/PATH/常见目录探测、`--factory-startup`、job/result v1、进程隔离/超时/日志）、`gloaming blender probe|run`；真实 Blender 4.5.10 空跑 3.7s，Blender 11/11。
+- M7-B：Blender 配方 `normalize`（修改器/变换/米制/底部中心原点/snake_case）、`boolean`（union/difference + 非流形 BL7101）、`material-cleanup`（未使用槽/重复材质合并/`mat_` 命名）；真实 Blender 4.5.10 golden 3/3，CI 缓存并下载 Blender 4.5.10。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel

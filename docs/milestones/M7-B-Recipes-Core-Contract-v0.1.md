@@ -32,7 +32,7 @@
 | M7B-01 | 切片边界 | 只做配方 1–3；LOD/UV 留 M7-C |
 | M7B-02 | 配方调用 | 复用 `blender run <job.json>`；`recipe` ∈ `normalize`/`boolean`/`material-cleanup`；未知 recipe → `BL7102` 失败 |
 | M7B-03 | 归一化规则 | 应用全部修改器（按堆栈顺序）→ 应用 rotation/scale（location 保留）→ 单位米、scale=1 → 原点=包围盒底部中心（XZ 中心，Y=min）→ 保持 +Y up 导出；节点/材质名 snake_case（小写、非字母数字→`_`、重名 `_2`） |
-| M7B-04 | 布尔规则 | params `{"operation":"union\|difference","targets":["NodeA","NodeB"]}`；按顺序应用；非流形边/点或零面积面 → `BL7101` 失败且不写输出；结果三角面 ≤ 输入合计 |
+| M7B-04 | 布尔规则 | params `{"operation":"union\|difference","targets":["NodeA","NodeB"]}`；按顺序应用；非流形边/点或零面积面 → `BL7101` 失败且不写输出；`metrics.triangles` 记录结果面数（布尔切割会增加面，不设硬上限） |
 | M7B-05 | 材质清理 | 删除未使用材质槽；按 `baseColor/metallic/roughness/emissive/doubleSided/alphaMode/alphaCutoff` 全等合并重复材质到首个；材质名 `mat_<snake_case>`，重名 `_2`；保留被引用材质 |
 | M7B-06 | 指标 | result.metrics 增加 `triangles`/`materials`/`nonManifold`/`durationMs`；outputs 仅中间 GLB，不写资产库 |
 | M7B-07 | golden | 3 类 fixture（GLB）放 `tests/blender-fixtures/`；断言面数/材质数/命名/非流形；本地真实 Blender 4.5.10 验收 |
