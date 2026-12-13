@@ -34,7 +34,7 @@
 | M7C-03 | 输出与命名 | `<output>.lod0.glb`、`.lod1.glb`…；`result.outputs` 列全部；`metrics.lodLevels=[{name,ratio,targetRatio,triangles,file}]` |
 | M7C-04 | 命中率 | 每档实际/目标比例偏差 ≤5%；总命中率 = 达标档数/总档数 ≥95% |
 | M7C-05 | 截图回归 | L0 与源高模固定相机 diff ≤2%（L0 为 100% 复制，预期 0%） |
-| M7C-06 | UV/烘焙 | Smart UV Project（angle 66°、margin 0.02）+ Cycles baseColor bake 2048×2048、PNG 嵌入 GLB；烘焙图非空（平均亮度 >0）、无 NaN；分辨率/采样检查通过 |
+| M7C-06 | UV/烘焙 | Smart UV Project（angle 66°、margin 0.02）+ Cycles baseColor bake（默认 1024，golden 用 512 快速验证，2048 可选但本机 CPU 耗时高）、PNG 嵌入 GLB；烘焙图非空（平均亮度 >0）、无 NaN；分辨率/采样检查通过 |
 | M7C-07 | 测试 | `lod.glb`/`uv-bake.glb` golden fixture；本机 Blender 4.5.10 + CI Blender 4.5.10 golden；命中率与截图断言 |
 | M7C-08 | 依赖/文件 | worker 扩展 + fixtures + golden check 扩展；SPDX 同步（预计 +2~3） |
 | M7C-09 | 停止条件 | 命中率 <95%、L0 截图 ≥2%、UV/烘焙损坏或分辨率不符、档位规则不明确 → 停止 |

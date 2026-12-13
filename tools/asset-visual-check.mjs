@@ -72,13 +72,22 @@ async function capture(browser, url, glbPath) {
   copyFileSync(scenePath, backup);
   copyFileSync(glbPath, scenePath);
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const consoleErrors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
   try {
     await page.goto(`${url}/?backend=webgl2&drift=1`, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(
-      () => document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-scene-ready") === "true",
-      null,
-      { timeout: 60_000 },
-    );
+    try {
+      await page.waitForFunction(
+        () => document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-scene-ready") === "true",
+        null,
+        { timeout: 60_000 },
+      );
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : error}; console: ${consoleErrors.join(" | ") || "(none)"}`);
+    }
     await page.waitForFunction(
       () => Number(document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-first-frame-ms")) > 0,
       null,

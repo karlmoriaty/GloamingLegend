@@ -85,6 +85,9 @@
 - `blender-worker.py` 新增三类配方：`normalize`（修改器/变换/米制/底部中心原点/snake_case）、`boolean`（union/difference、EXACT、非流形 `BL7101`）、`material-cleanup`（未使用槽删除、重复材质合并、`mat_` 命名）；result metrics 增 triangles/materials/nonManifold。
 - 新增 `tests/blender-fixtures/`（3 个 golden GLB + 生成脚本）与 `tools/blender-golden-check.mjs`；真实 Blender 4.5.10 golden 3/3 通过。
 - CI 缓存并安装 Blender 4.5.10 LTS（约 380MB zip）并执行 golden；ADR-037 与 M7-B 验收报告；SPDX 54 文件。
+- `blender-worker.py` 新增 `lod-chain`（interior 2 档 / map 3 档 / small 跳过，逐档 Decimate、`metrics.lodLevels`、命中率 `BL7201`）与 `uv-bake`（Smart UV + Cycles baseColor bake、纹理嵌入、`BL7202`）。
+- 新增 `lod.glb`/`uv-bake.glb` fixtures 与 golden 用例；LOD 3968→1785 triangles（44.98%，命中率 100%），L0 固定相机截图 diff **0%**。
+- CI 新增 LOD L0 截图回归并上传 `artifacts/m7-c/**`；ADR-038 与 M7-C 验收报告。
 
 ### BREAKING
 
