@@ -76,6 +76,9 @@
 - 检查器材质 7 项可编辑（baseColor/metallic/roughness/emissive/doubleSided/alphaMode/alphaCutoff），`SetMaterialPropertyCommand` 扩展并接入撤销栈；Designer 写回 7 项，写回前后 GLB SHA-256 保持 `7cf84d63…15a2`。
 - 新增 glTF KHR 扩展白名单（`KHR_lights_punctual`/`KHR_materials_emissive_strength`/`KHR_texture_transform`）与 `GL7001` 告警；`build/validate` 输出警告且不阻断，覆盖外部资产扩展扫描。
 - 新增材质写回固定相机截图回归（diff **0%**）与 CI 步骤；Editor 14/14、Gltf 21/21、Designer 6/6、CLI 37/37；ADR-034 与 M6-C 验收报告；SPDX 45 文件。
+- 新增 `tools/asset-textures.mjs` 纹理治理扫描：尺寸/格式/字节/SHA-256、`GL8001` 4K+ 告警、`GL8002` 重复纹理、`GL8003` 不支持格式；`asset textures` CLI 与 Desktop 纹理摘要。
+- `asset optimize` 新增 `--texture-max`/`--texture-format`（sharp、WebP/JPEG，失败降级）；4096×4096 → 2048×2048 WebP 实测 -95.83%；`--ktx2` 改为明确降级诊断。
+- 新增 `AssetTextureInspector`、Node/Assets/CLI 测试与 CI 纹理治理步骤；Assets 6/6、CLI 38/38；ADR-035 与 M6-D 验收报告；SPDX 47 文件。
 
 ### BREAKING
 

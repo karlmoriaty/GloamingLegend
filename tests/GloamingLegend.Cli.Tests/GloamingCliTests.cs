@@ -529,6 +529,49 @@ public sealed class GloamingCliTests
         Assert.True(File.Exists(Path.Combine(library, "glb", id, "variants", "web.glb")));
     }
 
+    [Fact]
+    public void AssetTexturesReportsDuplicates()
+    {
+        if (!NodeAvailable()) return;
+        using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-textures.mjs"), """
+            import { writeFileSync } from "node:fs";
+            const args = process.argv.slice(2);
+            const report = args[args.indexOf("--report") + 1];
+            writeFileSync(report, JSON.stringify({
+              input: "x",
+              maxSize: 4096,
+              textures: [{ index: 0, name: "a", mimeType: "image/png", width: 32, height: 32, bytes: 10, sha256: "aa", slots: [] }],
+              duplicateGroups: [{ sha256: "aa", textures: [0, 1], count: 2, reclaimableBytes: 10 }],
+              warnings: [{ code: "GL8002", message: "dup", texture: 0 }],
+              summary: { count: 2, totalBytes: 20, uniqueBytes: 10, duplicateGroups: 1, warningCount: 1 }
+            }) + "\n");
+            """);
+
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "textured.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var textures = RunCli("asset", "textures", id, "--library", library);
+        Assert.Equal(0, textures.Exit);
+        Assert.Contains("Textures: 2", textures.Stdout, StringComparison.Ordinal);
+        Assert.Contains("GL8002", textures.Stdout, StringComparison.Ordinal);
+
+        var json = RunCli("asset", "textures", id, "--library", library, "--json");
+        Assert.Equal(0, json.Exit);
+        var report = JsonNode.Parse(json.Stdout)!;
+        Assert.Equal(1, report["summary"]!["warningCount"]!.GetValue<int>());
+    }
+
     private static bool NodeAvailable()
     {
         try

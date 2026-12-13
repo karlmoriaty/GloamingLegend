@@ -11,13 +11,14 @@ internal static class AssetsCli
 {
     internal static int Run(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize.");
+        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize|textures.");
         return args[0] switch
         {
             "import" => Import(args.Skip(1).ToArray(), output),
             "list" => List(args.Skip(1).ToArray(), output),
             "verify" => Verify(args.Skip(1).ToArray(), output),
             "optimize" => Optimize(args.Skip(1).ToArray(), output),
+            "textures" => Textures(args.Skip(1).ToArray(), output),
             _ => throw new ArgumentException($"Unknown asset command '{args[0]}'."),
         };
     }
@@ -119,6 +120,8 @@ internal static class AssetsCli
         string? libraryRoot = null;
         var profile = "web";
         var ktx2 = false;
+        int? textureMax = null;
+        string? textureFormat = null;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -131,6 +134,17 @@ internal static class AssetsCli
                     break;
                 case "--ktx2":
                     ktx2 = true;
+                    break;
+                case "--texture-max":
+                    if (!int.TryParse(RequireValue(args, ref index, "--texture-max"), NumberStyles.None,
+                            CultureInfo.InvariantCulture, out var parsedMax) || parsedMax <= 0)
+                    {
+                        throw new ArgumentException("--texture-max must be a positive integer.");
+                    }
+                    textureMax = parsedMax;
+                    break;
+                case "--texture-format":
+                    textureFormat = RequireValue(args, ref index, "--texture-format");
                     break;
                 default:
                     if (target is not null) throw new ArgumentException("asset optimize accepts exactly one target.");
@@ -149,7 +163,7 @@ internal static class AssetsCli
             output.WriteLine("SKIPPED: tools/asset-optimize.mjs was not found.");
             return 0;
         }
-        var result = AssetOptimizer.Optimize(library, assetId, profile, ktx2, tool);
+        var result = AssetOptimizer.Optimize(library, assetId, profile, ktx2, tool, textureMax, textureFormat);
         if (result.Skipped)
         {
             output.WriteLine($"SKIPPED: {result.Error}");
@@ -158,6 +172,71 @@ internal static class AssetsCli
         output.WriteLine($"Optimized: {assetId} profile={profile}");
         output.WriteLine($"Bytes: {result.BeforeBytes} -> {result.AfterBytes}");
         output.WriteLine($"Variant: {result.Variant?.RelativePath}");
+        return 0;
+    }
+
+    private static int Textures(string[] args, TextWriter output)
+    {
+        string? target = null;
+        string? libraryRoot = null;
+        var maxSize = 4096;
+        var json = false;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--library":
+                    libraryRoot = RequireValue(args, ref index, "--library");
+                    break;
+                case "--max-size":
+                    if (!int.TryParse(RequireValue(args, ref index, "--max-size"), NumberStyles.None,
+                            CultureInfo.InvariantCulture, out maxSize) || maxSize is < 1 or > 16384)
+                    {
+                        throw new ArgumentException("--max-size must be an integer between 1 and 16384.");
+                    }
+                    break;
+                case "--json":
+                    json = true;
+                    break;
+                default:
+                    if (target is not null) throw new ArgumentException("asset textures accepts exactly one target.");
+                    target = args[index];
+                    break;
+            }
+        }
+        if (target is null) throw new ArgumentException("asset textures requires an asset id or GLB file.");
+        libraryRoot ??= AssetLibrary.FindRoot(Environment.CurrentDirectory)
+            ?? Path.Combine(Environment.CurrentDirectory, "assets", "library");
+        var library = new AssetLibrary(libraryRoot);
+        var assetId = File.Exists(target) ? library.Import([target])[0].Id : target;
+        var tool = AssetLibrary.FindRepositoryTool(library.RootDirectory, "asset-textures.mjs");
+        if (tool is null)
+        {
+            output.WriteLine("SKIPPED: tools/asset-textures.mjs was not found.");
+            return 0;
+        }
+        var result = AssetTextureInspector.Inspect(library, assetId, tool, maxSize);
+        if (result.Skipped || result.Report is null)
+        {
+            output.WriteLine($"SKIPPED: {result.Error}");
+            return 0;
+        }
+        if (json)
+        {
+            output.Write(result.RawJson);
+            return 0;
+        }
+        var report = result.Report;
+        output.WriteLine($"Textures: {report.Count} (total {report.TotalBytes} bytes, unique {report.UniqueBytes} bytes)");
+        foreach (var texture in report.Textures)
+        {
+            output.WriteLine($"  [{texture.Index}] {texture.Name} {texture.MimeType} " +
+                $"{texture.Width}x{texture.Height} {texture.Bytes} bytes");
+        }
+        foreach (var warning in report.Warnings)
+        {
+            output.WriteLine($"{warning.Code} texture[{warning.Texture}]: {warning.Message}");
+        }
         return 0;
     }
 
