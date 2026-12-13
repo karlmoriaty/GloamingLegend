@@ -79,6 +79,9 @@
 - 新增 `tools/asset-textures.mjs` 纹理治理扫描：尺寸/格式/字节/SHA-256、`GL8001` 4K+ 告警、`GL8002` 重复纹理、`GL8003` 不支持格式；`asset textures` CLI 与 Desktop 纹理摘要。
 - `asset optimize` 新增 `--texture-max`/`--texture-format`（sharp、WebP/JPEG，失败降级）；4096×4096 → 2048×2048 WebP 实测 -95.83%；`--ktx2` 改为明确降级诊断。
 - 新增 `AssetTextureInspector`、Node/Assets/CLI 测试与 CI 纹理治理步骤；Assets 6/6、CLI 38/38；ADR-035 与 M6-D 验收报告；SPDX 47 文件。
+- 新增 `GloamingLegend.Blender`：Blender 探测（env/PATH/常见目录、≥4.0）、`BlenderProcessRunner`（超时/进程树终止）、`BlenderRunner`（job v1 校验、input SHA-256/recipe hash、result/log 原子写）。
+- 新增 `tools/blender-worker.py`（`--background --factory-startup` 导入/导出 GLB）与 CLI `blender probe|run`；job/result v1 含 metrics 与 BL7001–BL7006 错误码。
+- 新增 Blender.Tests 11/11（成功/超时/缺 result/坏 JSON/100 作业）；真实 Blender 4.5.10 空跑 3.7s；ADR-036 与 M7-A 验收报告；SPDX 52 文件（新增 python 头格式）。
 
 ### BREAKING
 

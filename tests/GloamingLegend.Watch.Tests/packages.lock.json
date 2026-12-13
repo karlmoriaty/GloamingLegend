@@ -146,6 +146,7 @@
         "type": "Project",
         "dependencies": {
           "GloamingLegend.Assets": "[1.0.0, )",
+          "GloamingLegend.Blender": "[1.0.0, )",
           "GloamingLegend.Budget": "[1.0.0, )",
           "GloamingLegend.Designer": "[1.0.0, )",
           "GloamingLegend.Gltf": "[1.0.0, )",
@@ -157,6 +158,9 @@
         "dependencies": {
           "GloamingLegend.SceneModel": "[1.0.0, )"
         }
+      },
+      "gloaminglegend.blender": {
+        "type": "Project"
       },
       "gloaminglegend.budget": {
         "type": "Project"

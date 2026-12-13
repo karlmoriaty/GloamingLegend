@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/GloamingLegend.Assets/GloamingLegend.Assets.csproj" />
+    <Project Path="src/GloamingLegend.Blender/GloamingLegend.Blender.csproj" />
     <Project Path="src/GloamingLegend.Budget/GloamingLegend.Budget.csproj" />
     <Project Path="src/GloamingLegend.Cli/GloamingLegend.Cli.csproj" />
     <Project Path="src/GloamingLegend.Designer/GloamingLegend.Designer.csproj" />
@@ -20,6 +21,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/GloamingLegend.Assets.Tests/GloamingLegend.Assets.Tests.csproj" />
+    <Project Path="tests/GloamingLegend.Blender.Tests/GloamingLegend.Blender.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Budget.Tests/GloamingLegend.Budget.Tests.csproj" />
     <Project Path="tests/GloamingLegend.Cli.Tests/GloamingLegend.Cli.Tests.csproj" />
     <Project Path="tests/GloamingLegend.CSharpScene.Tests/GloamingLegend.CSharpScene.Tests.csproj" />

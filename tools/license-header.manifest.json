@@ -12,6 +12,10 @@
     "markdown": [
       "<!-- Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty> -->",
       "<!-- SPDX-License-Identifier: Apache-2.0 -->"
+    ],
+    "python": [
+      "# Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>",
+      "# SPDX-License-Identifier: Apache-2.0"
     ]
   },
   "files": [
@@ -36,7 +40,11 @@
     { "path": "src/GloamingLegend.Assets/AssetLibrary.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Assets/AssetOptimizer.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Assets/AssetTextureInspector.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Blender/BlenderLocator.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Blender/BlenderProcessRunner.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Blender/BlenderRunner.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Cli/AssetsCli.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Cli/BlenderCli.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.Desktop/AssetBrowserWindow.xaml.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs", "kind": "csharp" },
@@ -58,6 +66,7 @@
     { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
     { "path": "tools/asset-optimize.mjs", "kind": "typescript" },
     { "path": "tools/asset-textures.mjs", "kind": "typescript" },
+    { "path": "tools/blender-worker.py", "kind": "python" },
     { "path": "tools/asset-visual-check.mjs", "kind": "typescript" },
     { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
     { "path": "tools/lib/preview.mjs", "kind": "typescript" },

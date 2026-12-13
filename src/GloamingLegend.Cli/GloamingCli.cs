@@ -43,6 +43,7 @@ public static class GloamingCli
                 "watch" => Watch(args.Skip(1).ToArray(), standardOutput, standardError),
                 "designer" => Designer(args.Skip(1).ToArray(), standardOutput),
                 "asset" => AssetsCli.Run(args.Skip(1).ToArray(), standardOutput),
+                "blender" => BlenderCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -631,6 +632,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
         output.WriteLine("  gloaming asset import|list|verify|optimize|textures <files...|scene.cs|assetId> [--library <path>] [--profile <web>] [--ktx2]");
         output.WriteLine("      [--texture-max <px>] [--texture-format <jpeg|png|webp|avif>] [--max-size <px>] [--json]");
+        output.WriteLine("  gloaming blender probe [--json] | gloaming blender run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
