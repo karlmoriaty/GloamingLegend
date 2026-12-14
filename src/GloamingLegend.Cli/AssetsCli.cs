@@ -11,7 +11,7 @@ internal static class AssetsCli
 {
     internal static int Run(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize|textures.");
+        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize|textures|variant.");
         return args[0] switch
         {
             "import" => Import(args.Skip(1).ToArray(), output),
@@ -19,6 +19,7 @@ internal static class AssetsCli
             "verify" => Verify(args.Skip(1).ToArray(), output),
             "optimize" => Optimize(args.Skip(1).ToArray(), output),
             "textures" => Textures(args.Skip(1).ToArray(), output),
+            "variant" => Variant(args.Skip(1).ToArray(), output),
             _ => throw new ArgumentException($"Unknown asset command '{args[0]}'."),
         };
     }
@@ -237,6 +238,50 @@ internal static class AssetsCli
         {
             output.WriteLine($"{warning.Code} texture[{warning.Texture}]: {warning.Message}");
         }
+        return 0;
+    }
+
+    private static int Variant(string[] args, TextWriter output)
+    {
+        if (args.Length == 0 || args[0] != "add")
+        {
+            throw new ArgumentException("asset variant requires add.");
+        }
+        string? assetId = null;
+        string? file = null;
+        string? profile = null;
+        string? libraryRoot = null;
+        for (var index = 1; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--file":
+                    file = RequireValue(args, ref index, "--file");
+                    break;
+                case "--profile":
+                    profile = RequireValue(args, ref index, "--profile");
+                    break;
+                case "--library":
+                    libraryRoot = RequireValue(args, ref index, "--library");
+                    break;
+                default:
+                    if (assetId is not null) throw new ArgumentException("asset variant add accepts exactly one asset id.");
+                    assetId = args[index];
+                    break;
+            }
+        }
+        if (assetId is null || file is null || profile is null)
+        {
+            throw new ArgumentException("asset variant add requires <assetId> --file <glb> --profile <name>.");
+        }
+        libraryRoot ??= AssetLibrary.FindRoot(Environment.CurrentDirectory)
+            ?? Path.Combine(Environment.CurrentDirectory, "assets", "library");
+        var library = new AssetLibrary(libraryRoot);
+        var record = library.RegisterVariant(assetId, profile, file);
+        var variant = record.Variants?.FirstOrDefault(item =>
+            string.Equals(item.Profile, profile, StringComparison.OrdinalIgnoreCase));
+        output.WriteLine($"Variant: {variant?.RelativePath}");
+        output.WriteLine($"Bytes: {variant?.Size}");
         return 0;
     }
 

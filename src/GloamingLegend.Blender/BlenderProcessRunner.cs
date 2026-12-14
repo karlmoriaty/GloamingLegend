@@ -8,12 +8,14 @@ public sealed record BlenderProcessOutcome(bool TimedOut, int ExitCode, string S
 
 public interface IBlenderProcessRunner
 {
-    BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs);
+    BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class SystemBlenderProcessRunner : IBlenderProcessRunner
 {
-    public BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs)
+    public BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs,
+        CancellationToken cancellationToken = default)
     {
         var startInfo = new ProcessStartInfo(executable)
         {
@@ -27,21 +29,35 @@ public sealed class SystemBlenderProcessRunner : IBlenderProcessRunner
             ?? throw new InvalidOperationException($"Blender process '{executable}' could not start.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
+        using var registration = cancellationToken.Register(() => Kill(process));
         if (!process.WaitForExit(timeoutMs))
         {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Process exited between timeout and kill.
-            }
+            Kill(process);
             process.WaitForExit(5000);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
             return new BlenderProcessOutcome(true, -1, ReadBestEffort(stdoutTask), ReadBestEffort(stderrTask));
+        }
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
         }
         return new BlenderProcessOutcome(false, process.ExitCode, stdoutTask.GetAwaiter().GetResult(),
             stderrTask.GetAwaiter().GetResult());
+    }
+
+    private static void Kill(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // Process exited between cancellation and kill.
+        }
     }
 
     private static string ReadBestEffort(Task<string> task)

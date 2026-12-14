@@ -278,6 +278,14 @@ jobs:
           node tools/blender-golden-check.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Blender batch cache check
+        shell: pwsh
+        env:
+          GLOAMING_BLENDER: C:\blender\blender-4.5.10-windows-x64\blender.exe
+        run: |
+          node tools/blender-batch-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: LOD L0 screenshot regression
         shell: pwsh
         run: |
@@ -419,4 +427,5 @@ jobs:
             artifacts/m6-d/**
             artifacts/m7-b/**
             artifacts/m7-c/**
+            artifacts/m7-d/**
           if-no-files-found: error

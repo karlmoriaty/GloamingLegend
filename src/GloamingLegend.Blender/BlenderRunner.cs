@@ -112,7 +112,13 @@ public static class BlenderJobReader
     }
 }
 
-public sealed class BlenderRunner
+public interface IBlenderJobRunner
+{
+    BlenderRunOutcome Run(string blenderPath, string workerPath, string jobPath, string? resultPath = null,
+        string? logPath = null, int timeoutSeconds = 600, CancellationToken cancellationToken = default);
+}
+
+public sealed class BlenderRunner : IBlenderJobRunner
 {
     private readonly IBlenderProcessRunner _processRunner;
 
@@ -127,7 +133,8 @@ public sealed class BlenderRunner
         string jobPath,
         string? resultPath = null,
         string? logPath = null,
-        int timeoutSeconds = 600)
+        int timeoutSeconds = 600,
+        CancellationToken cancellationToken = default)
     {
         if (timeoutSeconds is < 1 or > 3600)
         {
@@ -163,7 +170,7 @@ public sealed class BlenderRunner
             [
                 "--background", "--factory-startup", "--python", workerPath, "--",
                 "--job", normalizedJobPath, "--result", resolvedResult,
-            ], timeoutSeconds * 1000);
+            ], timeoutSeconds * 1000, cancellationToken);
         }
         finally
         {
