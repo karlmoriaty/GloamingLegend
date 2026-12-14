@@ -11,7 +11,7 @@ import sys
 import time
 
 ALLOWED_JOB_FIELDS = {"version", "id", "input", "output", "recipe", "params", "cacheKey"}
-SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake"}
+SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake", "collision", "polycount"}
 
 
 class RecipeError(Exception):
@@ -313,6 +313,200 @@ def uv_bake(params):
     return {"uvBaked": True, "bakeResolution": resolution, "bakeMean": round(mean, 4)}
 
 
+def _select_only(obj):
+    import bpy
+
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def _copy_mesh(source, name):
+    import bpy
+
+    duplicate = source.copy()
+    duplicate.data = source.data.copy()
+    bpy.context.collection.objects.link(duplicate)
+    duplicate.name = name
+    return duplicate
+
+
+def _convex_hull(obj):
+    import bpy
+
+    _select_only(obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.convex_hull()
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def _decimate(obj, ratio):
+    import bpy
+
+    _select_only(obj)
+    modifier = obj.modifiers.new(name="GloamingCollisionDecimate", type="DECIMATE")
+    modifier.ratio = ratio
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+
+def _keep_up_faces(obj):
+    import bmesh
+
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    rotation = obj.matrix_world.to_3x3()
+    unwanted = [face for face in bm.faces if (rotation @ face.normal).normalized().z < 0.5]
+    bmesh.ops.delete(bm, geom=unwanted, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _join(objects, name):
+    import bpy
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.join()
+    joined = bpy.context.object
+    joined.name = name
+    return joined
+
+
+def _deviation_median(hull, source):
+    import bpy
+    from mathutils.bvhtree import BVHTree
+
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    tree = BVHTree.FromObject(source, depsgraph)
+    points = [hull.matrix_world @ vertex.co for vertex in hull.data.vertices]
+    points += [hull.matrix_world @ polygon.center for polygon in hull.data.polygons if len(points) < 1000]
+    distances = []
+    for point in points[:1000]:
+        _, _, _, distance = tree.find_nearest(point)
+        if distance is not None:
+            distances.append(distance)
+    if not distances:
+        return 0.0
+    distances.sort()
+    return distances[len(distances) // 2]
+
+
+def collision(params):
+    import bpy
+
+    mode = str(params.get("mode", "interior")).lower()
+    sources = mesh_objects()
+    if not sources:
+        raise RecipeError("BL7302", "No mesh objects for collision.")
+    if mode == "interior":
+        hulls = []
+        deviations = []
+        for source in sources:
+            hull = _copy_mesh(source, source.name + "_col_convex")
+            _convex_hull(hull)
+            hull["collision_type"] = "convex"
+            hull["collision_source"] = source.name
+            deviations.append(_deviation_median(hull, source))
+            hulls.append(hull)
+        for source in sources:
+            bpy.data.objects.remove(source, do_unlink=True)
+        median = sorted(deviations)[len(deviations) // 2] if deviations else 0.0
+        if median > 0.05:
+            raise RecipeError("BL7301", f"Interior collision deviation {median:.3f}m exceeds 0.05m.")
+        return {
+            "collisionTriangles": sum(mesh_triangles(hull) for hull in hulls),
+            "collisionChunks": 1,
+            "maxChunkTriangles": sum(mesh_triangles(hull) for hull in hulls),
+            "deviationMedian": round(median, 4),
+        }
+    if mode != "map":
+        raise RecipeError("BL7302", f"Unsupported collision mode '{mode}'.")
+    chunk_size = float(params.get("chunkSize", 32))
+    groups = {}
+    for source in sources:
+        corners = [source.matrix_world @ __import__("mathutils").Vector(corner) for corner in source.bound_box]
+        center = (
+            (min(c.x for c in corners) + max(c.x for c in corners)) / 2,
+            (min(c.y for c in corners) + max(c.y for c in corners)) / 2,
+            (min(c.z for c in corners) + max(c.z for c in corners)) / 2,
+        )
+        key = tuple(math.floor(value / chunk_size) for value in center)
+        groups.setdefault(key, []).append(source)
+    total = 0
+    max_chunk = 0
+    for key, chunk_sources in groups.items():
+        trimeshes = []
+        hulls = []
+        for source in chunk_sources:
+            trimesh = _copy_mesh(source, source.name + "_trimesh_part")
+            _keep_up_faces(trimesh)
+            if len(trimesh.data.polygons) > 0:
+                _decimate(trimesh, 0.05)
+                trimeshes.append(trimesh)
+            else:
+                bpy.data.objects.remove(trimesh, do_unlink=True)
+            hull = _copy_mesh(source, source.name + "_convex_part")
+            _convex_hull(hull)
+            hulls.append(hull)
+        chunk_name = f"chunk_{key[0]}_{key[1]}_{key[2]}"
+        joined = []
+        if trimeshes:
+            trimesh_object = _join(trimeshes, f"{chunk_name}_col_trimesh")
+            trimesh_object["collision_type"] = "trimesh"
+            trimesh_object["collision_source"] = chunk_name
+            joined.append(trimesh_object)
+        if hulls:
+            hull_object = _join(hulls, f"{chunk_name}_col_convex")
+            hull_object["collision_type"] = "convex"
+            hull_object["collision_source"] = chunk_name
+            joined.append(hull_object)
+        chunk_triangles = sum(mesh_triangles(obj) for obj in joined)
+        total += chunk_triangles
+        max_chunk = max(max_chunk, chunk_triangles)
+    for source in sources:
+        bpy.data.objects.remove(source, do_unlink=True)
+    if max_chunk > 20000:
+        raise RecipeError("BL7301", f"Collision chunk {max_chunk} exceeds 20000 triangles.")
+    return {
+        "collisionTriangles": total,
+        "collisionChunks": len(groups),
+        "maxChunkTriangles": max_chunk,
+    }
+
+
+def polycount(params):
+    sources = mesh_objects()
+    if not sources:
+        raise RecipeError("BL7302", "No mesh objects for polycount.")
+    source_triangles = sum(mesh_triangles(obj) for obj in sources)
+    target = params.get("targetTriangles")
+    ratio = params.get("ratio")
+    if target is None and ratio is None:
+        raise RecipeError("BL7301", "polycount requires targetTriangles or ratio.")
+    if target is not None:
+        target = int(target)
+        if target <= 0:
+            raise RecipeError("BL7301", "targetTriangles must be positive.")
+        ratio = min(1.0, target / source_triangles) if source_triangles else 1.0
+    ratio = float(ratio)
+    if not 0 < ratio <= 1:
+        raise RecipeError("BL7301", "polycount ratio must be in (0, 1].")
+    for obj in sources:
+        _decimate(obj, ratio)
+    actual = sum(mesh_triangles(obj) for obj in sources)
+    error = abs(actual - target) / target if target else 0.0
+    if target is not None and error > 0.10:
+        raise RecipeError("BL7301", f"Polycount {actual} misses target {target} by {error:.1%}.")
+    return {
+        "polycountTarget": target,
+        "polycountActual": actual,
+        "polycountError": round(error, 4),
+    }
+
+
 def collect_metrics():
     import bpy
 
@@ -393,6 +587,19 @@ def main():
             triangles, materials = collect_metrics()
             payload["metrics"]["triangles"] = triangles
             payload["metrics"]["materials"] = materials
+        elif recipe == "collision":
+            payload["metrics"].update(collision(params))
+            base = output_path[:-4] if output_path.lower().endswith(".glb") else output_path
+            collision_path = f"{base}.collision.glb"
+            payload["outputs"] = [collision_path]
+            os.makedirs(os.path.dirname(collision_path), exist_ok=True)
+            bpy.ops.export_scene.gltf(filepath=collision_path, export_format="GLB", export_extras=True)
+            payload["metrics"]["triangles"], payload["metrics"]["materials"] = collect_metrics()
+            payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
+            atomic_write(result_path, payload)
+            return
+        elif recipe == "polycount":
+            payload["metrics"].update(polycount(params))
         triangles, materials = collect_metrics()
         payload["metrics"]["triangles"] = triangles
         payload["metrics"]["materials"] = materials
