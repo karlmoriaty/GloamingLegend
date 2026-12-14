@@ -287,7 +287,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     const environment = readEnvironment(gltf.scene);
     renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
     renderer.toneMappingExposure = environment.exposure ?? 1;
-    if ((environment.preset ?? "custom") !== "custom") {
+    if ((environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
       const generator = new THREE.PMREMGenerator(renderer);
       scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
       generator.dispose();
