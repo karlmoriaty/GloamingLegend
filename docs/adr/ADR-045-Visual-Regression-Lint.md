@@ -21,7 +21,7 @@ M8 的截图检查是“同版本自 diff”，无法发现跨提交的视觉漂
 ## 后果
 
 - 新增 `tools/visual-regression.mjs`、`LintRules.cs`、7 张基线 PNG；SPDX 扩到 **65** 文件。
-- 实测：视觉回归 7/7 PASS（diff 0%，luma 40.367/40.776/48.525/19.215/112.483/67.185/36.096）；缺基线 exit 1。
+- 实测：视觉回归 7/7 PASS（diff 0%，luma 40.367/56.864/66.171/34.746/141.580/89.565/54.194）；缺基线 exit 1。
 - CLI 41/41、Desktop 0/0；示例 lint 在非 strict 下 0 errors/4 warnings（GL9001），strict exit 1，JSON 可解析。
 - 存量名称（如 “Main camera”）不符合 snake_case，产生 warning；M9-A 不强制整改，`--strict` 会失败。
 - 基线由 SwiftShader 渲染；真实 GPU 基线/差值留 M9-F 基准机。

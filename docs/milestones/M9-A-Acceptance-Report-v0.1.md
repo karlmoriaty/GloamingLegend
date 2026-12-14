@@ -17,7 +17,7 @@
 | 项目 | 结果 |
 | --- | --- |
 | 视觉回归 | **7/7 PASS**，diff 0%（阈值 2%） |
-| luma | interior 40.367；studio 40.776；sunset 48.525；night 19.215；gallery 112.483；product 67.185；street 36.096 |
+| luma | interior 40.367；studio 56.864；sunset 66.171；night 34.746；gallery 141.580；product 89.565；street 54.194 |
 | 缺基线 | `--case interior-default` + 空基线目录 → exit 1，“baseline … is missing” |
 | Lint CLI | 示例：**0 errors / 4 warnings（GL9001）**；非 strict exit 0，`--strict` exit 1，`--json` 可解析 |
 | Lint 规则单测 | GL9001/GL9002/GL9003 覆盖（CLI 测试） |
@@ -36,7 +36,8 @@ node tools/visual-regression.mjs --inputs artifacts/m9-a/inputs
 
 - **存量命名**：示例/模板名称含空格或大写（如 “Main camera”），Lint 记为 GL9001 warning；`--strict` 会使存量场景失败，M9-A 不强制整改。
 - **预算**：`--budget` 已实现（GL9005），CI 未接入预算 GLB；预算门禁仍在 M1-E 的 budget 步骤。
-- **基线环境**：基线使用 SwiftShader；真实 GPU 像素/性能基线留 M9-F 基准机。
+- **基线环境**：基线使用 SwiftShader，并基于当前含 RoomEnvironment IBL 的 viewer；真实 GPU 像素/性能基线留 M9-F 基准机。
+- **基线重建**：初次基线用旧 dist 生成，CI 因 IBL 差异失败（6–11%）；重建 viewer 后重新生成基线，7/7 diff 0%。
 - **Lint 范围**：资产 URI 存在性由 SceneValidator/AssetLibrary 负责，Lint 不重复检查。
 
 ## 4. 待办
