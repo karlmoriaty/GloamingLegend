@@ -117,8 +117,8 @@ public sealed class BlenderRunnerTests
             _behavior = behavior;
         }
 
-        public BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs) =>
-            _behavior(arguments);
+        public BlenderProcessOutcome Run(string executable, IReadOnlyList<string> arguments, int timeoutMs,
+            CancellationToken cancellationToken = default) => _behavior(arguments);
     }
 
     private sealed class TempDirectory : IDisposable

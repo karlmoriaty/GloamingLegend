@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C 已完成；M7-D–E（Blender 编排、碰撞）待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D 已完成；M7-E（碰撞代理与面数治理）待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -37,11 +37,12 @@
 - M7-A：Blender 无头工作器（env/PATH/常见目录探测、`--factory-startup`、job/result v1、进程隔离/超时/日志）、`gloaming blender probe|run`；真实 Blender 4.5.10 空跑 3.7s，Blender 11/11。
 - M7-B：Blender 配方 `normalize`（修改器/变换/米制/底部中心原点/snake_case）、`boolean`（union/difference + 非流形 BL7101）、`material-cleanup`（未使用槽/重复材质合并/`mat_` 命名）；真实 Blender 4.5.10 golden 3/3，CI 缓存并下载 Blender 4.5.10。
 - M7-C：Decimate LOD 链（interior 2 档/map 3 档/small 跳过，L1 44.98%、命中率 100%）、UV 展开 + Cycles baseColor 烘焙（512 golden、纹理嵌入）、L0 截图 diff 0%；真实 Blender 4.5.10 golden 5/5。
+- M7-D：Blender 作业编排（四要素内容哈希缓存、`blender batch` 1–4 并行、非确定性失败重试 1 次、取消 ≤2s、batch-report）、`asset variant add`；真实二次构建命中率 **100%**；Blender 15/15、CLI 38/38。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel

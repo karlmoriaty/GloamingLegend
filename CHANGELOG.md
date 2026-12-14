@@ -88,6 +88,9 @@
 - `blender-worker.py` 新增 `lod-chain`（interior 2 档 / map 3 档 / small 跳过，逐档 Decimate、`metrics.lodLevels`、命中率 `BL7201`）与 `uv-bake`（Smart UV + Cycles baseColor bake、纹理嵌入、`BL7202`）。
 - 新增 `lod.glb`/`uv-bake.glb` fixtures 与 golden 用例；LOD 3968→1785 triangles（44.98%，命中率 100%），L0 固定相机截图 diff **0%**。
 - CI 新增 LOD L0 截图回归并上传 `artifacts/m7-c/**`；ADR-038 与 M7-C 验收报告。
+- 新增 `BlenderJobOrchestrator`：四要素内容哈希缓存（输入/配方/参数/Blender 版本）、缓存恢复与损坏重跑、`--jobs 1–4` 受限并行、非确定性失败重试 1 次、取消终止进程树。
+- 新增 `blender batch <batch.json>` 与 `asset variant add`（复用 RegisterVariant）；batch-report 含命中率/重试/耗时；真实二次构建 3/3 命中（100%）。
+- 新增 Orchestrator 测试（缓存/重试/不重试/取消）与 CI batch cache check；Blender 15/15、CLI 38/38；ADR-039 与 M7-D 验收报告；SPDX 56 文件。
 
 ### BREAKING
 

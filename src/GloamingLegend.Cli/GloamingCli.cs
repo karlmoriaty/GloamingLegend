@@ -630,9 +630,10 @@ public static class GloamingCli
         output.WriteLine("  gloaming watch <scene.json|scene.cs> --output <scene.glb>");
         output.WriteLine("      [--model-output <model.json>] [--cache-dir <path>] [--scene-timeout <seconds>] [--debounce-ms <50-10000>]");
         output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
-        output.WriteLine("  gloaming asset import|list|verify|optimize|textures <files...|scene.cs|assetId> [--library <path>] [--profile <web>] [--ktx2]");
-        output.WriteLine("      [--texture-max <px>] [--texture-format <jpeg|png|webp|avif>] [--max-size <px>] [--json]");
-        output.WriteLine("  gloaming blender probe [--json] | gloaming blender run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
+        output.WriteLine("  gloaming asset import|list|verify|optimize|textures|variant <files...|scene.cs|assetId> [--library <path>] [--profile <web>] [--ktx2]");
+        output.WriteLine("      [--texture-max <px>] [--texture-format <jpeg|png|webp|avif>] [--max-size <px>] [--json] [--file <glb>]");
+        output.WriteLine("  gloaming blender probe [--json] | run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
+        output.WriteLine("      | batch <batch.json> [--cache-dir <dir>] [--jobs <1-4>] [--report <file>] [--timeout <1-3600>]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
