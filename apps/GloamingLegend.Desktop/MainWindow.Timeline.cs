@@ -50,6 +50,7 @@ public partial class MainWindow
 
     private void RenderTimelineCanvas()
     {
+        if (!_modelLoaded) return;
         TimelineCanvas.Children.Clear();
         _timelinePlayhead = null;
         var clip = _store.RequireDocument().Animations.FirstOrDefault(item => item.Id == _timelineClipId);
@@ -184,7 +185,7 @@ public partial class MainWindow
 
     private async void OnTimelineTick(object? sender, EventArgs e)
     {
-        if (_timelineClipId is null || !_viewerReady || Viewer.CoreWebView2 is null) return;
+        if (_timelineClipId is null || !_viewerSceneReady || !_viewerReady || Viewer.CoreWebView2 is null) return;
         try
         {
             var value = await Viewer.CoreWebView2.ExecuteScriptAsync(
@@ -200,7 +201,11 @@ public partial class MainWindow
         }
     }
 
-    private void OnTimelineSizeChanged(object sender, SizeChangedEventArgs e) => RenderTimelineCanvas();
+    private void OnTimelineSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_modelLoaded) return;
+        RenderTimelineCanvas();
+    }
 
     private void OnKeyframeMouseDown(object sender, MouseButtonEventArgs e)
     {
