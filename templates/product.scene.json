@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "product",
+  "name": "Product Stage",
+  "nodes": [
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": { "translation": [0, 1.8, 5.5] },
+      "camera": { "kind": "perspective", "yfov": 0.8, "znear": 0.01, "zfar": 100 }
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "kind": "mesh",
+      "transform": { "translation": [0, 0, 0], "rotation": [-0.7071068, 0, 0, 0.7071068] },
+      "geometry": { "kind": "plane", "size": [8, 8] },
+      "materialId": "matte"
+    },
+    {
+      "id": "backdrop",
+      "name": "Backdrop",
+      "kind": "mesh",
+      "transform": { "translation": [0, 2, -2.5] },
+      "geometry": { "kind": "box", "size": [6, 4, 0.1] },
+      "materialId": "matte"
+    },
+    {
+      "id": "pedestal",
+      "name": "Pedestal",
+      "kind": "mesh",
+      "transform": { "translation": [0, 0.4, 0] },
+      "geometry": { "kind": "box", "size": [1.2, 0.8, 1.2] },
+      "materialId": "matte"
+    },
+    {
+      "id": "product",
+      "name": "Product",
+      "kind": "mesh",
+      "transform": { "translation": [0, 1.1, 0] },
+      "geometry": { "kind": "sphere", "radius": 0.5, "segments": 48 },
+      "materialId": "gloss"
+    },
+    {
+      "id": "key",
+      "name": "Key light",
+      "kind": "light",
+      "transform": { "translation": [2, 4, 2], "rotation": [0.5, 0.5, 0.5, 0.5] },
+      "light": { "kind": "spot", "color": [1, 0.96, 0.9], "intensity": 180, "range": 10, "innerConeAngle": 0.2, "outerConeAngle": 0.5 }
+    },
+    {
+      "id": "fill",
+      "name": "Fill light",
+      "kind": "light",
+      "transform": { "translation": [-2.5, 2, 1.5] },
+      "light": { "kind": "point", "color": [0.75, 0.85, 1], "intensity": 35, "range": 8 }
+    },
+    {
+      "id": "rim",
+      "name": "Rim light",
+      "kind": "light",
+      "transform": { "translation": [0, 2.5, -2] },
+      "light": { "kind": "point", "color": [1, 0.9, 0.8], "intensity": 45, "range": 7 }
+    }
+  ],
+  "materials": [
+    {
+      "id": "matte",
+      "name": "Matte backdrop",
+      "baseColor": [0.18, 0.19, 0.2, 1],
+      "roughness": 0.95
+    },
+    {
+      "id": "gloss",
+      "name": "Gloss product",
+      "baseColor": [0.9, 0.35, 0.15, 1],
+      "metallic": 0.2,
+      "roughness": 0.15
+    }
+  ],
+  "environment": {
+    "backgroundColor": [0.015, 0.016, 0.018],
+    "ambientColor": [1, 1, 1],
+    "ambientIntensity": 0.15,
+    "toneMapping": "aces",
+    "exposure": 1.05,
+    "preset": "studio"
+  }
+}

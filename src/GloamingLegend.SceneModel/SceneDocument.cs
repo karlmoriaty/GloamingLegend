@@ -146,7 +146,7 @@ public enum AlphaMode { Opaque, Mask, Blend }
 public enum LightKind { Directional, Point, Spot }
 
 [JsonConverter(typeof(LowercaseEnumConverter<ToneMappingKind>))]
-public enum ToneMappingKind { Linear, ACESFilmic, Reinhard }
+public enum ToneMappingKind { Linear, Aces, Reinhard }
 
 [JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
 public enum CameraKind { Perspective, Orthographic }

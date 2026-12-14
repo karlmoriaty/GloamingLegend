@@ -30,7 +30,7 @@ public static class LightingPresets
 
     public static IReadOnlyList<LightingPreset> All { get; } =
     [
-        new("studio", "Studio", [0.02, 0.022, 0.025], [1, 1, 1], 0.35, ToneMappingKind.ACESFilmic, 1.0,
+        new("studio", "Studio", [0.02, 0.022, 0.025], [1, 1, 1], 0.35, ToneMappingKind.Aces, 1.0,
         [
             new("studio-key", "Studio key", LightKind.Directional, [1, 0.96, 0.9], 2.4,
                 [0, 0, 0], [-0.30070579051971436, 0, 0, 0.9537169337272644]),
@@ -40,7 +40,7 @@ public static class LightingPresets
                 [1.8, 2.8, -1.8], [0.7071067690849304, 0, 0, 0.7071067690849304], Range: 6,
                 InnerConeAngle: 0.18, OuterConeAngle: 0.42),
         ]),
-        new("sunset", "Sunset", [0.06, 0.03, 0.018], [1, 0.72, 0.5], 0.22, ToneMappingKind.ACESFilmic, 1.1,
+        new("sunset", "Sunset", [0.06, 0.03, 0.018], [1, 0.72, 0.5], 0.22, ToneMappingKind.Aces, 1.1,
         [
             new("sunset-sun", "Sunset sun", LightKind.Directional, [1, 0.55, 0.3], 3.4,
                 [0, 0, 0], [-0.5, 0, 0, 0.8660254037844386]),

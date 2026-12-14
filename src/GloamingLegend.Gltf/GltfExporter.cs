@@ -235,7 +235,7 @@ public static class GltfExporter
         {
             extras["toneMapping"] = environment.ToneMapping switch
             {
-                ToneMappingKind.ACESFilmic => "aces",
+                ToneMappingKind.Aces => "aces",
                 ToneMappingKind.Reinhard => "reinhard",
                 _ => "linear",
             };

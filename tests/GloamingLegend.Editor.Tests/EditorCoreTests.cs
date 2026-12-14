@@ -166,7 +166,7 @@ public sealed class EditorCoreTests
         bus.Execute(new ApplyLightingPresetCommand("studio"));
         var applied = store.RequireDocument();
         Assert.Equal("studio", applied.Environment.Preset);
-        Assert.Equal(ToneMappingKind.ACESFilmic, applied.Environment.ToneMapping);
+        Assert.Equal(ToneMappingKind.Aces, applied.Environment.ToneMapping);
         Assert.True(applied.Nodes.Count(node => node.Kind == NodeKind.Light) >= 3);
 
         bus.Undo();

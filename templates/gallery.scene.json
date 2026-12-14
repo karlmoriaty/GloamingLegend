@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery",
+  "name": "Gallery Study",
+  "nodes": [
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": { "translation": [0, 2.2, 6] },
+      "camera": { "kind": "perspective", "yfov": 0.8, "znear": 0.01, "zfar": 100 }
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "kind": "mesh",
+      "transform": { "translation": [0, -0.1, 0] },
+      "geometry": { "kind": "box", "size": [10, 0.2, 10] },
+      "materialId": "plaster"
+    },
+    {
+      "id": "back-wall",
+      "name": "Back wall",
+      "kind": "mesh",
+      "transform": { "translation": [0, 1.5, -5] },
+      "geometry": { "kind": "box", "size": [10, 3, 0.2] },
+      "materialId": "plaster"
+    },
+    {
+      "id": "left-wall",
+      "name": "Left wall",
+      "kind": "mesh",
+      "transform": { "translation": [-5, 1.5, 0] },
+      "geometry": { "kind": "box", "size": [0.2, 3, 10] },
+      "materialId": "plaster"
+    },
+    {
+      "id": "pedestal",
+      "name": "Pedestal",
+      "kind": "mesh",
+      "transform": { "translation": [0, 0.5, 0] },
+      "geometry": { "kind": "box", "size": [1, 1, 1] },
+      "materialId": "plaster"
+    },
+    {
+      "id": "exhibit",
+      "name": "Exhibit",
+      "kind": "mesh",
+      "transform": { "translation": [0, 1.2, 0] },
+      "geometry": { "kind": "sphere", "radius": 0.4, "segments": 32 },
+      "materialId": "brass"
+    },
+    {
+      "id": "sun",
+      "name": "Window sunlight",
+      "kind": "light",
+      "transform": { "rotation": [-0.30070579051971436, 0, 0, 0.9537169337272644] },
+      "light": { "kind": "directional", "color": [1, 0.95, 0.85], "intensity": 2.2 }
+    },
+    {
+      "id": "fill",
+      "name": "Soft fill",
+      "kind": "light",
+      "transform": { "translation": [-2, 2, 2] },
+      "light": { "kind": "point", "color": [0.72, 0.82, 1], "intensity": 30, "range": 8 }
+    }
+  ],
+  "materials": [
+    {
+      "id": "plaster",
+      "name": "Plaster",
+      "baseColor": [0.85, 0.83, 0.78, 1],
+      "roughness": 0.9
+    },
+    {
+      "id": "brass",
+      "name": "Brass",
+      "baseColor": [0.85, 0.65, 0.3, 1],
+      "metallic": 1,
+      "roughness": 0.25
+    }
+  ],
+  "environment": {
+    "backgroundColor": [0.02, 0.022, 0.025],
+    "ambientColor": [1, 1, 1],
+    "ambientIntensity": 0.25,
+    "toneMapping": "aces",
+    "exposure": 1,
+    "preset": "studio"
+  }
+}

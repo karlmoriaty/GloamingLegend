@@ -753,7 +753,7 @@ public partial class MainWindow : Window
                 ["ambientIntensity"] = document.Environment.AmbientIntensity,
                 ["toneMapping"] = document.Environment.ToneMapping switch
                 {
-                    ToneMappingKind.ACESFilmic => "aces",
+                    ToneMappingKind.Aces => "aces",
                     ToneMappingKind.Reinhard => "reinhard",
                     _ => "linear",
                 },

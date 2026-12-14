@@ -101,6 +101,9 @@
 - Desktop 新增 4 轨时间轴（clip 列表、trim、播放头、播放/暂停/停止/seek）与关键帧时间拖动；`SetAnimationClipRangeCommand`/`MoveAnimationKeyframeCommand` 支持 undo。
 - 新增 `--timeline-smoke`：校验 4 轨并对 studio/sunset/night 测 P50（本机 30ms），CI 步骤与 `artifacts/m8-b/**` 证据。
 - `SceneCanonicalJsonWriter` 补 animations 写出；`samples/AnimationScene` 样例；Editor 16/16、Desktop 0/0；ADR-043 与 M8-B2 验收报告；SPDX 61 文件。
+- 新增 `templates/`（gallery/product/street + index）与 `template list|new` CLI（无 force 拒绝覆盖）。
+- Desktop 左面板“模板”入口：选择/保存/覆盖确认后启动新实例打开新场景。
+- 统一 `ToneMappingKind` 枚举为 `Aces`（JSON `aces` 与 schema 对齐）；3 套模板 build+截图（luma 112.5/67.2/36.1），new→build 1s；CLI 39/39；ADR-044 与 M8-C 验收报告；SPDX 63 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 

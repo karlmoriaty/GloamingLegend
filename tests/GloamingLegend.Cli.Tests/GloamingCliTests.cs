@@ -572,6 +572,29 @@ public sealed class GloamingCliTests
         Assert.Equal(1, report["summary"]!["warningCount"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void TemplateListAndNew()
+    {
+        using var directory = new TempDirectory();
+        var list = RunCli("template", "list");
+        Assert.Equal(0, list.Exit);
+        Assert.Contains("gallery", list.Stdout, StringComparison.Ordinal);
+
+        var target = Path.Combine(directory.FullName, "gallery.scene.json");
+        var created = RunCli("template", "new", "gallery", "--output", target);
+        Assert.Equal(0, created.Exit);
+        Assert.True(File.Exists(target));
+        Assert.Contains("Created:", created.Stdout, StringComparison.Ordinal);
+
+        var refused = RunCli("template", "new", "gallery", "--output", target);
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("REFUSED", refused.Stdout, StringComparison.Ordinal);
+
+        var forced = RunCli("template", "new", "product", "--output", target, "--force");
+        Assert.Equal(0, forced.Exit);
+        Assert.Contains("\"id\": \"product\"", File.ReadAllText(target), StringComparison.Ordinal);
+    }
+
     private static bool NodeAvailable()
     {
         try
