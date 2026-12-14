@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "street",
+  "name": "Night Street",
+  "nodes": [
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": { "translation": [0, 3.2, 9] },
+      "camera": { "kind": "perspective", "yfov": 0.75, "znear": 0.01, "zfar": 100 }
+    },
+    {
+      "id": "ground",
+      "name": "Ground",
+      "kind": "mesh",
+      "transform": { "translation": [0, 0, 0], "rotation": [-0.7071068, 0, 0, 0.7071068] },
+      "geometry": { "kind": "plane", "size": [24, 24] },
+      "materialId": "asphalt"
+    },
+    {
+      "id": "building-left",
+      "name": "Building left",
+      "kind": "mesh",
+      "transform": { "translation": [-4, 3, -4] },
+      "geometry": { "kind": "box", "size": [4, 6, 3] },
+      "materialId": "concrete"
+    },
+    {
+      "id": "building-right",
+      "name": "Building right",
+      "kind": "mesh",
+      "transform": { "translation": [3.5, 2, -6] },
+      "geometry": { "kind": "box", "size": [3, 4, 3] },
+      "materialId": "concrete"
+    },
+    {
+      "id": "lamp-post",
+      "name": "Lamp post",
+      "kind": "mesh",
+      "transform": { "translation": [2.2, 1.6, 1] },
+      "geometry": { "kind": "box", "size": [0.15, 3.2, 0.15] },
+      "materialId": "metal"
+    },
+    {
+      "id": "lamp",
+      "name": "Street lamp",
+      "kind": "light",
+      "transform": { "translation": [2.2, 3.2, 1] },
+      "light": { "kind": "point", "color": [1, 0.72, 0.42], "intensity": 60, "range": 12 }
+    },
+    {
+      "id": "moon",
+      "name": "Moon",
+      "kind": "light",
+      "transform": { "rotation": [-0.4, 0, 0, 0.916515138991168] },
+      "light": { "kind": "directional", "color": [0.55, 0.65, 1], "intensity": 0.7 }
+    }
+  ],
+  "materials": [
+    {
+      "id": "asphalt",
+      "name": "Asphalt",
+      "baseColor": [0.08, 0.085, 0.09, 1],
+      "roughness": 0.95
+    },
+    {
+      "id": "concrete",
+      "name": "Concrete",
+      "baseColor": [0.35, 0.36, 0.38, 1],
+      "roughness": 0.85
+    },
+    {
+      "id": "metal",
+      "name": "Metal",
+      "baseColor": [0.2, 0.2, 0.22, 1],
+      "metallic": 0.8,
+      "roughness": 0.4
+    }
+  ],
+  "environment": {
+    "backgroundColor": [0.004, 0.006, 0.012],
+    "ambientColor": [0.35, 0.45, 0.75],
+    "ambientIntensity": 0.08,
+    "toneMapping": "reinhard",
+    "exposure": 0.85,
+    "preset": "night"
+  }
+}

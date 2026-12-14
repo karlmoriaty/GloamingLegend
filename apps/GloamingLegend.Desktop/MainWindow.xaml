@@ -127,8 +127,10 @@
                     <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="10,0">
                         <Grid>
                             <TextBlock Text="场景" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <TextBlock x:Name="NodeCountText" Text="—" FontSize="10" Foreground="{StaticResource MutedBrush}"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Content="模板" Click="OnCreateFromTemplate" Padding="6,1" FontSize="10" Margin="0,0,8,0" />
+                                <TextBlock x:Name="NodeCountText" Text="—" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <TextBox x:Name="SceneSearch" Grid.Row="1" Height="28" Margin="8,4" ToolTip="搜索节点…"

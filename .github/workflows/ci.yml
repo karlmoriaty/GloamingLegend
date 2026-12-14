@@ -304,6 +304,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Starter template build and screenshots
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-c | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          foreach ($id in @("gallery", "product", "street")) {
+            dotnet exec $cli template new $id --output "artifacts/m8-c/$id.scene.json" --force
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet exec $cli build "artifacts/m8-c/$id.scene.json" --output "artifacts/m8-c/$id.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node tools/asset-visual-check.mjs --original "artifacts/m8-c/$id.glb" --optimized "artifacts/m8-c/$id.glb" --output "artifacts/m8-c/$id"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -462,4 +476,5 @@ jobs:
             artifacts/m7-e/**
             artifacts/m8-a/**
             artifacts/m8-b/**
+            artifacts/m8-c/**
           if-no-files-found: error

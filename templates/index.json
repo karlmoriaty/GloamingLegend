@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "gallery",
+      "name": "Gallery Study",
+      "description": "室内画廊：房间、展台与展品，窗光加柔填充。",
+      "tags": ["interior", "studio", "gallery"]
+    },
+    {
+      "id": "product",
+      "name": "Product Stage",
+      "description": "产品展台：背景板、展台与三点布光。",
+      "tags": ["product", "studio"]
+    },
+    {
+      "id": "street",
+      "name": "Night Street",
+      "description": "夜间街角：地面、建筑体块、路灯与冷月光。",
+      "tags": ["exterior", "night", "street"]
+    }
+  ]
+}
