@@ -130,6 +130,7 @@ export interface SceneDocument {
   nodes: SceneNode[];
   materials: Material[];
   environment: Environment;
+  animations?: AnimationClip[];
 }
 export interface Transform {
   translation?: Translation;
@@ -152,6 +153,28 @@ export interface Environment {
   toneMapping?: "linear" | "aces" | "reinhard";
   exposure?: number;
   preset?: "custom" | "studio" | "sunset" | "night";
+}
+export interface AnimationClip {
+  id: Id;
+  name: DisplayName;
+  duration: number;
+  tracks: AnimationTrack[];
+}
+export interface AnimationTrack {
+  nodeId: Id;
+  property: "translation" | "rotation" | "scale";
+  /**
+   * @minItems 2
+   */
+  keyframes: [AnimationKeyframe, AnimationKeyframe, ...AnimationKeyframe[]];
+}
+export interface AnimationKeyframe {
+  time: number;
+  /**
+   * @minItems 3
+   * @maxItems 4
+   */
+  value: [number, number, number] | [number, number, number, number];
 }
 
 export type NodeKind = SceneNode["kind"];

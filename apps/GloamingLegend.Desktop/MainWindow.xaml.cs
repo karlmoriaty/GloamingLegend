@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -696,7 +697,72 @@ public partial class MainWindow : Window
         }
         _bus.Execute(new ApplyLightingPresetCommand(presetId));
         RenderInspector();
+        _ = ApplyLightingAsync(_store.RequireDocument());
         SetStatus($"已应用光照预设：{presetId}", false);
+    }
+
+    private async Task ApplyLightingAsync(SceneDocument document)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        var lights = new JsonArray();
+        foreach (var node in document.Nodes.Where(item => item.Kind == NodeKind.Light && item.Light is not null))
+        {
+            var light = node.Light!;
+            lights.Add(new JsonObject
+            {
+                ["id"] = node.Id,
+                ["kind"] = light.Kind switch
+                {
+                    LightKind.Directional => "directional",
+                    LightKind.Spot => "spot",
+                    _ => "point",
+                },
+                ["color"] = Numbers(light.Color),
+                ["intensity"] = light.Intensity,
+                ["position"] = Numbers(node.Transform.Translation),
+                ["rotation"] = Numbers(node.Transform.Rotation),
+                ["range"] = light.Range,
+                ["innerConeAngle"] = light.InnerConeAngle,
+                ["outerConeAngle"] = light.OuterConeAngle,
+            });
+        }
+        var update = new JsonObject
+        {
+            ["environment"] = new JsonObject
+            {
+                ["backgroundColor"] = Numbers(document.Environment.BackgroundColor),
+                ["ambientColor"] = Numbers(document.Environment.AmbientColor),
+                ["ambientIntensity"] = document.Environment.AmbientIntensity,
+                ["toneMapping"] = document.Environment.ToneMapping switch
+                {
+                    ToneMappingKind.ACESFilmic => "aces",
+                    ToneMappingKind.Reinhard => "reinhard",
+                    _ => "linear",
+                },
+                ["exposure"] = document.Environment.Exposure,
+                ["preset"] = document.Environment.Preset,
+            },
+            ["lights"] = lights,
+        };
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await Viewer.CoreWebView2.ExecuteScriptAsync(
+                $"window.__gloamingExperience?.applyLighting({update.ToJsonString()})");
+            stopwatch.Stop();
+            SetStatus($"光照预设已应用（{stopwatch.ElapsedMilliseconds}ms）", false);
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message, true);
+        }
+    }
+
+    private static JsonArray Numbers(IReadOnlyList<double> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values) array.Add(value);
+        return array;
     }
 
     private void AddInspectorRow(InspectorField field)

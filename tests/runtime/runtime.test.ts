@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "../../packages/runtime/src/index";
 import {
+  AnimationController,
+  applyLightingToScene,
   chooseCamera,
   normalizeBackendPreference,
   qualitySettings,
@@ -9,6 +11,7 @@ import {
   selectRenderer,
   type BackendFactories,
   type ExperienceRenderer,
+  type LightingUpdate,
   type ResolvedQualitySettings,
 } from "../../packages/runtime/src/index";
 
@@ -181,5 +184,53 @@ describe("selectRenderer", () => {
     await expect(
       selectRenderer(fakeFactories({ createWebGPU }), backendSettings, "webgpu"),
     ).rejects.toMatchObject({ code: "GLR3002" });
+  });
+});
+describe("AnimationController", () => {
+  it("plays, seeks and pauses a translation clip", () => {
+    const root = new THREE.Group();
+    const track = new THREE.VectorKeyframeTrack(".position", [0, 1], [0, 0, 0, 10, 0, 0]);
+    const controller = new AnimationController(root, [new THREE.AnimationClip("move", 1, [track])]);
+
+    expect(controller.playClip("move")).toBe(true);
+    controller.update(0.5);
+    expect(root.position.x).toBeCloseTo(5, 3);
+    controller.seek(1);
+    expect(root.position.x).toBeCloseTo(10, 3);
+    controller.pause();
+    controller.update(1);
+    expect(root.position.x).toBeCloseTo(10, 3);
+    controller.resume();
+    controller.stop();
+    expect(controller.currentClip).toBeNull();
+  });
+
+  it("returns false for an unknown clip", () => {
+    const controller = new AnimationController(new THREE.Group(), []);
+    expect(controller.playClip("missing")).toBe(false);
+  });
+});
+
+describe("applyLightingToScene", () => {
+  it("replaces existing lights with ambient and preset lights", () => {
+    const scene = new THREE.Scene();
+    const previous = new THREE.PointLight();
+    scene.add(previous);
+    const update: LightingUpdate = {
+      environment: {
+        backgroundColor: [0.1, 0.2, 0.3],
+        ambientColor: [1, 1, 1],
+        ambientIntensity: 0.5,
+        preset: "studio",
+      },
+      lights: [{ id: "key", kind: "directional", color: [1, 1, 1], intensity: 2, rotation: [0, 0, 0, 1] }],
+    };
+
+    applyLightingToScene(scene, update);
+
+    expect(previous.parent).toBeNull();
+    const lights = scene.children.filter((child) => child instanceof THREE.Light);
+    expect(lights).toHaveLength(2);
+    expect(scene.background).toBeInstanceOf(THREE.Color);
   });
 });
