@@ -98,6 +98,9 @@
 - `EnvironmentSettings` 增加 toneMapping/exposure/preset；Gltf extras 仅非默认写入，默认 GLB 哈希保持 `7cf84d63…15a2`；runtime 读取预设并在非 custom 时启用 RoomEnvironment PMREM。
 - 三套固定相机截图基线（luma 40.8/48.5/19.2，自 diff 0%）；Editor 15/15、Gltf 23/23、runtime 23/1 skip、CLI 38/38；ADR-041 与 M8-A 验收报告；SPDX 58 文件。
 - `SceneDocument` 新增可选动画模型（AnimationClip/Track/Keyframe，translation/rotation/scale，线性插值）；schema 增加 `animations` 并同步 scene-types。
+- Desktop 新增 4 轨时间轴（clip 列表、trim、播放头、播放/暂停/停止/seek）与关键帧时间拖动；`SetAnimationClipRangeCommand`/`MoveAnimationKeyframeCommand` 支持 undo。
+- 新增 `--timeline-smoke`：校验 4 轨并对 studio/sunset/night 测 P50（本机 30ms），CI 步骤与 `artifacts/m8-b/**` 证据。
+- `SceneCanonicalJsonWriter` 补 animations 写出；`samples/AnimationScene` 样例；Editor 16/16、Desktop 0/0；ADR-043 与 M8-B2 验收报告；SPDX 61 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 

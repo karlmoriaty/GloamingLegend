@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using Rectangle = System.Windows.Shapes.Rectangle;
 using System.Windows.Threading;
 using GloamingLegend.Designer;
 using GloamingLegend.Editor;
@@ -53,6 +55,15 @@ public partial class MainWindow : Window
     private bool _driftCompleted;
     private DriftResult? _lastDrift;
     private string? _driftReportPath;
+    private DispatcherTimer? _timelineTimer;
+    private string? _timelineClipId;
+    private bool _timelineUpdating;
+    private bool _timelineDragging;
+    private Rectangle? _timelinePlayhead;
+    private int _draggingTrackIndex;
+    private int _draggingKeyframeIndex;
+    private double _draggingTime;
+    private const double TimelineLabelWidth = 120;
 
     public MainWindow(DesktopOptions options)
     {
@@ -72,6 +83,9 @@ public partial class MainWindow : Window
         };
         InitializeComponent();
 
+        _timelineTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _timelineTimer.Tick += OnTimelineTick;
+        _timelineTimer.Start();
         RegisterCommands();
         SceneTabText.Text = Path.GetFileName(options.ScenePath);
         ViewportTabText.Text = Path.GetFileName(options.ScenePath);
@@ -81,6 +95,7 @@ public partial class MainWindow : Window
         {
             _watch?.Dispose();
             _telemetryTimer?.Stop();
+            _timelineTimer?.Stop();
         };
     }
 
@@ -136,7 +151,8 @@ public partial class MainWindow : Window
             SetStatus("WATCHING FOR CHANGES", false);
             StartTelemetry();
 
-            if (_options.SmokeTest || _options.EditorSmokeTest || _options.NativeHostSmoke || _options.DriftSmoke)
+            if (_options.SmokeTest || _options.EditorSmokeTest || _options.NativeHostSmoke
+                || _options.DriftSmoke || _options.TimelineSmoke)
             {
                 _smokeStarted = DateTime.UtcNow;
                 _smokeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -144,6 +160,7 @@ public partial class MainWindow : Window
                 {
                     if (_options.DriftSmoke) await CheckDriftSmokeAsync();
                     else if (_options.NativeHostSmoke) await CheckNativeHostSmokeAsync();
+                    else if (_options.TimelineSmoke) await CheckTimelineSmokeAsync();
                     else if (_options.EditorSmokeTest) await CheckEditorSmokeAsync();
                     else await CheckPreviewSmokeAsync();
                 };
@@ -153,7 +170,7 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             ShowError(exception.Message);
-            if (_options.SmokeTest || _options.EditorSmokeTest)
+            if (_options.SmokeTest || _options.EditorSmokeTest || _options.TimelineSmoke)
             {
                 WriteSmoke($"FAIL {exception}");
                 Application.Current.Shutdown(1);
@@ -239,6 +256,7 @@ public partial class MainWindow : Window
             var firstSelectable = document.Nodes.FirstOrDefault(node => node.Kind == NodeKind.Mesh)
                 ?? document.Nodes.FirstOrDefault();
             RefreshTree(firstSelectable?.Id);
+            RefreshTimeline();
             UpdateEditorReady();
         }
         catch (Exception exception)

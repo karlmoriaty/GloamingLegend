@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；M8-A/B1 已完成，M8-B2/C 待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；M8-A/B1/B2 已完成，M8-C 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -41,11 +41,12 @@
 - M7-E：碰撞代理（室内凸包、地图可走面 trimesh + 障碍凸包、chunk ≤20k、BVH 偏差中位数 <5cm）与 `polycount`（目标面数误差 ≤10%）；命名 `_col_convex`/`_col_trimesh` + extras；真实 Blender 4.5.10 golden 8/8。
 - M8-A：3 套光照/环境预设（studio/sunset/night，tone mapping/曝光/程序化 IBL）、Desktop 下拉 + 可撤销命令、`lighting preset` CLI；默认 GLB 哈希不变，三套截图 luma 40.8/48.5/19.2；切换 <0.5s 未达（当前走热重载 ~2.9s）。
 - M8-B1：动画数据模型（clip/track/keyframe，translation/rotation/scale）、glTF 动画导出、runtime AnimationController（play/pause/resume/seek/stop）与动态 applyLighting；SceneModel 248/248、Gltf 25/25、runtime 26/26；4 轨时间轴留 M8-B2。
+- M8-B2：Desktop 4 轨时间轴（播放/暂停/停止/seek、播放头）、clip trim 与关键帧时间拖动（可撤销）、`--timeline-smoke`（tracks=4、P50 **30ms**）；Editor 16/16。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel

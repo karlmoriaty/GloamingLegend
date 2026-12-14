@@ -283,6 +283,56 @@ public sealed class EditorCoreTests
         Assert.Equal(audits[0].BeforeHash, audits[1].AfterHash);
     }
 
+    [Fact]
+    public void AnimationTrimAndKeyframeMoveRoundTrip()
+    {
+        var document = CreateScene();
+        document.Animations =
+        [
+            new AnimationClip
+            {
+                Id = "move",
+                Name = "Move",
+                Duration = 2,
+                Tracks =
+                [
+                    new AnimationTrack
+                    {
+                        NodeId = "room",
+                        Property = AnimationProperty.Translation,
+                        Keyframes =
+                        [
+                            new AnimationKeyframe { Time = 0, Value = [0, 0, 0] },
+                            new AnimationKeyframe { Time = 1, Value = [1, 0, 0] },
+                            new AnimationKeyframe { Time = 2, Value = [2, 0, 0] },
+                        ],
+                    },
+                ],
+            },
+        ];
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+
+        bus.Execute(new SetAnimationClipRangeCommand("move", 0, 1.5));
+        var clip = Assert.Single(store.RequireDocument().Animations);
+        Assert.Equal(1.5, clip.Duration, 5);
+        Assert.Equal([0.0, 1.0], clip.Tracks[0].Keyframes.Select(keyframe => keyframe.Time).ToArray());
+
+        bus.Undo();
+        clip = Assert.Single(store.RequireDocument().Animations);
+        Assert.Equal(2.0, clip.Duration, 5);
+        Assert.Equal(3, clip.Tracks[0].Keyframes.Count);
+
+        bus.Execute(new MoveAnimationKeyframeCommand("move", 0, 1, 0.25));
+        clip = Assert.Single(store.RequireDocument().Animations);
+        Assert.Equal([0.0, 0.25, 2.0], clip.Tracks[0].Keyframes.Select(keyframe => keyframe.Time).ToArray());
+
+        bus.Undo();
+        clip = Assert.Single(store.RequireDocument().Animations);
+        Assert.Equal([0.0, 1.0, 2.0], clip.Tracks[0].Keyframes.Select(keyframe => keyframe.Time).ToArray());
+    }
+
     private static IEnumerable<SceneTreeNode> Flatten(IEnumerable<SceneTreeNode> nodes)
     {
         foreach (var node in nodes)

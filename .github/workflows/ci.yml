@@ -342,6 +342,25 @@ jobs:
           }
           Get-Content $log
 
+      - name: Desktop timeline smoke (M8-B2)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-b | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m8-b/timeline-smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/AnimationScene/animation.scene.json", "--timeline-smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw "Desktop timeline smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop timeline smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS timeline")) {
+            throw "Desktop timeline smoke did not report PASS timeline."
+          }
+          Get-Content $log
+
       - name: Verify budget against browser measurements
         shell: pwsh
         run: |
@@ -442,4 +461,5 @@ jobs:
             artifacts/m7-d/**
             artifacts/m7-e/**
             artifacts/m8-a/**
+            artifacts/m8-b/**
           if-no-files-found: error
