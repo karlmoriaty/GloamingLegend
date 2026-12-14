@@ -292,6 +292,18 @@ jobs:
           node tools/asset-visual-check.mjs --original tests/blender-fixtures/lod.glb --optimized artifacts/m7-c/golden/lod-chain/out.lod0.glb --output artifacts/m7-c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Lighting preset screenshot baselines
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-a | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          foreach ($preset in @("studio", "sunset", "night")) {
+            dotnet exec $cli lighting preset samples/InteriorScene/interior.scene.json --preset $preset --output "artifacts/m8-a/$preset.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node tools/asset-visual-check.mjs --original "artifacts/m8-a/$preset.glb" --optimized "artifacts/m8-a/$preset.glb" --output "artifacts/m8-a/$preset"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -429,4 +441,5 @@ jobs:
             artifacts/m7-c/**
             artifacts/m7-d/**
             artifacts/m7-e/**
+            artifacts/m8-a/**
           if-no-files-found: error

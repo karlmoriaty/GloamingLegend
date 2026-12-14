@@ -630,6 +630,7 @@ public partial class MainWindow : Window
 
         InspectorTitle.Text = node.Name;
         InspectorType.Text = $"{node.Kind.ToString().ToLowerInvariant()} · {node.Id}";
+        AddLightingPresetRow(_store.RequireDocument());
         var effectiveOpaque = node.Opaque || !_designerNodeIds.Contains(node.Id);
         InspectorReadOnlyBadge.Visibility = effectiveOpaque ? Visibility.Visible : Visibility.Collapsed;
         var sections = InspectorModelBuilder.Build(_store.RequireDocument(), node, effectiveOpaque);
@@ -649,6 +650,53 @@ public partial class MainWindow : Window
             }
         }
         _suppressInspector = false;
+    }
+
+    private void AddLightingPresetRow(SceneDocument document)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 6, 0, 2) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var label = new TextBlock
+        {
+            Text = "光照预设",
+            FontSize = 11,
+            Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        grid.Children.Add(label);
+        var combo = new ComboBox { Height = 24 };
+        foreach (var preset in LightingPresets.All)
+        {
+            combo.Items.Add(new ComboBoxItem { Content = preset.Title, Tag = preset.Id });
+        }
+        var selected = -1;
+        for (var index = 0; index < LightingPresets.All.Count; index++)
+        {
+            if (string.Equals(LightingPresets.All[index].Id, document.Environment.Preset,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                selected = index;
+                break;
+            }
+        }
+        if (selected >= 0) combo.SelectedIndex = selected;
+        combo.SelectionChanged += OnLightingPresetChanged;
+        Grid.SetColumn(combo, 1);
+        grid.Children.Add(combo);
+        InspectorHost.Children.Add(grid);
+    }
+
+    private void OnLightingPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressInspector || sender is not ComboBox
+            { SelectedItem: ComboBoxItem { Tag: string presetId } })
+        {
+            return;
+        }
+        _bus.Execute(new ApplyLightingPresetCommand(presetId));
+        RenderInspector();
+        SetStatus($"已应用光照预设：{presetId}", false);
     }
 
     private void AddInspectorRow(InspectorField field)

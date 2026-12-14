@@ -88,6 +88,9 @@ public sealed class EnvironmentSettings
     public IReadOnlyList<double> BackgroundColor { get; set; } = [0.02, 0.022, 0.025];
     public IReadOnlyList<double> AmbientColor { get; set; } = [1, 1, 1];
     public double AmbientIntensity { get; set; } = 0.2;
+    public ToneMappingKind ToneMapping { get; set; } = ToneMappingKind.Linear;
+    public double Exposure { get; set; } = 1.0;
+    public string Preset { get; set; } = "custom";
 }
 
 public sealed class Anchor
@@ -119,6 +122,9 @@ public enum AlphaMode { Opaque, Mask, Blend }
 
 [JsonConverter(typeof(LowercaseEnumConverter<LightKind>))]
 public enum LightKind { Directional, Point, Spot }
+
+[JsonConverter(typeof(LowercaseEnumConverter<ToneMappingKind>))]
+public enum ToneMappingKind { Linear, ACESFilmic, Reinhard }
 
 [JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
 public enum CameraKind { Perspective, Orthographic }

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
@@ -82,6 +83,9 @@ interface EnvironmentSettings {
   backgroundColor: [number, number, number];
   ambientColor: [number, number, number];
   ambientIntensity: number;
+  toneMapping?: THREE.ToneMapping;
+  exposure?: number;
+  preset?: string;
 }
 
 const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
@@ -197,11 +201,32 @@ export function createDefaultBackendFactories(): BackendFactories {
 export function readEnvironment(source: THREE.Object3D): EnvironmentSettings {
   const raw = (source.userData as Record<string, unknown>).gloamingLegend;
   const environment = isRecord(raw) && isRecord(raw.environment) ? raw.environment : {};
-  return {
+  const result: EnvironmentSettings = {
     backgroundColor: readColor(environment.backgroundColor, DEFAULT_ENVIRONMENT.backgroundColor),
     ambientColor: readColor(environment.ambientColor, DEFAULT_ENVIRONMENT.ambientColor),
     ambientIntensity: readNumber(environment.ambientIntensity, DEFAULT_ENVIRONMENT.ambientIntensity),
   };
+  if (typeof environment.toneMapping === "string") {
+    result.toneMapping = readToneMapping(environment.toneMapping);
+  }
+  if (typeof environment.exposure === "number") {
+    result.exposure = environment.exposure;
+  }
+  if (typeof environment.preset === "string") {
+    result.preset = environment.preset;
+  }
+  return result;
+}
+
+function readToneMapping(value: unknown): THREE.ToneMapping {
+  switch (value) {
+    case "aces":
+      return THREE.ACESFilmicToneMapping;
+    case "reinhard":
+      return THREE.ReinhardToneMapping;
+    default:
+      return THREE.LinearToneMapping;
+  }
 }
 
 export function chooseCamera(root: THREE.Object3D, requestedId?: string): THREE.Camera {
@@ -260,6 +285,13 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.loadAsync(options.sceneUrl);
     const environment = readEnvironment(gltf.scene);
+    renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
+    renderer.toneMappingExposure = environment.exposure ?? 1;
+    if ((environment.preset ?? "custom") !== "custom") {
+      const generator = new THREE.PMREMGenerator(renderer);
+      scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+      generator.dispose();
+    }
     scene.background = new THREE.Color().setRGB(...environment.backgroundColor, THREE.LinearSRGBColorSpace);
     scene.add(gltf.scene);
     if (environment.ambientIntensity > 0) {

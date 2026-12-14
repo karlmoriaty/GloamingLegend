@@ -186,14 +186,37 @@ public static class GltfExporter
             {
                 ["schemaVersion"] = scene.SchemaVersion,
                 ["sceneId"] = scene.Id,
-                ["environment"] = new JsonObject
-                {
-                    ["backgroundColor"] = NumberArray(scene.Environment.BackgroundColor),
-                    ["ambientColor"] = NumberArray(scene.Environment.AmbientColor),
-                    ["ambientIntensity"] = scene.Environment.AmbientIntensity,
-                },
+                ["environment"] = CreateEnvironmentExtras(scene.Environment),
             },
         };
+    }
+
+    private static JsonObject CreateEnvironmentExtras(EnvironmentSettings environment)
+    {
+        var extras = new JsonObject
+        {
+            ["backgroundColor"] = NumberArray(environment.BackgroundColor),
+            ["ambientColor"] = NumberArray(environment.AmbientColor),
+            ["ambientIntensity"] = environment.AmbientIntensity,
+        };
+        if (environment.ToneMapping != ToneMappingKind.Linear)
+        {
+            extras["toneMapping"] = environment.ToneMapping switch
+            {
+                ToneMappingKind.ACESFilmic => "aces",
+                ToneMappingKind.Reinhard => "reinhard",
+                _ => "linear",
+            };
+        }
+        if (Math.Abs(environment.Exposure - 1.0) > 1e-9)
+        {
+            extras["exposure"] = environment.Exposure;
+        }
+        if (!string.Equals(environment.Preset, "custom", StringComparison.OrdinalIgnoreCase))
+        {
+            extras["preset"] = environment.Preset;
+        }
+        return extras;
     }
 
     private static JsonObject CreateNodeExtras(SceneNode node)

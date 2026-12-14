@@ -44,6 +44,7 @@ public static class GloamingCli
                 "designer" => Designer(args.Skip(1).ToArray(), standardOutput),
                 "asset" => AssetsCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "blender" => BlenderCli.Run(args.Skip(1).ToArray(), standardOutput),
+                "lighting" => Lighting(args.Skip(1).ToArray(), standardOutput),
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -434,6 +435,55 @@ public static class GloamingCli
         }
     }
 
+    private static int Lighting(string[] args, TextWriter output)
+    {
+        if (args.Length == 0 || args[0] != "preset")
+        {
+            throw new ArgumentException("lighting requires preset.");
+        }
+        string? scenePath = null;
+        string? preset = null;
+        string? outputPath = null;
+        string? cacheDirectory = null;
+        for (var index = 1; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--preset":
+                    if (++index >= args.Length) throw new ArgumentException("--preset requires a value.");
+                    preset = args[index];
+                    break;
+                case "--output":
+                    if (++index >= args.Length) throw new ArgumentException("--output requires a value.");
+                    outputPath = args[index];
+                    break;
+                case "--cache-dir":
+                    if (++index >= args.Length) throw new ArgumentException("--cache-dir requires a value.");
+                    cacheDirectory = args[index];
+                    break;
+                default:
+                    if (scenePath is not null) throw new ArgumentException("lighting preset accepts exactly one scene path.");
+                    scenePath = args[index];
+                    break;
+            }
+        }
+        if (scenePath is null || preset is null || outputPath is null)
+        {
+            throw new ArgumentException(
+                "lighting preset requires <scene.json|scene.cs> --preset <studio|sunset|night> --output <glb>.");
+        }
+        var scene = LoadScene(scenePath, cacheDirectory ?? "cache", 30);
+        LightingPresets.Apply(scene, preset);
+        var sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(scenePath));
+        var assetLibraryRoot = AssetLibrary.FindRoot(sourceDirectory!);
+        var bytes = GltfExporter.Export(scene, sourceDirectory, AssetLibrary.CreateResolver(assetLibraryRoot));
+        WriteAllBytesAtomically(outputPath, bytes);
+        output.WriteLine($"Preset: {preset}");
+        output.WriteLine($"Bytes: {bytes.Length}");
+        output.WriteLine($"SHA-256: {Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}");
+        return 0;
+    }
+
     private static int Build(string[] args, TextWriter output)
     {
         string? input = null;
@@ -634,6 +684,7 @@ public static class GloamingCli
         output.WriteLine("      [--texture-max <px>] [--texture-format <jpeg|png|webp|avif>] [--max-size <px>] [--json] [--file <glb>]");
         output.WriteLine("  gloaming blender probe [--json] | run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
         output.WriteLine("      | batch <batch.json> [--cache-dir <dir>] [--jobs <1-4>] [--report <file>] [--timeout <1-3600>]");
+        output.WriteLine("  gloaming lighting preset <scene.json|scene.cs> --preset <studio|sunset|night> --output <scene.glb> [--cache-dir <path>]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");

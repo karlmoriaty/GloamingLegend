@@ -94,6 +94,9 @@
 - `blender-worker.py` 新增 `collision`（interior 凸包 / map 朝上 trimesh + 障碍凸包、chunk ≤20k、BVH 偏差采样）与 `polycount`（targetTriangles/ratio、误差 ≤10%）。
 - 新增 `collision-interior.glb`/`collision-map.glb` fixtures 与 3 个 golden 用例；命名 `_col_convex`/`_col_trimesh` + extras；真实 Blender 4.5.10 golden 8/8。
 - CI 上传 `artifacts/m7-e/**`；ADR-040 与 M7-E 验收报告；SPDX 56 文件。
+- 新增 `LightingPresets`（studio/sunset/night）与 `ApplyLightingPresetCommand`；Desktop 检查器光照预设下拉；CLI `lighting preset`。
+- `EnvironmentSettings` 增加 toneMapping/exposure/preset；Gltf extras 仅非默认写入，默认 GLB 哈希保持 `7cf84d63…15a2`；runtime 读取预设并在非 custom 时启用 RoomEnvironment PMREM。
+- 三套固定相机截图基线（luma 40.8/48.5/19.2，自 diff 0%）；Editor 15/15、Gltf 23/23、runtime 23/1 skip、CLI 38/38；ADR-041 与 M8-A 验收报告；SPDX 58 文件。
 
 ### BREAKING
 
