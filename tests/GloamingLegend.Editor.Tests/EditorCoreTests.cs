@@ -155,6 +155,27 @@ public sealed class EditorCoreTests
     }
 
     [Fact]
+    public void LightingPresetCommandAppliesAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var originalNodeCount = store.RequireDocument().Nodes.Count;
+
+        bus.Execute(new ApplyLightingPresetCommand("studio"));
+        var applied = store.RequireDocument();
+        Assert.Equal("studio", applied.Environment.Preset);
+        Assert.Equal(ToneMappingKind.ACESFilmic, applied.Environment.ToneMapping);
+        Assert.True(applied.Nodes.Count(node => node.Kind == NodeKind.Light) >= 3);
+
+        bus.Undo();
+        var reverted = store.RequireDocument();
+        Assert.Equal("custom", reverted.Environment.Preset);
+        Assert.Equal(originalNodeCount, reverted.Nodes.Count);
+    }
+
+    [Fact]
     public void TreeBuilderKeepsHierarchyAndOrphansAsRoots()
     {
         var document = CreateScene();

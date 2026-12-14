@@ -707,6 +707,29 @@
           "type": "number",
           "minimum": 0,
           "default": 0.2
+        },
+        "toneMapping": {
+          "enum": [
+            "linear",
+            "aces",
+            "reinhard"
+          ],
+          "default": "linear"
+        },
+        "exposure": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 4,
+          "default": 1
+        },
+        "preset": {
+          "enum": [
+            "custom",
+            "studio",
+            "sunset",
+            "night"
+          ],
+          "default": "custom"
         }
       }
     },

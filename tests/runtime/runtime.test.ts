@@ -35,6 +35,18 @@ describe("readEnvironment", () => {
     });
   });
 
+  it("reads tone mapping, exposure and preset extras", () => {
+    const group = new THREE.Group();
+    group.userData.gloamingLegend = {
+      environment: { toneMapping: "aces", exposure: 1.1, preset: "sunset" },
+    };
+    expect(readEnvironment(group)).toMatchObject({
+      toneMapping: THREE.ACESFilmicToneMapping,
+      exposure: 1.1,
+      preset: "sunset",
+    });
+  });
+
   it("reads valid extras and ignores malformed values", () => {
     const group = new THREE.Group();
     group.userData.gloamingLegend = {
