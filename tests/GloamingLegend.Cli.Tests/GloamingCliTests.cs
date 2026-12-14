@@ -595,6 +595,76 @@ public sealed class GloamingCliTests
         Assert.Contains("\"id\": \"product\"", File.ReadAllText(target), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void LintRulesReportsErrorsAndWarnings()
+    {
+        var scene = new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "lint-scene",
+            Name = "Lint Scene",
+            Nodes =
+            [
+                new SceneNode
+                {
+                    Id = "box",
+                    Name = "Box Thing",
+                    Kind = NodeKind.Mesh,
+                    MaterialId = "missing",
+                    Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] },
+                },
+                new SceneNode { Id = "box", Name = "dup", Kind = NodeKind.Group },
+            ],
+            Materials = [new GloamingLegend.SceneModel.Material { Id = "unused", Name = "Unused Mat" }],
+            Environment = new EnvironmentSettings(),
+        };
+
+        var diagnostics = LintRules.Analyze(scene);
+
+        Assert.Contains(diagnostics, item => item.Code == "GL9002" && item.Severity == DiagnosticSeverity.Error);
+        Assert.Contains(diagnostics, item => item.Code == "GL9001" && item.Severity == DiagnosticSeverity.Warning);
+        Assert.Contains(diagnostics, item => item.Code == "GL9003" && item.Severity == DiagnosticSeverity.Warning);
+    }
+
+    [Fact]
+    public void LintCliStrictFailsOnWarnings()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "lint.scene.json");
+        File.WriteAllText(scenePath, """
+            {
+              "schemaVersion": 1,
+              "id": "lint-scene",
+              "name": "Lint Scene",
+              "nodes": [
+                {
+                  "id": "box",
+                  "name": "Box Thing",
+                  "kind": "mesh",
+                  "geometry": { "kind": "box", "size": [1, 1, 1] }
+                }
+              ],
+              "materials": [],
+              "environment": {
+                "backgroundColor": [0.02, 0.022, 0.025],
+                "ambientColor": [1, 1, 1],
+                "ambientIntensity": 0.2
+              }
+            }
+            """);
+
+        var normal = RunCli("lint", scenePath);
+        Assert.Equal(0, normal.Exit);
+        Assert.Contains("GL9001", normal.Stdout, StringComparison.Ordinal);
+
+        var strict = RunCli("lint", scenePath, "--strict");
+        Assert.Equal(1, strict.Exit);
+
+        var json = RunCli("lint", scenePath, "--json");
+        Assert.Equal(0, json.Exit);
+        Assert.Contains("GL9001", json.Stdout, StringComparison.Ordinal);
+    }
+
     private static bool NodeAvailable()
     {
         try

@@ -46,6 +46,7 @@ public static class GloamingCli
                 "blender" => BlenderCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "lighting" => Lighting(args.Skip(1).ToArray(), standardOutput),
                 "template" => TemplateCli.Run(args.Skip(1).ToArray(), standardOutput),
+                "lint" => Lint(args.Skip(1).ToArray(), standardOutput),
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -485,6 +486,74 @@ public static class GloamingCli
         return 0;
     }
 
+    private static int Lint(string[] args, TextWriter output)
+    {
+        string? scenePath = null;
+        string? cacheDirectory = null;
+        string? budgetPath = null;
+        var json = false;
+        var strict = false;
+        var timeoutSeconds = 30;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--json":
+                    json = true;
+                    break;
+                case "--strict":
+                    strict = true;
+                    break;
+                case "--budget":
+                    if (++index >= args.Length) throw new ArgumentException("--budget requires a value.");
+                    budgetPath = args[index];
+                    break;
+                case "--cache-dir":
+                    if (++index >= args.Length) throw new ArgumentException("--cache-dir requires a value.");
+                    cacheDirectory = args[index];
+                    break;
+                case "--scene-timeout":
+                    if (++index >= args.Length
+                        || !int.TryParse(args[index], NumberStyles.None, CultureInfo.InvariantCulture, out timeoutSeconds)
+                        || timeoutSeconds <= 0)
+                    {
+                        throw new ArgumentException("--scene-timeout requires a positive integer.");
+                    }
+                    break;
+                default:
+                    if (scenePath is not null) throw new ArgumentException("lint accepts exactly one scene path.");
+                    scenePath = args[index];
+                    break;
+            }
+        }
+        if (scenePath is null) throw new ArgumentException("lint requires a scene path.");
+
+        var scene = LoadScene(scenePath, cacheDirectory ?? "cache", timeoutSeconds);
+        var diagnostics = LintRules.Analyze(scene).ToList();
+        if (budgetPath is not null)
+        {
+            var report = GlbBudgetAnalyzer.Analyze(File.ReadAllBytes(budgetPath), new BudgetThresholds(),
+                sourceName: budgetPath);
+            foreach (var warning in report.Warnings)
+            {
+                diagnostics.Add(new SceneDiagnostic("GL9005", DiagnosticSeverity.Warning,
+                    $"{warning.Code}: {warning.Message}", "budget"));
+            }
+        }
+        if (json)
+        {
+            output.Write(SceneJsonSerializer.SerializeDiagnostics(diagnostics));
+        }
+        else
+        {
+            WriteDiagnostics(output, diagnostics);
+        }
+        var errors = diagnostics.Count(item => item.Severity == DiagnosticSeverity.Error);
+        var warnings = diagnostics.Count(item => item.Severity == DiagnosticSeverity.Warning);
+        if (!json) output.WriteLine($"Lint: {errors} errors, {warnings} warnings");
+        return errors > 0 || (strict && warnings > 0) ? 1 : 0;
+    }
+
     private static int Build(string[] args, TextWriter output)
     {
         string? input = null;
@@ -687,6 +756,7 @@ public static class GloamingCli
         output.WriteLine("      | batch <batch.json> [--cache-dir <dir>] [--jobs <1-4>] [--report <file>] [--timeout <1-3600>]");
         output.WriteLine("  gloaming lighting preset <scene.json|scene.cs> --preset <studio|sunset|night> --output <scene.glb> [--cache-dir <path>]");
         output.WriteLine("  gloaming template list [--json] | template new <id> --output <scene.json> [--force]");
+        output.WriteLine("  gloaming lint <scene.json|scene.cs> [--json] [--strict] [--budget <glb>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
