@@ -149,6 +149,9 @@ export interface Environment {
   backgroundColor?: RgbColor1;
   ambientColor?: RgbColor2;
   ambientIntensity?: number;
+  toneMapping?: "linear" | "aces" | "reinhard";
+  exposure?: number;
+  preset?: "custom" | "studio" | "sunset" | "night";
 }
 
 export type NodeKind = SceneNode["kind"];
