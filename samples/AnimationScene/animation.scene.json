@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "id": "animation-study",
+  "name": "Animation Study",
+  "nodes": [
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": {
+        "translation": [0, 2.2, 6]
+      },
+      "camera": {
+        "kind": "perspective",
+        "yfov": 0.8,
+        "znear": 0.01,
+        "zfar": 100
+      }
+    },
+    {
+      "id": "box",
+      "name": "Box",
+      "kind": "mesh",
+      "geometry": {
+        "kind": "box",
+        "size": [1, 1, 1]
+      }
+    },
+    {
+      "id": "orb",
+      "name": "Orb",
+      "kind": "mesh",
+      "transform": {
+        "translation": [2, 0, 0]
+      },
+      "geometry": {
+        "kind": "sphere",
+        "radius": 0.5,
+        "segments": 16
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "kind": "light",
+      "light": {
+        "kind": "directional",
+        "color": [1, 0.95, 0.85],
+        "intensity": 2.2
+      }
+    }
+  ],
+  "materials": [],
+  "environment": {
+    "backgroundColor": [0.02, 0.022, 0.025],
+    "ambientColor": [1, 1, 1],
+    "ambientIntensity": 0.3
+  },
+  "animations": [
+    {
+      "id": "demo-motion",
+      "name": "Demo motion",
+      "duration": 2,
+      "tracks": [
+        {
+          "nodeId": "box",
+          "property": "translation",
+          "keyframes": [
+            { "time": 0, "value": [0, 0, 0] },
+            { "time": 2, "value": [0, 1, 0] }
+          ]
+        },
+        {
+          "nodeId": "box",
+          "property": "rotation",
+          "keyframes": [
+            { "time": 0, "value": [0, 0, 0, 1] },
+            { "time": 2, "value": [0, 0.7071068, 0, 0.7071068] }
+          ]
+        },
+        {
+          "nodeId": "box",
+          "property": "scale",
+          "keyframes": [
+            { "time": 0, "value": [1, 1, 1] },
+            { "time": 2, "value": [1.2, 1.2, 1.2] }
+          ]
+        },
+        {
+          "nodeId": "orb",
+          "property": "translation",
+          "keyframes": [
+            { "time": 0, "value": [2, 0, 0] },
+            { "time": 2, "value": [2, 1, 0] }
+          ]
+        }
+      ]
+    }
+  ]
+}

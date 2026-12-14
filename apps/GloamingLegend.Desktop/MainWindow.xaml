@@ -97,7 +97,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="6" />
-                <RowDefinition x:Name="BottomRow" Height="260" />
+                <RowDefinition x:Name="BottomRow" Height="320" />
             </Grid.RowDefinitions>
 
             <Border Grid.Column="0" Grid.RowSpan="3" Background="{StaticResource AppBrush}"
@@ -247,15 +247,55 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="32" />
+                        <RowDefinition Height="150" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0">
-                            <TextBlock Text="控制台" FontSize="11" Foreground="{StaticResource PaperBrush}" />
-                            <TextBlock Text="构建" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="18,0,0,0" />
+                            <TextBlock Text="时间轴" FontSize="11" Foreground="{StaticResource PaperBrush}" />
+                            <TextBlock Text="控制台" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="18,0,0,0" />
                         </StackPanel>
                     </Border>
-                    <TextBox x:Name="ConsoleLog" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True"
+                    <Grid Grid.Row="1" Margin="10,4,10,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="88" />
+                                <RowDefinition Height="24" />
+                                <RowDefinition Height="22" />
+                            </Grid.RowDefinitions>
+                            <ListBox x:Name="ClipList" Height="84" SelectionChanged="OnClipSelected" />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,2">
+                                <TextBox x:Name="ClipStartBox" Width="48" Height="20" FontSize="10" ToolTip="裁剪起点（秒）" />
+                                <TextBox x:Name="ClipEndBox" Width="48" Height="20" FontSize="10" Margin="4,0" ToolTip="裁剪终点（秒）" />
+                                <Button Content="裁剪" Click="OnTrimClip" Padding="6,1" FontSize="10" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="2" Text="拖动关键帧调整时间" FontSize="9"
+                                       Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="26" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="▶" Click="OnAnimationPlay" Width="28" Height="20" Padding="0" />
+                                <Button Content="⏸" Click="OnAnimationPause" Width="28" Height="20" Padding="0" Margin="4,0" />
+                                <Button Content="⏹" Click="OnAnimationStop" Width="28" Height="20" Padding="0" />
+                                <TextBlock x:Name="AnimationTimeLabel" Text="0.00s" FontSize="10" Margin="8,0"
+                                           VerticalAlignment="Center" />
+                                <Slider x:Name="AnimationSeek" Width="220" Height="18" Minimum="0" ValueChanged="OnAnimationSeek" />
+                                <TextBlock x:Name="TimelineStatus" FontSize="9" Foreground="{StaticResource MutedBrush}"
+                                           Margin="10,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Canvas x:Name="TimelineCanvas" Grid.Row="1" Background="#0E1013" ClipToBounds="True"
+                                    SizeChanged="OnTimelineSizeChanged" />
+                        </Grid>
+                    </Grid>
+                    <TextBox x:Name="ConsoleLog" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                              Background="{StaticResource PanelBrush}" BorderThickness="0" FontSize="11" Padding="10,6" />
                 </Grid>
