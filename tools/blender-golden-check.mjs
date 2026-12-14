@@ -92,6 +92,59 @@ const cases = [
       if (document.getRoot().listTextures().length < 1) throw new Error("uv-bake: texture missing");
     },
   },
+  {
+    name: "collision-interior",
+    input: "collision-interior.glb",
+    recipe: "collision",
+    params: { mode: "interior" },
+    outputRoot: "artifacts/m7-e/golden",
+    verify: async (document, result) => {
+      if (!(result.metrics?.deviationMedian <= 0.05)) {
+        throw new Error(`collision: deviation ${result.metrics?.deviationMedian} exceeds 0.05m`);
+      }
+      if (!(result.metrics?.collisionTriangles > 0)) throw new Error("collision: no triangles");
+      const nodes = document.getRoot().listNodes();
+      if (!nodes.some((node) => node.getName().endsWith("_col_convex"))) {
+        throw new Error("collision: convex node missing");
+      }
+      if (!nodes.some((node) => node.getExtras()?.collision_type === "convex")) {
+        throw new Error("collision: convex extras missing");
+      }
+    },
+  },
+  {
+    name: "collision-map",
+    input: "collision-map.glb",
+    recipe: "collision",
+    params: { mode: "map", chunkSize: 32 },
+    outputRoot: "artifacts/m7-e/golden",
+    verify: async (document, result) => {
+      if (!(result.metrics?.maxChunkTriangles <= 20000)) {
+        throw new Error(`collision-map: chunk ${result.metrics?.maxChunkTriangles} exceeds 20000`);
+      }
+      if (!(result.metrics?.collisionChunks >= 1)) throw new Error("collision-map: no chunks");
+      const names = document.getRoot().listNodes().map((node) => node.getName());
+      if (!names.some((name) => name.endsWith("_col_trimesh"))) {
+        throw new Error("collision-map: trimesh node missing");
+      }
+      if (!names.some((name) => name.endsWith("_col_convex"))) {
+        throw new Error("collision-map: convex node missing");
+      }
+    },
+  },
+  {
+    name: "polycount",
+    input: "lod.glb",
+    recipe: "polycount",
+    params: { targetTriangles: 1000 },
+    outputRoot: "artifacts/m7-e/golden",
+    verify: async (_document, result) => {
+      if (!(result.metrics?.polycountError <= 0.10)) {
+        throw new Error(`polycount: error ${result.metrics?.polycountError}`);
+      }
+      if (!(result.metrics?.polycountActual > 0)) throw new Error("polycount: no triangles");
+    },
+  },
 ];
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -123,7 +176,8 @@ for (const item of cases) {
     );
     const result = JSON.parse(readFileSync(resultPath, "utf8"));
     if (result.status !== "ok") throw new Error(`${item.name}: ${result.error?.code} ${result.error?.message}`);
-    const document = await io.read(outputPath);
+    const produced = result.outputs?.[0] ?? outputPath;
+    const document = await io.read(produced);
     await item.verify(document, result);
     report.push({ name: item.name, status: "ok", metrics: result.metrics });
     console.log(`PASS ${item.name}: ${JSON.stringify(result.metrics)}`);

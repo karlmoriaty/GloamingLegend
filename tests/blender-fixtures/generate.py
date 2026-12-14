@@ -94,4 +94,22 @@ bake.name = "BakeCube"
 bake.data.materials.append(bake_material)
 export("uv-bake.glb")
 
+reset()
+collision_material = material("CollisionMat", (0.4, 0.4, 0.4))
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1.0)
+prop = bpy.context.object
+prop.name = "InteriorProp"
+prop.data.materials.append(collision_material)
+export("collision-interior.glb")
+
+reset()
+map_material = material("MapMat", (0.5, 0.5, 0.5))
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=50, y_subdivisions=50, size=20, location=(0, 0, 0))
+ground = bpy.context.object
+ground.name = "Ground"
+ground.data.materials.append(map_material)
+cube("ObstacleA", (3, 3, 1), (1, 1, 1), map_material)
+cube("ObstacleB", (-4, 2, 1.5), (1, 1, 1.5), map_material)
+export("collision-map.glb")
+
 print("fixtures generated")

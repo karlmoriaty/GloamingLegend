@@ -428,4 +428,5 @@ jobs:
             artifacts/m7-b/**
             artifacts/m7-c/**
             artifacts/m7-d/**
+            artifacts/m7-e/**
           if-no-files-found: error

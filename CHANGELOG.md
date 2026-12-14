@@ -91,6 +91,9 @@
 - 新增 `BlenderJobOrchestrator`：四要素内容哈希缓存（输入/配方/参数/Blender 版本）、缓存恢复与损坏重跑、`--jobs 1–4` 受限并行、非确定性失败重试 1 次、取消终止进程树。
 - 新增 `blender batch <batch.json>` 与 `asset variant add`（复用 RegisterVariant）；batch-report 含命中率/重试/耗时；真实二次构建 3/3 命中（100%）。
 - 新增 Orchestrator 测试（缓存/重试/不重试/取消）与 CI batch cache check；Blender 15/15、CLI 38/38；ADR-039 与 M7-D 验收报告；SPDX 56 文件。
+- `blender-worker.py` 新增 `collision`（interior 凸包 / map 朝上 trimesh + 障碍凸包、chunk ≤20k、BVH 偏差采样）与 `polycount`（targetTriangles/ratio、误差 ≤10%）。
+- 新增 `collision-interior.glb`/`collision-map.glb` fixtures 与 3 个 golden 用例；命名 `_col_convex`/`_col_trimesh` + extras；真实 Blender 4.5.10 golden 8/8。
+- CI 上传 `artifacts/m7-e/**`；ADR-040 与 M7-E 验收报告；SPDX 56 文件。
 
 ### BREAKING
 
