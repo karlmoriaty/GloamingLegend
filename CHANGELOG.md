@@ -104,6 +104,9 @@
 - 新增 `templates/`（gallery/product/street + index）与 `template list|new` CLI（无 force 拒绝覆盖）。
 - Desktop 左面板“模板”入口：选择/保存/覆盖确认后启动新实例打开新场景。
 - 统一 `ToneMappingKind` 枚举为 `Aces`（JSON `aces` 与 schema 对齐）；3 套模板 build+截图（luma 112.5/67.2/36.1），new→build 1s；CLI 39/39；ADR-044 与 M8-C 验收报告；SPDX 63 文件。
+- 新增 `tools/visual-regression.mjs` 与 `tests/visual-baselines/m9-a/`（7 组固定相机基线，diff 0%，缺基线失败，`--update` 更新）。
+- 新增 `gloaming lint`（GL9001–GL9005，命名/引用/未使用/动画/预算；`--json`/`--strict`）与 Lint 规则单测。
+- CI 新增 Scene lint 与 Visual regression 步骤并上传 `artifacts/m9-a/**`；CLI 41/41；ADR-045 与 M9-A 验收报告；SPDX 65 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 

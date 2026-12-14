@@ -318,6 +318,33 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Scene lint
+        shell: pwsh
+        run: |
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli lint templates/gallery.scene.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Visual regression baselines
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-a/inputs | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli build samples/InteriorScene/interior.scene.json --output artifacts/m9-a/inputs/interior.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($preset in @("studio", "sunset", "night")) {
+            dotnet exec $cli lighting preset samples/InteriorScene/interior.scene.json --preset $preset --output "artifacts/m9-a/inputs/interior-$preset.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($id in @("gallery", "product", "street")) {
+            dotnet exec $cli template new $id --output "artifacts/m9-a/inputs/$id.scene.json" --force
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet exec $cli build "artifacts/m9-a/inputs/$id.scene.json" --output "artifacts/m9-a/inputs/$id.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          node tools/visual-regression.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |
@@ -477,4 +504,5 @@ jobs:
             artifacts/m8-a/**
             artifacts/m8-b/**
             artifacts/m8-c/**
+            artifacts/m9-a/**
           if-no-files-found: error

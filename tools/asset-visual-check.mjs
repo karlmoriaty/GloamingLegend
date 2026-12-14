@@ -99,7 +99,7 @@ async function capture(browser, url, glbPath) {
       { timeout: 60_000 },
     );
     await delay(1500);
-    return await page.locator("[data-testid='scene-canvas'] canvas").screenshot();
+    return await page.locator("[data-testid='scene-canvas'] canvas").screenshot({ timeout: 60_000 });
   } finally {
     await page.close();
     copyFileSync(backup, scenePath);

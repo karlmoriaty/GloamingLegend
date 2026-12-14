@@ -53,6 +53,7 @@
     { "path": "src/GloamingLegend.Cli/AssetsCli.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Cli/BlenderCli.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Cli/TemplateCli.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Cli/LintRules.cs", "kind": "csharp" },
     { "path": "apps/GloamingLegend.Desktop/AssetBrowserWindow.xaml.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs", "kind": "csharp" },
@@ -79,6 +80,7 @@
     { "path": "tools/blender-batch-check.mjs", "kind": "typescript" },
     { "path": "tests/blender-fixtures/generate.py", "kind": "python" },
     { "path": "tools/asset-visual-check.mjs", "kind": "typescript" },
+    { "path": "tools/visual-regression.mjs", "kind": "typescript" },
     { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
     { "path": "tools/lib/preview.mjs", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
