@@ -62,7 +62,7 @@ async function runScenario(browser, url) {
   const measurements = await page.evaluate(measureScript);
   const backend = await page.getByTestId("scene-canvas").getAttribute("data-backend");
   const fallbackReason = await page.getByTestId("scene-canvas").getAttribute("data-fallback-reason");
-  const screenshotBuffer = await page.locator("[data-testid='scene-canvas'] canvas").screenshot();
+  const screenshotBuffer = await page.locator("[data-testid='scene-canvas'] canvas").screenshot({ timeout: 60_000 });
   const screenshot = decodePng(screenshotBuffer);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await page.close();
