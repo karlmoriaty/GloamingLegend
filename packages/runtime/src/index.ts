@@ -52,6 +52,7 @@ export interface RuntimeStats {
   geometries: number;
   textures: number;
   textureBytes: number;
+  animationTime: number;
 }
 
 export interface CreateExperienceOptions {
@@ -71,11 +72,13 @@ export interface Experience {
   readonly camera: THREE.Camera;
   readonly renderer: ExperienceRenderer;
   readonly stats: RuntimeStats;
+  readonly animation: AnimationController;
   readonly cameraNodeId: string;
   readonly backend: RenderBackend;
   readonly fallbackReason: string | undefined;
   setSelection(nodeIds: readonly string[]): void;
   setQuality(quality: QualityTier): void;
+  applyLighting(update: LightingUpdate): void;
   dispose(): void;
 }
 
@@ -229,6 +232,144 @@ function readToneMapping(value: unknown): THREE.ToneMapping {
   }
 }
 
+export interface AnimationPlayOptions {
+  loop?: boolean;
+  timeScale?: number;
+  startTime?: number;
+}
+
+export class AnimationController {
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly clips = new Map<string, THREE.AnimationClip>();
+  private action: THREE.AnimationAction | null = null;
+
+  constructor(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
+    this.mixer = new THREE.AnimationMixer(root);
+    for (const clip of clips) this.clips.set(clip.name, clip);
+  }
+
+  playClip(id: string, options: AnimationPlayOptions = {}): boolean {
+    const clip = this.clips.get(id);
+    if (!clip) return false;
+    this.action?.stop();
+    const action = this.mixer.clipAction(clip);
+    action.reset();
+    action.setLoop(options.loop === false ? THREE.LoopOnce : THREE.LoopRepeat,
+      options.loop === false ? 1 : Infinity);
+    action.clampWhenFinished = options.loop === false;
+    action.timeScale = options.timeScale ?? 1;
+    if (options.startTime !== undefined) action.time = options.startTime;
+    action.play();
+    this.action = action;
+    return true;
+  }
+
+  pause(): void {
+    if (this.action) this.action.paused = true;
+  }
+
+  resume(): void {
+    if (this.action) this.action.paused = false;
+  }
+
+  seek(time: number): boolean {
+    if (!this.action) return false;
+    const wasPaused = this.action.paused;
+    this.action.paused = true;
+    this.action.time = Math.max(0, Math.min(time, this.action.getClip().duration - 1e-6));
+    this.mixer.update(0);
+    this.action.paused = wasPaused;
+    return true;
+  }
+
+  stop(): void {
+    this.action?.stop();
+    this.action = null;
+  }
+
+  update(deltaSeconds: number): void {
+    this.mixer.update(Math.max(0, deltaSeconds));
+  }
+
+  get time(): number {
+    return this.action?.time ?? 0;
+  }
+
+  get currentClip(): string | null {
+    return this.action?.getClip().name ?? null;
+  }
+}
+
+export interface LightingLightUpdate {
+  id: string;
+  kind: "directional" | "point" | "spot";
+  color: [number, number, number];
+  intensity: number;
+  position?: [number, number, number];
+  rotation?: [number, number, number, number];
+  range?: number;
+  innerConeAngle?: number;
+  outerConeAngle?: number;
+}
+
+export interface LightingUpdate {
+  environment: {
+    backgroundColor: [number, number, number];
+    ambientColor: [number, number, number];
+    ambientIntensity: number;
+    toneMapping?: "linear" | "aces" | "reinhard";
+    exposure?: number;
+    preset?: string;
+  };
+  lights: LightingLightUpdate[];
+}
+
+export function applyLightingToScene(scene: THREE.Scene, update: LightingUpdate): void {
+  const lights: THREE.Light[] = [];
+  scene.traverse((object) => {
+    if (object instanceof THREE.Light) lights.push(object);
+  });
+  for (const light of lights) light.removeFromParent();
+  const environment = update.environment;
+  scene.background = new THREE.Color().setRGB(...environment.backgroundColor, THREE.LinearSRGBColorSpace);
+  if (environment.ambientIntensity > 0) {
+    const ambient = new THREE.AmbientLight(
+      new THREE.Color().setRGB(...environment.ambientColor, THREE.LinearSRGBColorSpace),
+      environment.ambientIntensity,
+    );
+    ambient.userData.gloamingLighting = true;
+    scene.add(ambient);
+  }
+  for (const entry of update.lights) {
+    const color = new THREE.Color().setRGB(...entry.color, THREE.LinearSRGBColorSpace);
+    let light: THREE.Light;
+    if (entry.kind === "directional") {
+      const directional = new THREE.DirectionalLight(color, entry.intensity);
+      const rotation = new THREE.Quaternion(...(entry.rotation ?? [0, 0, 0, 1]));
+      directional.position.copy(new THREE.Vector3(0, 0, -1).applyQuaternion(rotation).multiplyScalar(10));
+      directional.target.position.set(0, 0, 0);
+      scene.add(directional.target);
+      light = directional;
+    } else if (entry.kind === "spot") {
+      const outer = entry.outerConeAngle ?? Math.PI / 6;
+      const inner = entry.innerConeAngle ?? outer * 0.5;
+      const spot = new THREE.SpotLight(color, entry.intensity, entry.range ?? 0, outer);
+      spot.penumbra = Math.max(0, Math.min(1, 1 - inner / Math.max(outer, 0.0001)));
+      spot.position.set(...(entry.position ?? [0, 0, 0]));
+      spot.quaternion.set(...(entry.rotation ?? [0, 0, 0, 1]));
+      spot.target.position.set(0, 0, 0);
+      scene.add(spot.target);
+      light = spot;
+    } else {
+      const point = new THREE.PointLight(color, entry.intensity, entry.range ?? 0);
+      point.position.set(...(entry.position ?? [0, 0, 0]));
+      light = point;
+    }
+    light.userData.gloamingLighting = true;
+    scene.add(light);
+  }
+}
+
 export function chooseCamera(root: THREE.Object3D, requestedId?: string): THREE.Camera {
   const cameras: Array<{ id: string; camera: THREE.Camera }> = [];
   root.traverse((object) => {
@@ -285,6 +426,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.loadAsync(options.sceneUrl);
     const environment = readEnvironment(gltf.scene);
+    const animation = new AnimationController(gltf.scene, gltf.animations);
     renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
     renderer.toneMappingExposure = environment.exposure ?? 1;
     if ((environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
@@ -299,6 +441,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         new THREE.Color().setRGB(...environment.ambientColor, THREE.LinearSRGBColorSpace),
         environment.ambientIntensity,
       );
+      ambient.userData.gloamingLighting = true;
       scene.add(ambient);
     }
     gltf.scene.updateMatrixWorld(true);
@@ -398,6 +541,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         frameTimes.push(now - lastTime);
         if (frameTimes.length > 120) frameTimes.shift();
       }
+      animation.update(lastTime > 0 ? (now - lastTime) / 1000 : 0);
       lastTime = now;
       controls?.update();
       renderer.render(scene, camera);
@@ -409,6 +553,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       get camera() {
         return camera;
       },
+      animation,
       renderer,
       get backend() {
         return backendResult.backend;
@@ -433,6 +578,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
           geometries: renderer.info.memory.geometries,
           textures: renderer.info.memory.textures,
           textureBytes,
+          animationTime: Math.round(animation.time * 100) / 100,
         };
       },
       setSelection(nodeIds) {
@@ -458,6 +604,19 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         if (renderer.shadowMap) renderer.shadowMap.enabled = nextSettings.shadows;
         applyShadows(scene, nextSettings.shadows);
         resize();
+      },
+      applyLighting(update) {
+        if (disposed) return;
+        applyLightingToScene(scene, update);
+        renderer.toneMapping = readToneMapping(update.environment.toneMapping);
+        renderer.toneMappingExposure = update.environment.exposure ?? 1;
+        if ((update.environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
+          const generator = new THREE.PMREMGenerator(renderer);
+          const texture = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+          if (scene.environment && scene.environment !== texture) scene.environment.dispose();
+          scene.environment = texture;
+          generator.dispose();
+        }
       },
       dispose() {
         if (disposed) return;

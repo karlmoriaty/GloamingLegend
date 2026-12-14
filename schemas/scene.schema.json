@@ -36,6 +36,12 @@
     },
     "environment": {
       "$ref": "#/$defs/environment"
+    },
+    "animations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/animationClip"
+      }
     }
   },
   "$defs": {
@@ -764,6 +770,84 @@
         },
         "targetNodeId": {
           "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "animationClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "duration",
+        "tracks"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/animationTrack"
+          }
+        }
+      }
+    },
+    "animationTrack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "property",
+        "keyframes"
+      ],
+      "properties": {
+        "nodeId": {
+          "$ref": "#/$defs/id"
+        },
+        "property": {
+          "enum": [
+            "translation",
+            "rotation",
+            "scale"
+          ]
+        },
+        "keyframes": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/animationKeyframe"
+          }
+        }
+      }
+    },
+    "animationKeyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "time",
+        "value"
+      ],
+      "properties": {
+        "time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "value": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
         }
       }
     }

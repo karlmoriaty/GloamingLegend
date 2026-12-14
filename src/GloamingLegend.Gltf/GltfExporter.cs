@@ -85,7 +85,39 @@ public static class GltfExporter
                 targetNode.Camera = CreateCamera(model, sourceNode);
             }
         }
+        ExportAnimations(model, scene, exportedNodes);
         return model;
+    }
+
+    private static void ExportAnimations(ModelRoot model, SceneDocument scene,
+        IReadOnlyDictionary<string, Node> exportedNodes)
+    {
+        foreach (var clip in scene.Animations)
+        {
+            var animation = model.CreateAnimation(clip.Name);
+            foreach (var track in clip.Tracks)
+            {
+                if (!exportedNodes.TryGetValue(track.NodeId, out var node)) continue;
+                switch (track.Property)
+                {
+                    case AnimationProperty.Translation:
+                        animation.CreateTranslationChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToVector3(keyframe.Value)), true);
+                        break;
+                    case AnimationProperty.Rotation:
+                        animation.CreateRotationChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToQuaternion(keyframe.Value)), true);
+                        break;
+                    case AnimationProperty.Scale:
+                        animation.CreateScaleChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToVector3(keyframe.Value)), true);
+                        break;
+                }
+            }
+        }
     }
 
     private static AffineTransform CreateTransform(Transform transform)

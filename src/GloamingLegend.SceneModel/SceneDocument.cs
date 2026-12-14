@@ -12,6 +12,7 @@ public sealed class SceneDocument
     public required IReadOnlyList<SceneNode> Nodes { get; set; } = [];
     public required IReadOnlyList<Material> Materials { get; set; } = [];
     public required EnvironmentSettings Environment { get; set; } = new();
+    public IReadOnlyList<AnimationClip> Animations { get; set; } = [];
 }
 
 public sealed class SceneNode
@@ -100,6 +101,27 @@ public sealed class Anchor
     public IReadOnlyList<double> Rotation { get; set; } = [0, 0, 0, 1];
 }
 
+public sealed class AnimationClip
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public double Duration { get; set; }
+    public IReadOnlyList<AnimationTrack> Tracks { get; set; } = [];
+}
+
+public sealed class AnimationTrack
+{
+    public required string NodeId { get; set; }
+    public required AnimationProperty Property { get; set; }
+    public IReadOnlyList<AnimationKeyframe> Keyframes { get; set; } = [];
+}
+
+public sealed class AnimationKeyframe
+{
+    public double Time { get; set; }
+    public IReadOnlyList<double> Value { get; set; } = [];
+}
+
 public sealed class SlotReference
 {
     public required string Name { get; set; }
@@ -128,3 +150,5 @@ public enum ToneMappingKind { Linear, ACESFilmic, Reinhard }
 
 [JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
 public enum CameraKind { Perspective, Orthographic }
+[JsonConverter(typeof(LowercaseEnumConverter<AnimationProperty>))]
+public enum AnimationProperty { Translation, Rotation, Scale }
