@@ -47,6 +47,7 @@ public static class GloamingCli
                 "lighting" => Lighting(args.Skip(1).ToArray(), standardOutput),
                 "template" => TemplateCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "lint" => Lint(args.Skip(1).ToArray(), standardOutput),
+                "migrate" => MigrateCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -757,6 +758,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming lighting preset <scene.json|scene.cs> --preset <studio|sunset|night> --output <scene.glb> [--cache-dir <path>]");
         output.WriteLine("  gloaming template list [--json] | template new <id> --output <scene.json> [--force]");
         output.WriteLine("  gloaming lint <scene.json|scene.cs> [--json] [--strict] [--budget <glb>] [--cache-dir <path>] [--scene-timeout <seconds>]");
+        output.WriteLine("  gloaming migrate <scene.json> [--output <path>|--in-place] [--backup <path>] [--json] [--force] [--force-backup]");
         output.WriteLine("  gloaming designer ids <scene.cs> [--input <model.json>] [--output <ids.json>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");

@@ -107,6 +107,9 @@
 - 新增 `tools/visual-regression.mjs` 与 `tests/visual-baselines/m9-a/`（7 组固定相机基线，diff 0%，缺基线失败，`--update` 更新）。
 - 新增 `gloaming lint`（GL9001–GL9005，命名/引用/未使用/动画/预算；`--json`/`--strict`）与 Lint 规则单测。
 - CI 新增 Scene lint 与 Visual regression 步骤并上传 `artifacts/m9-a/**`；CLI 41/41；ADR-045 与 M9-A 验收报告；SPDX 65 文件。
+- 新增 `SceneMigrations` 迁移链（legacy v0→v1）与读取时内存自动迁移（不写盘）；未来版本/未知字段 GL1004。
+- 新增 `gloaming migrate`（默认 `.migrated.json`、`--in-place` + `.bak`、`--force`/`--force-backup`、`--json`）。
+- CI 新增 Schema migration 确定性步骤并上传 `artifacts/m9-b/**`；SceneModel 252/252、CLI 43/43；ADR-046 与 M9-B 验收报告；SPDX 67 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 

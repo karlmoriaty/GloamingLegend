@@ -14,7 +14,7 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；M8-A/B1/B2/C 已完成（M8 收官）；M9-A 已完成，M9-B–F 待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B 已完成，M9-C–F 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -44,11 +44,12 @@
 - M8-B2：Desktop 4 轨时间轴（播放/暂停/停止/seek、播放头）、clip trim 与关键帧时间拖动（可撤销）、`--timeline-smoke`（tracks=4、P50 **30ms**）；Editor 16/16。
 - M8-C：3 套 Starter 模板（gallery/product/street）、`template list|new` CLI、Desktop 模板入口（新实例打开）；3 套 validate/build 与截图（luma 112.5/67.2/36.1），new→build **1s**；CLI 39/39。
 - M9-A：提交基线视觉回归（7 组，diff **0%**，缺基线失败）与场景 Lint（GL9001–GL9005、`--json`/`--strict`）；CLI 41/41；CI Scene lint + Visual regression。
+- M9-B：Schema 迁移链（legacy v0→v1）、读取时内存自动迁移、`migrate` CLI（默认 `.migrated.json`/in-place 备份/幂等）；SceneModel 252/252、CLI 43/43。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
