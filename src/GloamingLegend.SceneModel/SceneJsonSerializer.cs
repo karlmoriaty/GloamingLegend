@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace GloamingLegend.SceneModel;
@@ -36,12 +37,42 @@ public static class SceneJsonSerializer
             try
             {
                 RejectDuplicateFields(document.RootElement);
-                SceneJsonShapeValidator.Validate(document.RootElement);
             }
             catch (DuplicateFieldException exception)
             {
                 throw Error(DiagnosticCodes.DuplicateField, exception.Message, exception.Path);
             }
+
+            var version = ReadSchemaVersion(document.RootElement);
+            if (version > SceneSchema.CurrentVersion)
+            {
+                throw Error(DiagnosticCodes.SchemaVersion,
+                    $"Unsupported schema version {version}; expected {SceneSchema.CurrentVersion}.", "/schemaVersion");
+            }
+            if (version < SceneSchema.CurrentVersion)
+            {
+                JsonObject root;
+                try
+                {
+                    root = JsonNode.Parse(json)!.AsObject();
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+                {
+                    throw Error(DiagnosticCodes.JsonStructure, "Scene document must be a JSON object.", null);
+                }
+                var migrated = SceneMigrations.Migrate(root, version, out _);
+                json = migrated.ToJsonString();
+            }
+        }
+
+        try
+        {
+            using var migratedDocument = JsonDocument.Parse(json);
+            SceneJsonShapeValidator.Validate(migratedDocument.RootElement);
+        }
+        catch (JsonException exception)
+        {
+            throw Error(DiagnosticCodes.JsonSyntax, "Invalid JSON syntax.", exception.Path);
         }
 
         SceneDocument scene;
@@ -93,6 +124,21 @@ public static class SceneJsonSerializer
     {
         return JsonSerializer.Deserialize(json, SceneJsonContext.Default.SceneExecutionResult)
             ?? throw new JsonException("SceneHost result cannot be null.");
+    }
+
+    private static int ReadSchemaVersion(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Error(DiagnosticCodes.JsonStructure, "Scene document must be a JSON object.", null);
+        }
+        if (!root.TryGetProperty("schemaVersion", out var value)) return 0;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var version) || version < 0)
+        {
+            throw Error(DiagnosticCodes.SchemaVersion,
+                "schemaVersion must be a non-negative integer.", "/schemaVersion");
+        }
+        return version;
     }
 
     private static SceneValidationException Error(string code, string message, string? path, Exception? inner = null)

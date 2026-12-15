@@ -665,6 +665,54 @@ public sealed class GloamingCliTests
         Assert.Contains("GL9001", json.Stdout, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void MigrateWritesCanonicalAndIsIdempotent()
+    {
+        using var directory = new TempDirectory();
+        var source = Path.Combine(directory.FullName, "legacy.scene.json");
+        File.WriteAllText(source, LegacySceneJson);
+        var first = Path.Combine(directory.FullName, "first.json");
+        var firstResult = RunCli("migrate", source, "--output", first);
+        Assert.Equal(0, firstResult.Exit);
+        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(first), StringComparison.Ordinal);
+
+        var second = Path.Combine(directory.FullName, "second.json");
+        var secondResult = RunCli("migrate", first, "--output", second);
+        Assert.Equal(0, secondResult.Exit);
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public void MigrateInPlaceBacksUpAndRefusesExistingBackup()
+    {
+        using var directory = new TempDirectory();
+        var source = Path.Combine(directory.FullName, "legacy.scene.json");
+        File.WriteAllText(source, LegacySceneJson);
+        var migrated = RunCli("migrate", source, "--in-place");
+        Assert.Equal(0, migrated.Exit);
+        Assert.True(File.Exists(source + ".bak"));
+        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(source), StringComparison.Ordinal);
+
+        var refused = RunCli("migrate", source, "--in-place");
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("REFUSED", refused.Stdout, StringComparison.Ordinal);
+    }
+
+    private const string LegacySceneJson = """
+        {
+          "id": "legacy-scene",
+          "name": "Legacy Scene",
+          "nodes": [
+            {
+              "id": "box",
+              "name": "Legacy Box",
+              "kind": "mesh",
+              "geometry": { "kind": "box", "size": [1, 1, 1] }
+            }
+          ]
+        }
+        """;
+
     private static bool NodeAvailable()
     {
         try

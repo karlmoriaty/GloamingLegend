@@ -325,6 +325,21 @@ jobs:
           dotnet exec $cli lint templates/gallery.scene.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Schema migration
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-b | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.migrated.json --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $migrated = Get-Content artifacts/m9-b/v0.migrated.json -Raw | ConvertFrom-Json
+          if ($migrated.schemaVersion -ne 1) { throw "Migration did not produce schemaVersion 1." }
+          dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.repeat.json --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash artifacts/m9-b/v0.migrated.json).Hash -ne (Get-FileHash artifacts/m9-b/v0.repeat.json).Hash) {
+            throw "Migration output is not deterministic."
+          }
+
       - name: Visual regression baselines
         shell: pwsh
         run: |
@@ -505,4 +520,5 @@ jobs:
             artifacts/m8-b/**
             artifacts/m8-c/**
             artifacts/m9-a/**
+            artifacts/m9-b/**
           if-no-files-found: error
