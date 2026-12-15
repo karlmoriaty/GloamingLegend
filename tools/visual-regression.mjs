@@ -82,7 +82,10 @@ async function capture(browser, url, glbPath) {
       { timeout: 60_000 },
     );
     await delay(1500);
-    return await page.locator("[data-testid='scene-canvas'] canvas").screenshot({ timeout: 60_000 });
+    const canvas = page.locator("[data-testid='scene-canvas'] canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("scene canvas has no bounding box");
+    return await page.screenshot({ clip: box, animations: "disabled" });
   } finally {
     await page.close();
     copyFileSync(backup, scenePath);
