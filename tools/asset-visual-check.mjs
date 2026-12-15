@@ -1,11 +1,12 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { chromium } from "@playwright/test";
-import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { compareScreenshots, decodePng } from "./lib/png-compare.mjs";
 import { startPreview } from "./lib/preview.mjs";
+import { captureScene } from "./lib/capture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const options = {
@@ -68,46 +69,7 @@ function meanLuma(image) {
 }
 
 async function capture(browser, url, glbPath) {
-  const backup = `${scenePath}.visual-check.bak`;
-  copyFileSync(scenePath, backup);
-  copyFileSync(glbPath, scenePath);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  const consoleErrors = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
-  });
-  page.on("pageerror", (error) => consoleErrors.push(error.message));
-  try {
-    await page.goto(`${url}/?backend=webgl2&drift=1`, { waitUntil: "domcontentloaded" });
-    try {
-      await page.waitForFunction(
-        () => document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-scene-ready") === "true",
-        null,
-        { timeout: 60_000 },
-      );
-    } catch (error) {
-      throw new Error(`${error instanceof Error ? error.message : error}; console: ${consoleErrors.join(" | ") || "(none)"}`);
-    }
-    await page.waitForFunction(
-      () => Number(document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-first-frame-ms")) > 0,
-      null,
-      { timeout: 60_000 },
-    );
-    await page.waitForFunction(
-      () => Number(document.querySelector("[data-testid='stat-draw-calls']")?.textContent) > 0,
-      null,
-      { timeout: 60_000 },
-    );
-    await delay(1500);
-    const canvas = page.locator("[data-testid='scene-canvas'] canvas");
-    const box = await canvas.boundingBox();
-    if (!box) throw new Error("scene canvas has no bounding box");
-    return await page.screenshot({ clip: box, animations: "disabled" });
-  } finally {
-    await page.close();
-    copyFileSync(backup, scenePath);
-    unlinkSync(backup);
-  }
+  return captureScene(browser, url, scenePath, glbPath, { backupSuffix: ".visual-check.bak" });
 }
 
 let browser;

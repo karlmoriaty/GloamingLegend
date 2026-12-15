@@ -222,6 +222,18 @@ internal static class SceneCanonicalJsonWriter
         {
             writer.WriteNumber("ambientIntensity", Normalize(environment.AmbientIntensity));
         }
+        if (environment.ToneMapping != ToneMappingKind.Linear)
+        {
+            writer.WriteString("toneMapping", EnumName(environment.ToneMapping));
+        }
+        if (environment.Exposure != 1.0)
+        {
+            writer.WriteNumber("exposure", Normalize(environment.Exposure));
+        }
+        if (!string.Equals(environment.Preset, "custom", StringComparison.Ordinal))
+        {
+            writer.WriteString("preset", environment.Preset);
+        }
         writer.WriteEndObject();
     }
 

@@ -26,6 +26,7 @@ coverage/
 .security/
 .screenshots/
 spark-output/
+.gloaming/
 
 # OS
 Thumbs.db
