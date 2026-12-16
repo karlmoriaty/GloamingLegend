@@ -153,6 +153,7 @@ export function createViewportController(options: ViewportControllerOptions): Vi
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const originalClipping = new WeakMap<THREE.Material, THREE.Plane[] | null>();
+  const clippingEnabled = new WeakMap<THREE.Material, boolean>();
   let measuring = false;
   let firstPoint: THREE.Vector3 | null = null;
   let section: SectionState = { ...DEFAULT_SECTION };
@@ -201,9 +202,15 @@ export function createViewportController(options: ViewportControllerOptions): Vi
   const applyClipping = (material: ClippableMaterial) => {
     if (!originalClipping.has(material)) {
       originalClipping.set(material, material.clippingPlanes ?? null);
+      clippingEnabled.set(material, (material.clippingPlanes?.length ?? 0) > 0);
     }
+    const wasEnabled = clippingEnabled.get(material) ?? false;
     material.clippingPlanes = section.enabled ? [sectionPlane(section)] : originalClipping.get(material) ?? null;
-    material.needsUpdate = true;
+    // Only a 0 <-> 1 plane-count change needs a shader rebuild; moving the plane does not.
+    if (wasEnabled !== section.enabled) {
+      material.needsUpdate = true;
+      clippingEnabled.set(material, section.enabled);
+    }
   };
 
   const traverseMaterials = (visit: (material: ClippableMaterial) => void) => {

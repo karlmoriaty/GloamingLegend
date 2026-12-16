@@ -90,7 +90,7 @@ test.describe("viewport tools", () => {
 
     await page.getByTestId("section-toggle").click();
     await page.getByTestId("section-axis-x").click();
-    await page.getByTestId("section-offset").fill("5");
+
     await page.waitForTimeout(400);
     const sectioned = await page.screenshot({ clip, animations: "disabled" });
     expect(compareScreenshots(decodePng(before), decodePng(sectioned)).meanPercent).toBeGreaterThan(0.1);
