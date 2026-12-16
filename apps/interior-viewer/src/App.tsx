@@ -3,13 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createExperience,
+  DEFAULT_SECTION,
+  normalizeBookmark,
+  normalizeSection,
   type BackendPreference,
+  type CameraBookmark,
   type CreateExperienceOptions,
   type Experience,
+  type MeasureResult,
   type QualityTier,
   type RenderBackend,
   type RuntimeStats,
+  type SectionState,
 } from "@gloaminglegend/runtime";
+import { ViewportTools } from "./ViewportTools";
 import { useGetInteriorQuery } from "./sceneApi";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
@@ -36,6 +43,12 @@ function pipelineLabel(backend: RenderBackend | null): string {
 
 type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
+  __gloamingViewport?: {
+    loadState(state: unknown): void;
+    beginMeasure(): void;
+    toggleSection(): void;
+    saveBookmark(): void;
+  };
   chrome?: { webview?: { postMessage(message: unknown): void } };
 };
 
@@ -43,6 +56,7 @@ export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
   const driftMode = new URLSearchParams(window.location.search).has("drift");
+  const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1";
   const [quality, setQuality] = useState<QualityTier>("high");
   const [cameraId, setCameraId] = useState("camera-main");
   const [reloadKey, setReloadKey] = useState(0);
@@ -51,6 +65,13 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [backend, setBackend] = useState<RenderBackend | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [bookmarks, setBookmarks] = useState<CameraBookmark[]>([]);
+  const [section, setSection] = useState<SectionState>(DEFAULT_SECTION);
+  const [measureResult, setMeasureResult] = useState<MeasureResult | null>(null);
+  const bookmarksRef = useRef(bookmarks);
+  const sectionRef = useRef(section);
+  bookmarksRef.current = bookmarks;
+  sectionRef.current = section;
   const { data, error, isFetching, refetch } = useGetInteriorQuery();
 
   useEffect(() => {
@@ -76,6 +97,28 @@ export function App() {
       onReady: (instance) => {
         if (cancelled) return;
         (window as GloamingWindow).__gloamingExperience = instance;
+        instance.viewport.setSection(sectionRef.current);
+        (window as GloamingWindow).__gloamingViewport = {
+          loadState: (state) => {
+            const parsed = parseViewportState(state);
+            setBookmarks(parsed.bookmarks);
+            setSection(parsed.section);
+            instance.viewport.setSection(parsed.section);
+          },
+          beginMeasure: () => instance.viewport.beginMeasure(),
+          toggleSection: () => {
+            const next = { ...sectionRef.current, enabled: !sectionRef.current.enabled };
+            setSection(next);
+            instance.viewport.setSection(next);
+          },
+          saveBookmark: () => {
+            const used = new Set(bookmarksRef.current.map((item) => item.slot));
+            const slot = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((value) => !used.has(value));
+            if (slot === undefined) return;
+            const bookmark = instance.viewport.captureBookmark(slot);
+            setBookmarks([...bookmarksRef.current, bookmark].sort((left, right) => left.slot - right.slot));
+          },
+        };
         setReady(true);
         setBackend(instance.backend);
         setFallbackReason(instance.fallbackReason ?? null);
@@ -83,6 +126,9 @@ export function App() {
       },
       onError: (runtimeIssue) => {
         if (!cancelled) setRuntimeError({ code: runtimeIssue.code, message: runtimeIssue.message });
+      },
+      onMeasure: (result) => {
+        if (!cancelled) setMeasureResult(result);
       },
     };
 
@@ -108,6 +154,7 @@ export function App() {
       if ((window as GloamingWindow).__gloamingExperience === experience.current) {
         delete (window as GloamingWindow).__gloamingExperience;
       }
+      delete (window as GloamingWindow).__gloamingViewport;
       experience.current?.dispose();
       experience.current = null;
     };
@@ -116,6 +163,14 @@ export function App() {
   useEffect(() => {
     experience.current?.setQuality(quality);
   }, [quality]);
+
+  useEffect(() => {
+    if (!toolsMode) return;
+    (window as GloamingWindow).chrome?.webview?.postMessage({
+      type: "viewport-state",
+      state: { version: 1, bookmarks, section },
+    });
+  }, [bookmarks, section, toolsMode]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -222,6 +277,17 @@ export function App() {
       </aside>
 
       <main className="viewport-shell">
+        {toolsMode && (
+          <ViewportTools
+            experience={experience.current}
+            bookmarks={bookmarks}
+            section={section}
+            measureResult={measureResult}
+            onBookmarksChange={setBookmarks}
+            onSectionChange={setSection}
+            onMeasureResult={setMeasureResult}
+          />
+        )}
         <div className="viewport-meta">
           <span>PERSPECTIVE STUDY</span>
           <span className="mono">{ready ? "READY" : "INITIALIZING"}</span>
@@ -272,4 +338,20 @@ export function App() {
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
+}
+function parseViewportState(value: unknown): { bookmarks: CameraBookmark[]; section: SectionState } {
+  const record = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const raw = Array.isArray(record.bookmarks) ? record.bookmarks : [];
+  const bookmarks: CameraBookmark[] = [];
+  for (const item of raw) {
+    try {
+      bookmarks.push(normalizeBookmark(item));
+    } catch {
+      // Ignore invalid sidecar entries; the rest of the state still loads.
+    }
+  }
+  return {
+    bookmarks: bookmarks.sort((left, right) => left.slot - right.slot),
+    section: normalizeSection(record.section),
+  };
 }

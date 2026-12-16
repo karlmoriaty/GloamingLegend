@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private EditorLayoutSettings _layout = new();
     private bool _viewerReady;
     private bool _viewerSceneReady;
+    private bool _viewportStateApplied;
     private bool _hasBuilt;
     private bool _modelLoaded;
     private bool _editorReady;
@@ -112,6 +113,9 @@ public partial class MainWindow : Window
         _registry.Register(new EditorCommandDescriptor("toggle-bottom", "折叠 / 展开底部面板", "Ctrl+J"));
         _registry.Register(new EditorCommandDescriptor("toggle-sides", "折叠 / 展开侧栏", "Ctrl+\\"));
         _registry.Register(new EditorCommandDescriptor("reload-viewer", "重新加载视口", null));
+        _registry.Register(new EditorCommandDescriptor("viewport-save-bookmark", "保存相机书签", null));
+        _registry.Register(new EditorCommandDescriptor("viewport-measure", "视口测量", null));
+        _registry.Register(new EditorCommandDescriptor("viewport-section", "切换剖切平面", null));
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -141,7 +145,7 @@ public partial class MainWindow : Window
                 UpdateEditorReady();
             };
             Viewer.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
-            Viewer.CoreWebView2.Navigate($"https://{PreviewHost}/index.html");
+            Viewer.CoreWebView2.Navigate($"https://{PreviewHost}/index.html?tools=1");
 
             _watch = new HotReloadController(_options);
             _watch.BuildSucceeded += OnBuildSucceeded;
@@ -196,6 +200,11 @@ public partial class MainWindow : Window
                 if (sceneReady == "true")
                 {
                     _viewerSceneReady = true;
+                    if (!_viewportStateApplied)
+                    {
+                        _viewportStateApplied = true;
+                        await ApplyViewportStateAsync();
+                    }
                     UpdateEditorReady();
                 }
                 if (_draftMode && _nativeHost?.HasFailed == true)
@@ -450,8 +459,45 @@ public partial class MainWindow : Window
     {
         if (!_viewerReady || Viewer.CoreWebView2 is null) return;
         _viewerSceneReady = false;
-        var suffix = drift ? "?drift=1" : string.Empty;
+        _viewportStateApplied = false;
+        var suffix = drift ? "?drift=1" : "?tools=1";
         Viewer.CoreWebView2.Navigate($"https://{PreviewHost}/index.html{suffix}");
+    }
+
+    private async Task ApplyViewportStateAsync()
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        try
+        {
+            var state = ViewportStateStore.Load(_options.ScenePath);
+            if (string.IsNullOrWhiteSpace(state)) return;
+            var payload = JsonSerializer.Serialize(state);
+            await Viewer.CoreWebView2.ExecuteScriptAsync(
+                $"window.__gloamingViewport?.loadState(JSON.parse({payload}))");
+        }
+        catch (JsonException)
+        {
+            // A corrupt sidecar must never block scene opening.
+        }
+    }
+
+    private void SaveViewportState(string json)
+    {
+        try
+        {
+            ViewportStateStore.Save(_options.ScenePath, json);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            SetStatus("VIEWPORT STATE SAVE FAILED", true);
+        }
+    }
+
+    private void ExecuteViewportScript(string method)
+    {
+        if (!_viewerReady || Viewer.CoreWebView2 is null) return;
+        _ = Viewer.CoreWebView2.ExecuteScriptAsync($"window.__gloamingViewport?.{method}()");
     }
 
     private async Task<bool> WaitForViewerSceneReadyAsync(TimeSpan timeout)
@@ -583,6 +629,12 @@ public partial class MainWindow : Window
                 && nodeId.GetString() is { } id)
             {
                 Dispatcher.InvokeAsync(() => SelectNode(id));
+            }
+            else if (type.GetString() == "viewport-state"
+                && message.RootElement.TryGetProperty("state", out var state))
+            {
+                var json = state.GetRawText();
+                Dispatcher.InvokeAsync(() => SaveViewportState(json));
             }
         }
         catch (JsonException)
@@ -1274,6 +1326,15 @@ public partial class MainWindow : Window
                 break;
             case "reload-viewer":
                 ReloadViewer();
+                break;
+            case "viewport-save-bookmark":
+                ExecuteViewportScript("saveBookmark");
+                break;
+            case "viewport-measure":
+                ExecuteViewportScript("beginMeasure");
+                break;
+            case "viewport-section":
+                ExecuteViewportScript("toggleSection");
                 break;
         }
     }

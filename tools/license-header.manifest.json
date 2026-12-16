@@ -91,6 +91,11 @@
     { "path": "tools/lib/mcp-tools.mjs", "kind": "typescript" },
     { "path": "tools/mcp-server.mjs", "kind": "typescript" },
     { "path": "tests/mcp/mcp-server.test.mjs", "kind": "typescript" },
+    { "path": "packages/runtime/src/viewport.ts", "kind": "typescript" },
+    { "path": "apps/interior-viewer/src/ViewportTools.tsx", "kind": "typescript" },
+    { "path": "tests/runtime/viewport.test.ts", "kind": "typescript" },
+    { "path": "tests/e2e/viewport.spec.ts", "kind": "typescript" },
+    { "path": "apps/GloamingLegend.Desktop/ViewportStateStore.cs", "kind": "csharp" },
     { "path": "README.md", "kind": "markdown" }
   ]
 }
