@@ -1,11 +1,12 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { chromium } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { compareScreenshots, decodePng } from "./lib/png-compare.mjs";
 import { startPreview } from "./lib/preview.mjs";
+import { captureScene } from "./lib/capture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const options = {
@@ -60,37 +61,7 @@ function meanLuma(image) {
 }
 
 async function capture(browser, url, glbPath) {
-  const backup = `${scenePath}.visual-regression.bak`;
-  copyFileSync(scenePath, backup);
-  copyFileSync(glbPath, scenePath);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  try {
-    await page.goto(`${url}/?backend=webgl2&drift=1`, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(
-      () => document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-scene-ready") === "true",
-      null,
-      { timeout: 60_000 },
-    );
-    await page.waitForFunction(
-      () => Number(document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-first-frame-ms")) > 0,
-      null,
-      { timeout: 60_000 },
-    );
-    await page.waitForFunction(
-      () => Number(document.querySelector("[data-testid='stat-draw-calls']")?.textContent) > 0,
-      null,
-      { timeout: 60_000 },
-    );
-    await delay(1500);
-    const canvas = page.locator("[data-testid='scene-canvas'] canvas");
-    const box = await canvas.boundingBox();
-    if (!box) throw new Error("scene canvas has no bounding box");
-    return await page.screenshot({ clip: box, animations: "disabled" });
-  } finally {
-    await page.close();
-    copyFileSync(backup, scenePath);
-    unlinkSync(backup);
-  }
+  return captureScene(browser, url, scenePath, glbPath, { backupSuffix: ".visual-regression.bak" });
 }
 
 let browser;

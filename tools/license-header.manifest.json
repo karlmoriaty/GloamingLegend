@@ -85,6 +85,12 @@
     { "path": "tools/visual-regression.mjs", "kind": "typescript" },
     { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
     { "path": "tools/lib/preview.mjs", "kind": "typescript" },
+    { "path": "src/GloamingLegend.Cli/EditCli.cs", "kind": "csharp" },
+    { "path": "tests/GloamingLegend.Cli.Tests/EditCliTests.cs", "kind": "csharp" },
+    { "path": "tools/lib/capture.mjs", "kind": "typescript" },
+    { "path": "tools/lib/mcp-tools.mjs", "kind": "typescript" },
+    { "path": "tools/mcp-server.mjs", "kind": "typescript" },
+    { "path": "tests/mcp/mcp-server.test.mjs", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
   ]
 }
