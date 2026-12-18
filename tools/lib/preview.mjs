@@ -38,7 +38,7 @@ async function waitUntilReady(url, timeoutMs) {
  * Start a vite preview server for the interior viewer on a fixed port.
  * A stale server on the same port would silently serve an old dist, so refuse to start.
  */
-export async function startPreview({ root, port = 4173, readyTimeoutMs = 15_000 }) {
+export async function startPreview({ root, port = 4173, readyTimeoutMs = 60_000 }) {
   if (await isPortInUse(port)) {
     throw new Error(`Port ${port} is already in use. Stop the stale preview server before running this check.`);
   }

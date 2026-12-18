@@ -1,6 +1,6 @@
 {
   "name": "gloaminglegend",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "GloamingLegend scene toolchain and runtime.",
@@ -21,6 +21,8 @@
     "test:e2e": "playwright test",
     "test:mcp": "node --test tests/mcp/mcp-server.test.mjs",
     "test:webgl": "node tools/webgl-smoke.mjs",
+    "package:release": "node tools/package-release.mjs",
+    "validate:release": "node tools/validate-release.mjs",
     "validate:scene": "node tools/validate-scene.mjs",
     "validate:docs": "node tools/check-docs.mjs",
     "validate:license": "node tools/validate-license-headers.mjs",

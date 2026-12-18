@@ -5,7 +5,7 @@ import { McpError, TOOLS, callTool, closeContext, createContext } from "./lib/mc
 
 const PROTOCOL_VERSION = "2025-06-18";
 const SUPPORTED_VERSIONS = new Set([PROTOCOL_VERSION, "2025-03-26", "2024-11-05"]);
-const SERVER_INFO = { name: "gloaminglegend-mcp", version: "0.1.0" };
+const SERVER_INFO = { name: "gloaminglegend-mcp", version: "0.5.0" };
 const INSTRUCTIONS =
   "GloamingLegend scene tools. Describe before mutating, pass the exact expectedSha256, " +
   "and use dryRun=true to preview changes. Screenshots require a built viewer (npm run build).";
