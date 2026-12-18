@@ -14,7 +14,8 @@
 
 ## 项目状态
 
-**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C 已完成，M9-D–F 待做；真实 GPU 性能待基准机记录。**
+**M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；
+M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D 已完成，M9-E/F 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -46,11 +47,13 @@
 - M9-A：提交基线视觉回归（7 组，diff **0%**，缺基线失败）与场景 Lint（GL9001–GL9005、`--json`/`--strict`）；CLI 41/41；CI Scene lint + Visual regression。
 - M9-B：Schema 迁移链（legacy v0→v1）、读取时内存自动迁移、`migrate` CLI（默认 `.migrated.json`/in-place 备份/幂等）；SceneModel 252/252、CLI 43/43。
 - M9-C：`gloaming edit`（4 类操作、`expectedSha256`、`dry-run`、BeforeAiWrite 快照）与 MCP stdio 服务（describe/mutate/lint/screenshot/budget）；CLI 54/54、MCP 17/17；ADR-047。
+- M9-D：视口增强（9 槽相机书签、两点测量、单平面剖切）；
+  runtime 20/20、E2E 5/5；sidecar `.gloaming/viewport`；ADR-048。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C/D）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel

@@ -5,6 +5,11 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import {
+  createViewportController,
+  type MeasureResult,
+  type ViewportController,
+} from "./viewport.js";
 
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
@@ -17,6 +22,7 @@ export interface ExperienceRenderer {
     readonly memory: { geometries: number; textures: number };
   };
   readonly shadowMap?: { enabled: boolean; type?: THREE.ShadowMapType };
+  localClippingEnabled?: boolean;
   toneMapping: THREE.ToneMapping;
   toneMappingExposure: number;
   outputColorSpace: string;
@@ -65,6 +71,7 @@ export interface CreateExperienceOptions {
   onReady?: (experience: Experience) => void;
   onNodePick?: (nodeId: string) => void;
   onError?: (error: RuntimeError) => void;
+  onMeasure?: (result: MeasureResult) => void;
 }
 
 export interface Experience {
@@ -73,6 +80,7 @@ export interface Experience {
   readonly renderer: ExperienceRenderer;
   readonly stats: RuntimeStats;
   readonly animation: AnimationController;
+  readonly viewport: ViewportController;
   readonly cameraNodeId: string;
   readonly backend: RenderBackend;
   readonly fallbackReason: string | undefined;
@@ -463,6 +471,15 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       controls.update();
     }
 
+    const viewport = createViewportController({
+      scene,
+      camera,
+      renderer,
+      controls,
+      canvas,
+      ...(options.onMeasure ? { onMeasure: options.onMeasure } : {}),
+    });
+
     const selectionHelpers: THREE.BoxHelper[] = [];
     const clearSelection = () => {
       for (const helper of selectionHelpers) {
@@ -483,6 +500,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       pointerStartY = event.clientY;
     };
     const onPointerUp = (event: PointerEvent) => {
+      if (viewport.measuring) return;
       if (!pointerDown) return;
       pointerDown = false;
       const dx = event.clientX - pointerStartX;
@@ -554,6 +572,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         return camera;
       },
       animation,
+      viewport,
       renderer,
       get backend() {
         return backendResult.backend;
@@ -621,6 +640,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       dispose() {
         if (disposed) return;
         disposed = true;
+        viewport.dispose();
         renderer.setAnimationLoop(null);
         resizeObserver?.disconnect();
         resizeObserver = null;
@@ -738,4 +758,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+export * from "./viewport.js";
 export * from "three";

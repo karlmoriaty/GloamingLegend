@@ -367,6 +367,12 @@ jobs:
           npm run test:mcp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Viewport tools E2E
+        shell: pwsh
+        run: |
+          npm run test:e2e -- tests/e2e/viewport.spec.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |

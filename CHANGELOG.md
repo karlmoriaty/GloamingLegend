@@ -113,6 +113,9 @@
 - 新增 `gloaming edit`（setNodeTransform/setLight/setMaterial/setEnvironment、`--expected-sha256`、`--dry-run`、BeforeAiWrite 快照、canonical 写回）与 MCP stdio 服务（describe/mutate/lint/screenshot/budget）。
 - 新增 `tools/lib/capture.mjs` 统一截图；修复 canonical writer 漏写 `toneMapping`/`exposure`/`preset`。
 - CI 新增 MCP stdio tools 步骤并上传 `artifacts/m9-c/**`；CLI 54/54、MCP 17/17、视觉 7/7；ADR-047 与 M9-C 验收报告；SPDX 73 文件。
+- 新增 runtime `ViewportController`（9 槽相机书签、两点测量、单平面剖切）与 viewer `?tools=1`
+  工具栏/快捷键；Desktop sidecar `.gloaming/viewport` 与命令面板三项。
+- CI 新增 Viewport tools E2E 步骤；runtime viewport 20/20、Playwright 5/5、视觉 7/7 diff 0%；ADR-048 与 M9-D 验收报告；SPDX 78 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 
