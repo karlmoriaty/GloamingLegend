@@ -373,6 +373,23 @@ jobs:
           npm run test:e2e -- tests/e2e/viewport.spec.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Docs examples
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-e | Out-Null
+          npm run validate:docs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli validate examples/hello-cube/hello.scene.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli build examples/hello-cube/hello.scene.json --output artifacts/m9-e/hello.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/validate-glb.mjs artifacts/m9-e/hello.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash artifacts/m9-e/hello.glb -Algorithm SHA256).Hash.ToLower()
+          $expected = (Get-Content examples/hello-cube/expected.sha256).Split()[0]
+          if ($hash -ne $expected) { throw "hello-cube hash mismatch: $hash != $expected" }
+
       - name: Desktop WebView2 smoke
         shell: pwsh
         run: |

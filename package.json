@@ -22,6 +22,7 @@
     "test:mcp": "node --test tests/mcp/mcp-server.test.mjs",
     "test:webgl": "node tools/webgl-smoke.mjs",
     "validate:scene": "node tools/validate-scene.mjs",
+    "validate:docs": "node tools/check-docs.mjs",
     "validate:license": "node tools/validate-license-headers.mjs",
     "validate:glb": "node tools/validate-glb.mjs"
   },

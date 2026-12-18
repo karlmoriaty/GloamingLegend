@@ -96,6 +96,7 @@
     { "path": "tests/runtime/viewport.test.ts", "kind": "typescript" },
     { "path": "tests/e2e/viewport.spec.ts", "kind": "typescript" },
     { "path": "apps/GloamingLegend.Desktop/ViewportStateStore.cs", "kind": "csharp" },
+    { "path": "tools/check-docs.mjs", "kind": "typescript" },
     { "path": "README.md", "kind": "markdown" }
   ]
 }

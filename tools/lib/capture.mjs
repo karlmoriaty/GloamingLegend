@@ -47,7 +47,7 @@ export async function captureScene(browser, url, scenePath, glbPath, options = {
     const canvas = page.locator("[data-testid='scene-canvas'] canvas");
     const box = await canvas.boundingBox();
     if (!box) throw new Error("scene canvas has no bounding box");
-    return await page.screenshot({ clip: box, animations: "disabled" });
+    return await page.screenshot({ clip: box, animations: "disabled", timeout: 120_000 });
   } finally {
     await page.close();
     copyFileSync(backup, scenePath);

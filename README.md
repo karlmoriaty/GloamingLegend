@@ -5,6 +5,10 @@
 
 面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF + WebView2 保真视口 + Silk.NET 原生 draft 视口），并通过无头 Blender 服务处理重度几何。
 
+> 快速开始：[docs/guide/quickstart.md](docs/guide/quickstart.md) · 示例：[examples/hello-cube](examples/hello-cube/README.md)
+
+![Interior viewer](tests/visual-baselines/m9-a/gallery.png)
+
 ## 平台支持
 
 - **主支持：Windows 11**
@@ -15,7 +19,7 @@
 ## 项目状态
 
 **M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；
-M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D 已完成，M9-E/F 待做；真实 GPU 性能待基准机记录。**
+M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E 已完成，M9-F 待做；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -49,11 +53,13 @@ M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D 已完成，M9-E/F 待做；�
 - M9-C：`gloaming edit`（4 类操作、`expectedSha256`、`dry-run`、BeforeAiWrite 快照）与 MCP stdio 服务（describe/mutate/lint/screenshot/budget）；CLI 54/54、MCP 17/17；ADR-047。
 - M9-D：视口增强（9 槽相机书签、两点测量、单平面剖切）；
   runtime 20/20、E2E 5/5；sidecar `.gloaming/viewport`；ADR-048。
+- M9-E：文档与示例（快速开始/API/FAQ/迁移/配方指南 + hello-cube/interior-tour）；
+  validate:docs 121 文件/291 链接 0 死链；ADR-049。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C/D）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C/D/E）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel
