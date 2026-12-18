@@ -116,6 +116,8 @@
 - 新增 runtime `ViewportController`（9 槽相机书签、两点测量、单平面剖切）与 viewer `?tools=1`
   工具栏/快捷键；Desktop sidecar `.gloaming/viewport` 与命令面板三项。
 - CI 新增 Viewport tools E2E 步骤；runtime viewport 20/20、Playwright 5/5、视觉 7/7 diff 0%；ADR-048 与 M9-D 验收报告；SPDX 78 文件。
+- 新增文档索引与五份指南（快速开始/API/FAQ/迁移/配方）、`examples/hello-cube` 与 `examples/interior-tour`。
+- 新增 `tools/check-docs.mjs` 与 CI `Docs examples` 步骤；validate:docs 121 文件/291 链接 0 死链；ADR-049 与 M9-E 验收报告；SPDX 79 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 
