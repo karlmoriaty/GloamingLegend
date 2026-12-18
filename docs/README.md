@@ -27,5 +27,5 @@
 
 ## 版本
 
-- 文档对应 `gloaming 0.1.0`、Scene Schema `v1`、MCP 协议 `2025-06-18`。
+- 文档对应 `gloaming 0.5.0`、Scene Schema `v1`、MCP 协议 `2025-06-18`。
 - 平台：Windows 11 主支持；Windows 10 22H2 best-effort。

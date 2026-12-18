@@ -133,7 +133,7 @@ test("initialize negotiates protocol and server identity", async () => {
   const result = payload(message);
   assert.equal(result.protocolVersion, "2024-11-05");
   assert.equal(result.capabilities.tools.listChanged, false);
-  assert.equal(result.serverInfo.version, "0.1.0");
+  assert.equal(result.serverInfo.version, "0.5.0");
 });
 
 test("tools/list exposes five tools with object schemas", async () => {

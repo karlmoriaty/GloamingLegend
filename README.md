@@ -19,7 +19,7 @@
 ## 项目状态
 
 **M1-A–F、M2-A–C、M3、M4-A/B/C、M5-A/B/C、M6-A/B/C/D 与 M7-A/B/C/D/E 已完成（M7 收官）；
-M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E 已完成，M9-F 待做；真实 GPU 性能待基准机记录。**
+M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E/F 全部完成；真实 GPU 性能待基准机记录。**
 
 - M1-A：287 测试；M1-B：316；M1-C：341；M1-E：累计 370；M1-F：累计 **374** 个 .NET 测试。
 - M1-D：`@gloaminglegend/runtime` WebGL2 运行时、React 19 interior viewer、7 个 runtime 单测与真实 Chromium WebGL2 smoke。
@@ -55,11 +55,13 @@ M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E 已完成，M9-F 待做；�
   runtime 20/20、E2E 5/5；sidecar `.gloaming/viewport`；ADR-048。
 - M9-E：文档与示例（快速开始/API/FAQ/迁移/配方指南 + hello-cube/interior-tour）；
   validate:docs 121 文件/291 链接 0 死链；ADR-049。
+- M9-F：公开发布包（LICENSE/NOTICE/AUTHORS、0.5.0、970 文件、SHA256SUMS）与 Win10 检查表；
+  `package:release` / `validate:release`；ADR-050。
 - CI 强制 SceneModel 与 Budget 分支覆盖率 ≥80%；JSON/C# 的托管/AOT GLB 保持 M1-A SHA-256。
 - 首个 dogfood 场景：`interior-moodboard-3d` 复刻（内容工时 60–100h，与 M1/M2 并行，不占 2460h）。
 - 发布节奏：v0.5 起公开（Apache-2.0）。
 
-## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C/D/E）
+## 场景管线（M1-A–F / M2-A–C / M3 / M4-A/B/C / M5-A/B/C / M6-A/B/C/D / M7-A/B/C/D/E / M8-A/B1/B2/C / M9-A/B/C/D/E/F）
 
 ```text
 .scene.cs → AOT CLI → 托管 SceneHost（Roslyn）→ canonical JSON → SceneModel

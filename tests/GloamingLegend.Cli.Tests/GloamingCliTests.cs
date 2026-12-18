@@ -62,7 +62,7 @@ public sealed class GloamingCliTests
     {
         var (exit, stdout, stderr) = RunCli("--version");
         Assert.Equal(0, exit);
-        Assert.Contains("gloaming 0.1.0", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming 0.5.0", stdout, StringComparison.Ordinal);
         Assert.Contains("karlmoriaty", stdout, StringComparison.Ordinal);
         Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);

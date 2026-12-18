@@ -273,7 +273,7 @@ export function App() {
         {fallbackReason && (
           <p className="note" data-testid="fallback-reason">RENDERER FALLBACK · {fallbackReason}</p>
         )}
-        <p className="version">runtime 0.1.0 / schema 1</p>
+        <p className="version">runtime 0.5.0 / schema 1</p>
       </aside>
 
       <main className="viewport-shell">

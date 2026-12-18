@@ -12,7 +12,7 @@ namespace GloamingLegend.Cli;
 
 public static class GloamingCli
 {
-    private const string Version = "0.1.0";
+    private const string Version = "0.5.0";
     private const string Attribution = "karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty";
 
     public static int Run(string[] args, TextWriter standardOutput, TextWriter standardError)

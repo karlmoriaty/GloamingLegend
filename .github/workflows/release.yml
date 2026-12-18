@@ -1,0 +1,44 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        shell: pwsh
+        run: npm ci
+
+      - name: Build viewer
+        shell: pwsh
+        run: npm run build
+
+      - name: Package release
+        shell: pwsh
+        run: npm run package:release
+
+      - name: Validate release
+        shell: pwsh
+        run: npm run validate:release
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gloaming-release
+          path: |
+            artifacts/release/*.zip
+            artifacts/release/*/SHA256SUMS
+            artifacts/release/*/release-manifest.json
+          if-no-files-found: error
