@@ -51,6 +51,16 @@ internal static class SceneCanonicalJsonWriter
         writer.WriteEndArray();
         writer.WritePropertyName("environment");
         WriteEnvironment(writer, scene.Environment);
+        if (scene.Animations.Count > 0)
+        {
+            writer.WritePropertyName("animations");
+            writer.WriteStartArray();
+            foreach (var clip in scene.Animations.OrderBy(static item => item.Id, StringComparer.Ordinal))
+            {
+                WriteAnimationClip(writer, clip);
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
@@ -142,6 +152,7 @@ internal static class SceneCanonicalJsonWriter
                 if (geometry.Segments is { } segments && segments != 32) writer.WriteNumber("segments", segments);
                 break;
             case GeometryKind.External:
+                if (geometry.AssetId is not null) writer.WriteString("assetId", geometry.AssetId);
                 writer.WriteString("uri", geometry.Uri);
                 if (geometry.Node is not null) writer.WriteString("node", geometry.Node);
                 break;
@@ -211,6 +222,50 @@ internal static class SceneCanonicalJsonWriter
         {
             writer.WriteNumber("ambientIntensity", Normalize(environment.AmbientIntensity));
         }
+        if (environment.ToneMapping != ToneMappingKind.Linear)
+        {
+            writer.WriteString("toneMapping", EnumName(environment.ToneMapping));
+        }
+        if (environment.Exposure != 1.0)
+        {
+            writer.WriteNumber("exposure", Normalize(environment.Exposure));
+        }
+        if (!string.Equals(environment.Preset, "custom", StringComparison.Ordinal))
+        {
+            writer.WriteString("preset", environment.Preset);
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteAnimationClip(Utf8JsonWriter writer, AnimationClip clip)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", clip.Id);
+        writer.WriteString("name", clip.Name);
+        writer.WriteNumber("duration", Normalize(clip.Duration));
+        writer.WritePropertyName("tracks");
+        writer.WriteStartArray();
+        foreach (var track in clip.Tracks)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("nodeId", track.NodeId);
+            writer.WriteString("property", EnumName(track.Property));
+            writer.WritePropertyName("keyframes");
+            writer.WriteStartArray();
+            foreach (var keyframe in track.Keyframes.OrderBy(static item => item.Time))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("time", Normalize(keyframe.Time));
+                writer.WritePropertyName("value");
+                writer.WriteStartArray();
+                foreach (var value in keyframe.Value) writer.WriteNumberValue(Normalize(value));
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
         writer.WriteEndObject();
     }
 

@@ -39,15 +39,47 @@ karlmoriaty · 3070687583@qq.com · https://github.com/karlmoriaty
 
 ### 2. 源文件头（短格式，固定 allowlist）
 
-机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 6 个文件：
+机器可读 allowlist 为 `tools/license-header.manifest.json`，当前覆盖 40 个文件：
 
 ```text
 src/GloamingLegend.Cli/Program.cs
+src/GloamingLegend.Cli/SafetyCli.cs
 src/GloamingLegend.SceneModel/SceneDocument.cs
 src/GloamingLegend.Gltf/GltfExporter.cs
 src/GloamingLegend.Gltf/ExternalGeometry.cs
 src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs
+src/GloamingLegend.Safety/SnapshotStore.cs
+src/GloamingLegend.Safety/CommandLog.cs
+src/GloamingLegend.Safety/AuditLog.cs
+src/GloamingLegend.Safety/ArtifactGuard.cs
+src/GloamingLegend.NativePreview/NativeScene.cs
+src/GloamingLegend.NativePreview/GlbSceneLoader.cs
+src/GloamingLegend.NativePreview/NativePreviewRenderer.cs
+src/GloamingLegend.NativePreview/NativeBenchmark.cs
+src/GloamingLegend.NativePreview/PngWriter.cs
+apps/GloamingLegend.NativePreview.Smoke/Program.cs
+apps/GloamingLegend.Desktop/NativeViewportHost.cs
+apps/GloamingLegend.Desktop/DriftAnalyzer.cs
+src/GloamingLegend.Assets/AssetLibrary.cs
+src/GloamingLegend.Cli/AssetsCli.cs
+apps/GloamingLegend.Desktop/AssetBrowserWindow.xaml.cs
+src/GloamingLegend.Designer/DesignerWriteException.cs
+src/GloamingLegend.Designer/DesignerCodeGenerator.cs
+src/GloamingLegend.Designer/DesignerWriter.cs
+src/GloamingLegend.Designer/DesignerFileInspector.cs
+src/GloamingLegend.Editor/SceneDocumentStore.cs
+src/GloamingLegend.Editor/EditorCommandBus.cs
+src/GloamingLegend.Editor/SceneTreeBuilder.cs
+src/GloamingLegend.Editor/EditorLayoutSettings.cs
+src/GloamingLegend.Editor/CommandRegistry.cs
+src/GloamingLegend.Editor/InspectorModel.cs
+src/GloamingLegend.Editor/Commands/RenameNodeCommand.cs
+src/GloamingLegend.Editor/Commands/SetNodeTransformCommand.cs
+src/GloamingLegend.Editor/Commands/SetMaterialPropertyCommand.cs
 packages/runtime/src/index.ts
+packages/scene-types/src/index.ts
+apps/GloamingLegend.Desktop/DesktopOptions.cs
+apps/GloamingLegend.Desktop/HotReloadController.cs
 apps/interior-viewer/src/App.tsx
 README.md
 ```
@@ -105,7 +137,7 @@ JSON / `package.json` / `.csproj` 不写注释，改用结构化 `author` / `<Au
 
 ### 4. 与许可证的关系
 
-Apache-2.0 允许他人复用代码，标识用于归属声明与可追溯，不承诺技术防抄。v0.5 公开发布包必须包含 Apache-2.0 LICENSE 全文、NOTICE（版权行 + 身份四元组）、AUTHORS、包 author 字段，并按 §2 的 8 文件 allowlist 在 CI 达到 SPDX 头 100% 覆盖。
+Apache-2.0 允许他人复用代码，标识用于归属声明与可追溯，不承诺技术防抄。v0.5 公开发布包必须包含 Apache-2.0 LICENSE 全文、NOTICE（版权行 + 身份四元组）、AUTHORS、包 author 字段，并按 §2 的 11 文件 allowlist 在 CI 达到 SPDX 头 100% 覆盖。
 
 ## 后果
 

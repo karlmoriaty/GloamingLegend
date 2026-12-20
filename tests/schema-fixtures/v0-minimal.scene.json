@@ -1,0 +1,15 @@
+{
+  "id": "legacy-scene",
+  "name": "Legacy Scene",
+  "nodes": [
+    {
+      "id": "box",
+      "name": "Legacy Box",
+      "kind": "mesh",
+      "geometry": {
+        "kind": "box",
+        "size": [1, 1, 1]
+      }
+    }
+  ]
+}

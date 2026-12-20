@@ -12,6 +12,7 @@ public sealed class SceneDocument
     public required IReadOnlyList<SceneNode> Nodes { get; set; } = [];
     public required IReadOnlyList<Material> Materials { get; set; } = [];
     public required EnvironmentSettings Environment { get; set; } = new();
+    public IReadOnlyList<AnimationClip> Animations { get; set; } = [];
 }
 
 public sealed class SceneNode
@@ -44,6 +45,7 @@ public sealed class GeometryRef
     public IReadOnlyList<double>? Size { get; set; }
     public double? Radius { get; set; }
     public int? Segments { get; set; }
+    public string? AssetId { get; set; }
     public string? Uri { get; set; }
     public string? Node { get; set; }
 }
@@ -87,6 +89,9 @@ public sealed class EnvironmentSettings
     public IReadOnlyList<double> BackgroundColor { get; set; } = [0.02, 0.022, 0.025];
     public IReadOnlyList<double> AmbientColor { get; set; } = [1, 1, 1];
     public double AmbientIntensity { get; set; } = 0.2;
+    public ToneMappingKind ToneMapping { get; set; } = ToneMappingKind.Linear;
+    public double Exposure { get; set; } = 1.0;
+    public string Preset { get; set; } = "custom";
 }
 
 public sealed class Anchor
@@ -94,6 +99,27 @@ public sealed class Anchor
     public required string Name { get; set; }
     public IReadOnlyList<double> Translation { get; set; } = [0, 0, 0];
     public IReadOnlyList<double> Rotation { get; set; } = [0, 0, 0, 1];
+}
+
+public sealed class AnimationClip
+{
+    public required string Id { get; set; }
+    public required string Name { get; set; }
+    public double Duration { get; set; }
+    public IReadOnlyList<AnimationTrack> Tracks { get; set; } = [];
+}
+
+public sealed class AnimationTrack
+{
+    public required string NodeId { get; set; }
+    public required AnimationProperty Property { get; set; }
+    public IReadOnlyList<AnimationKeyframe> Keyframes { get; set; } = [];
+}
+
+public sealed class AnimationKeyframe
+{
+    public double Time { get; set; }
+    public IReadOnlyList<double> Value { get; set; } = [];
 }
 
 public sealed class SlotReference
@@ -119,5 +145,10 @@ public enum AlphaMode { Opaque, Mask, Blend }
 [JsonConverter(typeof(LowercaseEnumConverter<LightKind>))]
 public enum LightKind { Directional, Point, Spot }
 
+[JsonConverter(typeof(LowercaseEnumConverter<ToneMappingKind>))]
+public enum ToneMappingKind { Linear, Aces, Reinhard }
+
 [JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
 public enum CameraKind { Perspective, Orthographic }
+[JsonConverter(typeof(LowercaseEnumConverter<AnimationProperty>))]
+public enum AnimationProperty { Translation, Rotation, Scale }

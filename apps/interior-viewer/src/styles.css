@@ -100,6 +100,15 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
 .telemetry-label { color: var(--amber); }
 .telemetry-spacer { flex: 1; }
 
+.viewport-tools { position: absolute; z-index: 4; top: 48px; right: 24px; display: flex; flex-direction: column; gap: 7px; padding: 9px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 2px; color: var(--muted); font: 8px/1 "Cascadia Mono", monospace; }
+.tool-group { display: flex; align-items: center; gap: 3px; }
+.tool-label { margin-right: 4px; color: var(--amber); letter-spacing: 0.12em; }
+.tool-slot, .tool-button { min-width: 20px; height: 20px; padding: 0 4px; border: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); font: inherit; letter-spacing: 0.04em; cursor: pointer; }
+.tool-slot:hover, .tool-button:hover { border-color: var(--line-strong); color: var(--paper); }
+.tool-slot.is-saved, .tool-button.is-active { border-color: var(--amber); color: var(--amber-bright); }
+.tool-readout { min-width: 58px; color: var(--paper); }
+.tool-range { width: 88px; accent-color: var(--amber); }
+
 @media (max-width: 900px) {
   .app-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .inspector { padding: 16px 18px; max-height: 43vh; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
@@ -113,3 +122,11 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   .telemetry-label, .telemetry .mono { display: none; }
   .frame-tl, .frame-br { display: none; }
 }
+.app-shell.drift-mode { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.app-shell.drift-mode .inspector,
+.app-shell.drift-mode .viewport-meta,
+.app-shell.drift-mode .telemetry,
+.app-shell.drift-mode .frame-corner,
+.app-shell.drift-mode .loading-cover,
+.app-shell.drift-mode .error-cover { display: none; }
+.app-shell.drift-mode .viewport-shell { grid-column: 1; grid-row: 1; }

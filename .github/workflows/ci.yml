@@ -6,8 +6,8 @@ on:
     branches: [main]
 
 jobs:
-  m1-f-finalization:
-    name: M1-F external geometry and finalization (Windows)
+  m2-b-webview-hot-reload:
+    name: M2-B WebView2 preview (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
         env:
           GLOAMING_WATCH_LOG_DIR: ${{ github.workspace }}/artifacts/watch-managed-logs
         run: |
-          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget")
+          $projects = @("SceneModel", "Gltf", "Cli", "CSharpScene", "Watch", "Budget", "Desktop", "Editor", "Designer", "Safety", "NativePreview", "Assets", "Blender")
           foreach ($name in $projects) {
             dotnet test "tests/GloamingLegend.$name.Tests/GloamingLegend.$name.Tests.csproj" -c Release --no-build `
               --settings tests/coverlet.runsettings `
@@ -105,6 +105,71 @@ jobs:
           }
           Write-Host "JSON/C# deterministic GLB SHA-256: $first"
 
+      - name: Verify designer writeback determinism and conflict
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m4 | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          $before = (Get-FileHash artifacts/csharp.glb -Algorithm SHA256).Hash
+          dotnet exec $cli designer write samples/InteriorScene/interior.scene.cs --input samples/InteriorScene/interior.scene.json --snapshot-dir artifacts/m4/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git diff --name-only -- samples/InteriorScene/interior.scene.designer.cs).Length -gt 0) {
+            throw "Designer write changed the committed designer file."
+          }
+          dotnet exec $cli build samples/InteriorScene/interior.scene.cs --output artifacts/m4/designer.glb --cache-dir artifacts/m4/cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = (Get-FileHash artifacts/m4/designer.glb -Algorithm SHA256).Hash
+          if ($before -ne $after) { throw "Designer write changed GLB hash: $before vs $after" }
+
+          New-Item -ItemType Directory -Force artifacts/m4/conflict | Out-Null
+          Copy-Item samples/InteriorScene/interior.scene.cs artifacts/m4/conflict/interior.scene.cs
+          Copy-Item samples/InteriorScene/interior.scene.designer.cs artifacts/m4/conflict/interior.scene.designer.cs
+          Copy-Item samples/InteriorScene/interior.scene.json artifacts/m4/conflict/interior.scene.json
+          Add-Content artifacts/m4/conflict/interior.scene.designer.cs "// tampered"
+          dotnet exec $cli designer write artifacts/m4/conflict/interior.scene.cs --input artifacts/m4/conflict/interior.scene.json --snapshot-dir artifacts/m4/conflict/snapshots
+          if ($LASTEXITCODE -ne 1) { throw "Designer conflict did not return exit 1." }
+          Write-Host "Designer writeback is idempotent, GLB-stable and conflict-safe."
+          exit 0
+
+      - name: Verify designer provenance and opaque marking
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m4 | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli inspect tests/fixtures/procedural-opaque.scene.cs --output artifacts/m4/procedural.model.json --cache-dir artifacts/m4/procedural-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli designer ids tests/fixtures/procedural-opaque.scene.cs --input artifacts/m4/procedural.model.json --output artifacts/m4/provenance.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $provenance = Get-Content artifacts/m4/provenance.json -Raw | ConvertFrom-Json
+          if ($provenance.designerNodeIds.Count -ne 1 -or $provenance.opaqueNodeIds.Count -ne 4) {
+            throw "Unexpected provenance: designer=$($provenance.designerNodeIds.Count) opaque=$($provenance.opaqueNodeIds.Count)"
+          }
+          Write-Host "Designer provenance verified: 1 editable / 4 opaque."
+
+      - name: Verify snapshot safety and AI guard
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m4/safety | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          Copy-Item samples/InteriorScene/interior.scene.cs artifacts/m4/safety/interior.scene.cs
+          Copy-Item samples/InteriorScene/interior.scene.designer.cs artifacts/m4/safety/interior.scene.designer.cs
+          $create = dotnet exec $cli snapshot create artifacts/m4/safety/interior.scene.cs --reason manual --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $snapshotId = (($create | Where-Object { $_ -like "Snapshot:*" }) -replace "^Snapshot:\s*", "").Trim()
+          dotnet exec $cli snapshot list artifacts/m4/safety/interior.scene.cs --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content artifacts/m4/safety/interior.scene.cs "// restore drill"
+          dotnet exec $cli snapshot restore artifacts/m4/safety/interior.scene.cs --snapshot $snapshotId --root artifacts/m4/safety/snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = (Get-FileHash artifacts/csharp.glb -Algorithm SHA256).Hash.ToLowerInvariant()
+          dotnet exec $cli guard rebuild-check samples/InteriorScene/interior.scene.cs --expected-glb $expected --cache-dir artifacts/m4/guard-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli audit append --task ci --action rebuild --result ok --file artifacts/m4/safety/interior.scene.cs --log artifacts/m4/audit.jsonl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli audit list --log artifacts/m4/audit.jsonl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Snapshot restore and AI guard verified."
+
       - name: Khronos glTF Validator
         run: node tools/validate-glb.mjs artifacts/csharp.glb artifacts/validator-csharp.json
 
@@ -122,6 +187,20 @@ jobs:
           dotnet exec $cli budget artifacts/m1-f/external.glb --output artifacts/m1-f/external-budget.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Generate and verify scene types
+        shell: pwsh
+        run: |
+          npm ci --prefix packages/scene-types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run generate:types
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- packages/scene-types/src/generated
+          if ($LASTEXITCODE -ne 0) { throw "Generated scene types are out of date." }
+          npm --prefix packages/scene-types run build | Tee-Object artifacts/scene-types-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run typecheck:examples
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build runtime and viewer
         shell: pwsh
         run: |
@@ -133,8 +212,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build | Tee-Object artifacts/viewer-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Runtime unit tests and WebGL smoke
+      - name: Runtime unit tests and WebGL2/WebGPU backend smoke
         shell: pwsh
         run: |
           npm run test:runtime
@@ -143,6 +224,228 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:webgl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Asset optimization pipeline
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6 | Out-Null
+          Copy-Item apps/interior-viewer/public/scenes/interior/interior.glb artifacts/m6/interior.original.glb
+          node tools/asset-optimize.mjs --input artifacts/m6/interior.original.glb --output artifacts/m6/interior.opt.glb --profile web --report artifacts/m6/optimize-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content artifacts/m6/optimize-report.json | ConvertFrom-Json
+          Write-Host ("Asset size {0} -> {1} bytes (ratio {2})" -f $report.beforeBytes, $report.afterBytes, $report.ratio)
+          if ($report.ratio -gt 0.7) { throw "Optimized asset ratio $($report.ratio) exceeds 0.70." }
+          node tools/asset-visual-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Material writeback visual regression
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6-c | Out-Null
+          node tools/asset-visual-check.mjs --original artifacts/first.glb --optimized artifacts/m4/designer.glb --output artifacts/m6-c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Texture governance report
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m6-d | Out-Null
+          node tools/asset-textures.mjs --input artifacts/m6/interior.original.glb --report artifacts/m6-d/interior-textures.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content artifacts/m6-d/interior-textures.json | ConvertFrom-Json
+          Write-Host ("Textures: {0}, total {1} bytes, warnings {2}" -f $report.summary.count, $report.summary.totalBytes, $report.summary.warningCount)
+
+      - name: Cache Blender 4.5 LTS
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\blender
+          key: blender-4.5.10-windows-x64
+
+      - name: Install Blender 4.5 LTS
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\blender | Out-Null
+          Invoke-WebRequest -Uri "https://download.blender.org/release/Blender4.5/blender-4.5.10-windows-x64.zip" -OutFile "C:\blender\blender.zip"
+          Expand-Archive -Path "C:\blender\blender.zip" -DestinationPath "C:\blender" -Force
+          Remove-Item "C:\blender\blender.zip" -Force
+
+      - name: Blender golden recipes
+        shell: pwsh
+        env:
+          GLOAMING_BLENDER: C:\blender\blender-4.5.10-windows-x64\blender.exe
+        run: |
+          node tools/blender-golden-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Blender batch cache check
+        shell: pwsh
+        env:
+          GLOAMING_BLENDER: C:\blender\blender-4.5.10-windows-x64\blender.exe
+        run: |
+          node tools/blender-batch-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: LOD L0 screenshot regression
+        shell: pwsh
+        run: |
+          node tools/asset-visual-check.mjs --original tests/blender-fixtures/lod.glb --optimized artifacts/m7-c/golden/lod-chain/out.lod0.glb --output artifacts/m7-c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Lighting preset screenshot baselines
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-a | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          foreach ($preset in @("studio", "sunset", "night")) {
+            dotnet exec $cli lighting preset samples/InteriorScene/interior.scene.json --preset $preset --output "artifacts/m8-a/$preset.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node tools/asset-visual-check.mjs --original "artifacts/m8-a/$preset.glb" --optimized "artifacts/m8-a/$preset.glb" --output "artifacts/m8-a/$preset"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Starter template build and screenshots
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-c | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          foreach ($id in @("gallery", "product", "street")) {
+            dotnet exec $cli template new $id --output "artifacts/m8-c/$id.scene.json" --force
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet exec $cli build "artifacts/m8-c/$id.scene.json" --output "artifacts/m8-c/$id.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node tools/asset-visual-check.mjs --original "artifacts/m8-c/$id.glb" --optimized "artifacts/m8-c/$id.glb" --output "artifacts/m8-c/$id"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Scene lint
+        shell: pwsh
+        run: |
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli lint templates/gallery.scene.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Schema migration
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-b | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.migrated.json --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $migrated = Get-Content artifacts/m9-b/v0.migrated.json -Raw | ConvertFrom-Json
+          if ($migrated.schemaVersion -ne 1) { throw "Migration did not produce schemaVersion 1." }
+          dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.repeat.json --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash artifacts/m9-b/v0.migrated.json).Hash -ne (Get-FileHash artifacts/m9-b/v0.repeat.json).Hash) {
+            throw "Migration output is not deterministic."
+          }
+
+      - name: Visual regression baselines
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-a/inputs | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli build samples/InteriorScene/interior.scene.json --output artifacts/m9-a/inputs/interior.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($preset in @("studio", "sunset", "night")) {
+            dotnet exec $cli lighting preset samples/InteriorScene/interior.scene.json --preset $preset --output "artifacts/m9-a/inputs/interior-$preset.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($id in @("gallery", "product", "street")) {
+            dotnet exec $cli template new $id --output "artifacts/m9-a/inputs/$id.scene.json" --force
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet exec $cli build "artifacts/m9-a/inputs/$id.scene.json" --output "artifacts/m9-a/inputs/$id.glb"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          node tools/visual-regression.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: MCP stdio tools
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-c | Out-Null
+          npm run test:mcp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Viewport tools E2E
+        shell: pwsh
+        run: |
+          npm run test:e2e -- tests/e2e/viewport.spec.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Docs examples
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m9-e | Out-Null
+          npm run validate:docs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli validate examples/hello-cube/hello.scene.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli build examples/hello-cube/hello.scene.json --output artifacts/m9-e/hello.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/validate-glb.mjs artifacts/m9-e/hello.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash artifacts/m9-e/hello.glb -Algorithm SHA256).Hash.ToLower()
+          $expected = (Get-Content examples/hello-cube/expected.sha256).Split()[0]
+          if ($hash -ne $expected) { throw "hello-cube hash mismatch: $hash != $expected" }
+
+      - name: Desktop WebView2 smoke
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m2-b | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m2-b/smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/InteriorScene/interior.scene.cs", "--smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "Desktop WebView2 smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS")) {
+            throw "Desktop WebView2 smoke did not report PASS."
+          }
+          Get-Content $log
+
+      - name: Desktop editor smoke (M3)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m3 | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m3/editor-smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/InteriorScene/interior.scene.cs", "--editor-smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw "Desktop editor smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop editor smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS editor ready")) {
+            throw "Desktop editor smoke did not report PASS editor ready."
+          }
+          Get-Content $log
+
+      - name: Desktop timeline smoke (M8-B2)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m8-b | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m8-b/timeline-smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/AnimationScene/animation.scene.json", "--timeline-smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw "Desktop timeline smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop timeline smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS timeline")) {
+            throw "Desktop timeline smoke did not report PASS timeline."
+          }
+          Get-Content $log
 
       - name: Verify budget against browser measurements
         shell: pwsh
@@ -219,10 +522,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m1-f-evidence
+          name: m2-b-evidence
           path: |
             artifacts/build.log
             artifacts/license-header-report.txt
+            artifacts/scene-types-build.log
             artifacts/viewer-build.log
             artifacts/aot-publish.log
             artifacts/test-results/**
@@ -231,9 +535,22 @@ jobs:
             artifacts/m1-a/schema-validation.json
             artifacts/m1-e/**
             artifacts/m1-f/**
-            artifacts/validator*.json
-            artifacts/first.glb
-            artifacts/csharp.glb
-            artifacts/aot-interior.glb
-            artifacts/aot-csharp.glb
+            artifacts/m2-b/**
+            artifacts/m2-c/**
+            artifacts/m3/**
+            artifacts/m4/**
+            artifacts/m6/**
+            artifacts/m6-c/**
+            artifacts/m6-d/**
+            artifacts/m7-b/**
+            artifacts/m7-c/**
+            artifacts/m7-d/**
+            artifacts/m7-e/**
+            artifacts/m8-a/**
+            artifacts/m8-b/**
+            artifacts/m8-c/**
+            artifacts/m9-a/**
+            artifacts/m9-b/**
+            artifacts/m9-c/**
+            .gloaming/mcp/audit.jsonl
           if-no-files-found: error

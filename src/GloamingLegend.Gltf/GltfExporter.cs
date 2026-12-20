@@ -1,5 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Text.Json.Nodes;
 using GloamingLegend.SceneModel;
@@ -14,19 +15,28 @@ namespace GloamingLegend.Gltf;
 
 public static class GltfExporter
 {
-    public static byte[] Export(SceneDocument scene, string? sourceDirectory = null)
+    public static byte[] Export(SceneDocument scene, string? sourceDirectory = null,
+        Func<string, string?>? assetResolver = null)
+    {
+        return ExportWithDiagnostics(scene, sourceDirectory, assetResolver).Glb;
+    }
+
+    public static GltfExportResult ExportWithDiagnostics(SceneDocument scene, string? sourceDirectory = null,
+        Func<string, string?>? assetResolver = null)
     {
         SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
-        var model = ExportModel(scene, sourceDirectory);
+        var model = ExportModel(scene, sourceDirectory, assetResolver);
         var settings = new WriteSettings
         {
             JsonIndented = false,
             MergeBuffers = true,
         };
-        return model.WriteGLB(settings).ToArray();
+        var bytes = model.WriteGLB(settings).ToArray();
+        return new GltfExportResult(bytes, CollectExtensionWarnings(bytes, scene, sourceDirectory, assetResolver));
     }
 
-    public static ModelRoot ExportModel(SceneDocument scene, string? sourceDirectory = null)
+    public static ModelRoot ExportModel(SceneDocument scene, string? sourceDirectory = null,
+        Func<string, string?>? assetResolver = null)
     {
         SceneValidator.Validate(scene, sourceDirectory).ThrowIfInvalid();
         var model = ModelRoot.CreateModel();
@@ -52,7 +62,7 @@ public static class GltfExporter
                     : CreateMaterial(scene.Materials.Single(item => item.Id == sourceNode.MaterialId));
                 if (sourceNode.Geometry.Kind == GeometryKind.External)
                 {
-                    var externalMesh = ExternalGeometry.Create(sourceNode, material, sourceDirectory);
+                    var externalMesh = ExternalGeometry.Create(sourceNode, material, sourceDirectory, assetResolver);
                     var importedNode = targetNode.CreateNode(sourceNode.Id + "-external");
                     importedNode.LocalMatrix = externalMesh.WorldMatrix;
                     importedNode.WithMesh(model.CreateMesh(externalMesh.Mesh));
@@ -75,7 +85,39 @@ public static class GltfExporter
                 targetNode.Camera = CreateCamera(model, sourceNode);
             }
         }
+        ExportAnimations(model, scene, exportedNodes);
         return model;
+    }
+
+    private static void ExportAnimations(ModelRoot model, SceneDocument scene,
+        IReadOnlyDictionary<string, Node> exportedNodes)
+    {
+        foreach (var clip in scene.Animations)
+        {
+            var animation = model.CreateAnimation(clip.Name);
+            foreach (var track in clip.Tracks)
+            {
+                if (!exportedNodes.TryGetValue(track.NodeId, out var node)) continue;
+                switch (track.Property)
+                {
+                    case AnimationProperty.Translation:
+                        animation.CreateTranslationChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToVector3(keyframe.Value)), true);
+                        break;
+                    case AnimationProperty.Rotation:
+                        animation.CreateRotationChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToQuaternion(keyframe.Value)), true);
+                        break;
+                    case AnimationProperty.Scale:
+                        animation.CreateScaleChannel(node,
+                            track.Keyframes.ToDictionary(keyframe => (float)keyframe.Time,
+                                keyframe => ToVector3(keyframe.Value)), true);
+                        break;
+                }
+            }
+        }
     }
 
     private static AffineTransform CreateTransform(Transform transform)
@@ -176,14 +218,37 @@ public static class GltfExporter
             {
                 ["schemaVersion"] = scene.SchemaVersion,
                 ["sceneId"] = scene.Id,
-                ["environment"] = new JsonObject
-                {
-                    ["backgroundColor"] = NumberArray(scene.Environment.BackgroundColor),
-                    ["ambientColor"] = NumberArray(scene.Environment.AmbientColor),
-                    ["ambientIntensity"] = scene.Environment.AmbientIntensity,
-                },
+                ["environment"] = CreateEnvironmentExtras(scene.Environment),
             },
         };
+    }
+
+    private static JsonObject CreateEnvironmentExtras(EnvironmentSettings environment)
+    {
+        var extras = new JsonObject
+        {
+            ["backgroundColor"] = NumberArray(environment.BackgroundColor),
+            ["ambientColor"] = NumberArray(environment.AmbientColor),
+            ["ambientIntensity"] = environment.AmbientIntensity,
+        };
+        if (environment.ToneMapping != ToneMappingKind.Linear)
+        {
+            extras["toneMapping"] = environment.ToneMapping switch
+            {
+                ToneMappingKind.Aces => "aces",
+                ToneMappingKind.Reinhard => "reinhard",
+                _ => "linear",
+            };
+        }
+        if (Math.Abs(environment.Exposure - 1.0) > 1e-9)
+        {
+            extras["exposure"] = environment.Exposure;
+        }
+        if (!string.Equals(environment.Preset, "custom", StringComparison.OrdinalIgnoreCase))
+        {
+            extras["preset"] = environment.Preset;
+        }
+        return extras;
     }
 
     private static JsonObject CreateNodeExtras(SceneNode node)
@@ -237,4 +302,84 @@ public static class GltfExporter
         new((float)value[0], (float)value[1], (float)value[2], (float)value[3]);
     private static Quaternion ToQuaternion(IReadOnlyList<double> value) =>
         new((float)value[0], (float)value[1], (float)value[2], (float)value[3]);
+
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.Ordinal)
+    {
+        "KHR_lights_punctual",
+        "KHR_materials_emissive_strength",
+        "KHR_texture_transform",
+    };
+
+    private static JsonObject? ReadGlbJson(byte[] glb)
+    {
+        if (glb.Length < 20) return null;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(glb) != 0x46546C67u) return null;
+        var offset = 12;
+        while (offset + 8 <= glb.Length)
+        {
+            var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(offset));
+            var type = BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(offset + 4));
+            if (type == 0x4E4F534Au && offset + 8 + length <= glb.Length)
+            {
+                return JsonNode.Parse(glb.AsSpan(offset + 8, length)) as JsonObject;
+            }
+            offset += 8 + length;
+        }
+        return null;
+    }
+
+    private static IReadOnlyList<SceneDiagnostic> CollectExtensionWarnings(byte[] glb,
+        SceneDocument scene, string? sourceDirectory, Func<string, string?>? assetResolver)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        AddExtensionNames(ReadGlbJson(glb), names);
+        foreach (var path in ExternalAssetPaths(scene, sourceDirectory, assetResolver))
+        {
+            AddExtensionNames(ReadGlbJson(File.ReadAllBytes(path)), names);
+        }
+        return names
+            .Where(name => !AllowedExtensions.Contains(name))
+            .Select(name => new SceneDiagnostic(
+                DiagnosticCodes.ExtensionNotAllowed,
+                DiagnosticSeverity.Warning,
+                $"Extension '{name}' is outside the allowed glTF extension list and may not render in three.js.",
+                "extensionsUsed"))
+            .ToArray();
+    }
+
+    private static void AddExtensionNames(JsonObject? root, ISet<string> names)
+    {
+        if (root is null) return;
+        foreach (var key in new[] { "extensionsUsed", "extensionsRequired" })
+        {
+            if (root[key] is not JsonArray array) continue;
+            foreach (var item in array)
+            {
+                if (item?.GetValue<string>() is { } name) names.Add(name);
+            }
+        }
+    }
+
+    private static IEnumerable<string> ExternalAssetPaths(SceneDocument scene, string? sourceDirectory,
+        Func<string, string?>? assetResolver)
+    {
+        foreach (var node in scene.Nodes)
+        {
+            var geometry = node.Geometry;
+            if (geometry is null || geometry.Kind != GeometryKind.External) continue;
+            string? path = null;
+            if (geometry.AssetId is not null && assetResolver is not null)
+            {
+                path = assetResolver(geometry.AssetId);
+            }
+            else if (geometry.Uri is not null && sourceDirectory is not null)
+            {
+                path = Path.GetFullPath(Path.Combine(sourceDirectory,
+                    geometry.Uri.Replace('/', Path.DirectorySeparatorChar)));
+            }
+            if (path is not null && File.Exists(path)) yield return path;
+        }
+    }
 }
+
+public sealed record GltfExportResult(byte[] Glb, IReadOnlyList<SceneDiagnostic> Warnings);

@@ -3,11 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createExperience,
+  DEFAULT_SECTION,
+  normalizeBookmark,
+  normalizeSection,
+  type BackendPreference,
+  type CameraBookmark,
   type CreateExperienceOptions,
   type Experience,
+  type MeasureResult,
   type QualityTier,
+  type RenderBackend,
   type RuntimeStats,
+  type SectionState,
 } from "@gloaminglegend/runtime";
+import { ViewportTools } from "./ViewportTools";
 import { useGetInteriorQuery } from "./sceneApi";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
@@ -21,15 +30,48 @@ const CAMERA_OPTIONS = [
   { value: "camera-plan", label: "Orthographic plan" },
 ];
 
+function readBackendPreference(): BackendPreference | undefined {
+  const value = new URLSearchParams(window.location.search).get("backend");
+  return value === "webgl2" || value === "webgpu" ? value : undefined;
+}
+
+function pipelineLabel(backend: RenderBackend | null): string {
+  if (backend === "webgpu") return "C# → GLB → WebGPU";
+  if (backend === "webgl2") return "C# → GLB → WebGL2";
+  return "C# → GLB → …";
+}
+
+type GloamingWindow = Window & {
+  __gloamingExperience?: Experience;
+  __gloamingViewport?: {
+    loadState(state: unknown): void;
+    beginMeasure(): void;
+    toggleSection(): void;
+    saveBookmark(): void;
+  };
+  chrome?: { webview?: { postMessage(message: unknown): void } };
+};
+
 export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
+  const driftMode = new URLSearchParams(window.location.search).has("drift");
+  const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1";
   const [quality, setQuality] = useState<QualityTier>("high");
   const [cameraId, setCameraId] = useState("camera-main");
   const [reloadKey, setReloadKey] = useState(0);
   const [stats, setStats] = useState<RuntimeStats | null>(null);
   const [runtimeError, setRuntimeError] = useState<{ code: string; message: string } | null>(null);
   const [ready, setReady] = useState(false);
+  const [backend, setBackend] = useState<RenderBackend | null>(null);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [bookmarks, setBookmarks] = useState<CameraBookmark[]>([]);
+  const [section, setSection] = useState<SectionState>(DEFAULT_SECTION);
+  const [measureResult, setMeasureResult] = useState<MeasureResult | null>(null);
+  const bookmarksRef = useRef(bookmarks);
+  const sectionRef = useRef(section);
+  bookmarksRef.current = bookmarks;
+  sectionRef.current = section;
   const { data, error, isFetching, refetch } = useGetInteriorQuery();
 
   useEffect(() => {
@@ -37,21 +79,56 @@ export function App() {
     let cancelled = false;
     setReady(false);
     setRuntimeError(null);
+    setBackend(null);
+    setFallbackReason(null);
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
+    const backendPreference = readBackendPreference();
     const options: CreateExperienceOptions = {
       container: canvasHost.current,
       sceneUrl,
       quality,
       cameraNodeId: cameraId,
-      controls: true,
+      controls: !driftMode,
+      ...(backendPreference ? { backend: backendPreference } : {}),
+      onNodePick: (nodeId) => {
+        (window as GloamingWindow).chrome?.webview?.postMessage({ type: "node-pick", nodeId });
+      },
       onReady: (instance) => {
         if (cancelled) return;
+        (window as GloamingWindow).__gloamingExperience = instance;
+        instance.viewport.setSection(sectionRef.current);
+        (window as GloamingWindow).__gloamingViewport = {
+          loadState: (state) => {
+            const parsed = parseViewportState(state);
+            setBookmarks(parsed.bookmarks);
+            setSection(parsed.section);
+            instance.viewport.setSection(parsed.section);
+          },
+          beginMeasure: () => instance.viewport.beginMeasure(),
+          toggleSection: () => {
+            const next = { ...sectionRef.current, enabled: !sectionRef.current.enabled };
+            setSection(next);
+            instance.viewport.setSection(next);
+          },
+          saveBookmark: () => {
+            const used = new Set(bookmarksRef.current.map((item) => item.slot));
+            const slot = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((value) => !used.has(value));
+            if (slot === undefined) return;
+            const bookmark = instance.viewport.captureBookmark(slot);
+            setBookmarks([...bookmarksRef.current, bookmark].sort((left, right) => left.slot - right.slot));
+          },
+        };
         setReady(true);
+        setBackend(instance.backend);
+        setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
       },
       onError: (runtimeIssue) => {
         if (!cancelled) setRuntimeError({ code: runtimeIssue.code, message: runtimeIssue.message });
+      },
+      onMeasure: (result) => {
+        if (!cancelled) setMeasureResult(result);
       },
     };
 
@@ -74,14 +151,26 @@ export function App() {
 
     return () => {
       cancelled = true;
+      if ((window as GloamingWindow).__gloamingExperience === experience.current) {
+        delete (window as GloamingWindow).__gloamingExperience;
+      }
+      delete (window as GloamingWindow).__gloamingViewport;
       experience.current?.dispose();
       experience.current = null;
     };
-  }, [data, cameraId, reloadKey]);
+  }, [data, cameraId, reloadKey, driftMode]);
 
   useEffect(() => {
     experience.current?.setQuality(quality);
   }, [quality]);
+
+  useEffect(() => {
+    if (!toolsMode) return;
+    (window as GloamingWindow).chrome?.webview?.postMessage({
+      type: "viewport-state",
+      state: { version: 1, bookmarks, section },
+    });
+  }, [bookmarks, section, toolsMode]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -108,7 +197,7 @@ export function App() {
   const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${driftMode ? " drift-mode" : ""}`}>
       <aside className="inspector">
         <header className="masthead">
           <div className="mark" aria-hidden="true">
@@ -138,7 +227,7 @@ export function App() {
           </div>
           <dl className="spec-list">
             <div><dt>Manifest</dt><dd>{data?.name ?? "interior"}</dd></div>
-            <div><dt>Pipeline</dt><dd>C# → GLB → WebGL2</dd></div>
+            <div><dt>Pipeline</dt><dd>{pipelineLabel(backend)}</dd></div>
             <div><dt>Nodes</dt><dd>10</dd></div>
             <div><dt>Materials</dt><dd>3</dd></div>
           </dl>
@@ -181,10 +270,24 @@ export function App() {
 
         <div className="rule" />
         <p className="note">DRAG TO ORBIT · SCROLL TO DOLLY<br />All geometry originates in code. No asset was placed by hand.</p>
-        <p className="version">runtime 0.1.0 / schema 1</p>
+        {fallbackReason && (
+          <p className="note" data-testid="fallback-reason">RENDERER FALLBACK · {fallbackReason}</p>
+        )}
+        <p className="version">runtime 0.5.0 / schema 1</p>
       </aside>
 
       <main className="viewport-shell">
+        {toolsMode && (
+          <ViewportTools
+            experience={experience.current}
+            bookmarks={bookmarks}
+            section={section}
+            measureResult={measureResult}
+            onBookmarksChange={setBookmarks}
+            onSectionChange={setSection}
+            onMeasureResult={setMeasureResult}
+          />
+        )}
         <div className="viewport-meta">
           <span>PERSPECTIVE STUDY</span>
           <span className="mono">{ready ? "READY" : "INITIALIZING"}</span>
@@ -194,6 +297,8 @@ export function App() {
           className="viewport"
           data-testid="scene-canvas"
           data-scene-ready={ready ? "true" : "false"}
+          data-backend={backend ?? ""}
+          data-fallback-reason={fallbackReason ?? ""}
           data-first-frame-ms={stats?.firstFrameMs ?? 0}
           data-texture-bytes={stats?.textureBytes ?? 0}
         />
@@ -203,7 +308,7 @@ export function App() {
           <div className="loading-cover" data-testid="loading-state">
             <span className="spinner" />
             <p>OPENING SCENE</p>
-            <small>parsing deterministic gltf · preparing webgl2</small>
+            <small>parsing deterministic gltf · preparing renderer</small>
           </div>
         )}
         {displayError && (
@@ -216,6 +321,7 @@ export function App() {
         )}
         <footer className="telemetry" aria-label="Runtime telemetry">
           <span className="telemetry-label">TELEMETRY</span>
+          <span>GPU <strong data-testid="stat-backend">{backend ?? "—"}</strong></span>
           <span>FPS <strong data-testid="stat-fps">{stats?.fps ?? 0}</strong></span>
           <span>FRAME <strong data-testid="stat-frame">{stats?.frameTimeMs ?? 0} ms</strong></span>
           <span>DRAW <strong data-testid="stat-draw-calls">{stats?.drawCalls ?? 0}</strong></span>
@@ -232,4 +338,20 @@ export function App() {
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
+}
+function parseViewportState(value: unknown): { bookmarks: CameraBookmark[]; section: SectionState } {
+  const record = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const raw = Array.isArray(record.bookmarks) ? record.bookmarks : [];
+  const bookmarks: CameraBookmark[] = [];
+  for (const item of raw) {
+    try {
+      bookmarks.push(normalizeBookmark(item));
+    } catch {
+      // Ignore invalid sidecar entries; the rest of the state still loads.
+    }
+  }
+  return {
+    bookmarks: bookmarks.sort((left, right) => left.slot - right.slot),
+    section: normalizeSection(record.section),
+  };
 }

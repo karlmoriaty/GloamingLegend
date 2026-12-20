@@ -8,7 +8,7 @@
 
 - `@gloaminglegend/runtime`：framework-independent ESM TypeScript 包。
 - `apps/interior-viewer`：React 19 + Vite + Redux Toolkit + RTK Query 检视台。
-- WebGL2 加载 interior GLB，支持 PBR、KHR lights、透视/正交相机、环境 extras、ACES、DPR/阴影质量档位、OrbitControls、ResizeObserver、context loss 与 dispose。
+- WebGL2 加载 interior GLB，支持 PBR、KHR lights、透视/正交相机、环境 extras、色调映射（M1-D 为 ACES；M2-C/ADR-024 起统一为 Linear 以保证双后端一致）、DPR/阴影质量档位、OrbitControls、ResizeObserver、context loss 与 dispose。
 - 视觉：石墨黑画布、暖白排版、琥珀强调、直角细线；无圆角卡片、玻璃拟态、紫绿霓虹。
 
 ## 本地验收

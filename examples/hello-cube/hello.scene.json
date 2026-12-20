@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "hello-cube",
+  "name": "Hello Cube",
+  "nodes": [
+    {
+      "id": "cube",
+      "name": "Cube",
+      "kind": "mesh",
+      "geometry": {
+        "kind": "box",
+        "size": [1, 1, 1]
+      },
+      "materialId": "amber"
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "kind": "light",
+      "transform": {
+        "rotation": [-0.30070579051971436, 0, 0, 0.9537169337272644]
+      },
+      "light": {
+        "kind": "directional",
+        "color": [1, 0.95, 0.85],
+        "intensity": 2.0
+      }
+    },
+    {
+      "id": "camera-main",
+      "name": "Main camera",
+      "kind": "camera",
+      "transform": {
+        "translation": [3, 2, 4]
+      },
+      "camera": {
+        "kind": "perspective",
+        "aspectRatio": 1.7777777777777777,
+        "yfov": 0.7853981633974483,
+        "znear": 0.05,
+        "zfar": 80
+      }
+    }
+  ],
+  "materials": [
+    {
+      "id": "amber",
+      "name": "Amber",
+      "baseColor": [0.85, 0.6, 0.3, 1],
+      "metallic": 0,
+      "roughness": 0.55
+    }
+  ],
+  "environment": {
+    "backgroundColor": [0.05, 0.06, 0.08],
+    "ambientColor": [1, 0.95, 0.85],
+    "ambientIntensity": 0.3
+  }
+}

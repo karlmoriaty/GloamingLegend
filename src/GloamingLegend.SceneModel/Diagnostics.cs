@@ -83,6 +83,8 @@ public static class DiagnosticCodes
     public const string ExportError = "GL2002";
     public const string UnsupportedCapability = "GL2101";
     public const string ExternalGeometryError = "GL2102";
+    public const string AssetReferenceMissing = "GL6001";
+    public const string ExtensionNotAllowed = "GL7001";
     public const string CSharpInputError = "GL2200";
     public const string CSharpExecutionError = "GL2202";
     public const string CSharpEntryError = "GL2203";

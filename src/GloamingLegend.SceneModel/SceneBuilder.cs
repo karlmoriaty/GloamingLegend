@@ -159,6 +159,13 @@ public sealed class NodeBuilder
         return this;
     }
 
+    public NodeBuilder AssetId(string assetId)
+    {
+        if (Value.Geometry is null) throw new InvalidOperationException("AssetId requires external geometry.");
+        Value.Geometry.AssetId = assetId;
+        return this;
+    }
+
     public NodeBuilder Material(string materialId) { Value.MaterialId = materialId; return this; }
     public NodeBuilder Opaque(bool value = true) { Value.Opaque = value; return this; }
     public NodeBuilder Tags(params string[] tags) { Value.Tags = tags; return this; }

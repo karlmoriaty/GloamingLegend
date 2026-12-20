@@ -48,6 +48,8 @@ public sealed class GloamingCliTests
         var (exit, stdout, _) = RunCli("--help");
         Assert.Equal(0, exit);
         Assert.Contains("gloaming validate", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming inspect", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming designer", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming build", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming watch", stdout, StringComparison.Ordinal);
         Assert.Contains("gloaming budget", stdout, StringComparison.Ordinal);
@@ -61,7 +63,7 @@ public sealed class GloamingCliTests
     {
         var (exit, stdout, stderr) = RunCli("--version");
         Assert.Equal(0, exit);
-        Assert.Contains("gloaming 0.1.0", stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming 0.5.0", stdout, StringComparison.Ordinal);
         Assert.Contains("karlmoriaty", stdout, StringComparison.Ordinal);
         Assert.Contains("3070687583@qq.com", stdout, StringComparison.Ordinal);
         Assert.Contains("https://github.com/karlmoriaty", stdout, StringComparison.Ordinal);
@@ -261,6 +263,473 @@ public sealed class GloamingCliTests
         Assert.Equal(0x46546C67, BitConverter.ToInt32(bytes, 0));
         var expectedHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         Assert.Contains(expectedHash, stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InspectWritesCanonicalModelAndReportsHash()
+    {
+        using var directory = new TempDirectory();
+        var first = Path.Combine(directory.FullName, "first.model.json");
+        var second = Path.Combine(directory.FullName, "second.model.json");
+
+        var (exit, stdout, stderr) = RunCli("inspect", SamplePath, "--output", first);
+        Assert.Equal(0, exit);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Contains("Inspected:", stdout, StringComparison.Ordinal);
+        Assert.Contains("Nodes:", stdout, StringComparison.Ordinal);
+        Assert.Contains("SHA-256:", stdout, StringComparison.Ordinal);
+
+        var scene = SceneJsonSerializer.Load(first);
+        Assert.NotEmpty(scene.Nodes);
+        Assert.Equal(0, RunCli("inspect", SamplePath, "--output", second).Exit);
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public void InspectRejectsNonJsonOutput()
+    {
+        var (exit, _, stderr) = RunCli("inspect", SamplePath, "--output", "model.txt");
+        Assert.Equal(2, exit);
+        Assert.Contains(".json", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InspectRejectsSameInputAndOutputPath()
+    {
+        using var directory = new TempDirectory();
+        var scene = WriteTempScene(directory.FullName, InvalidSceneJson("scene"));
+        var (exit, _, stderr) = RunCli("inspect", scene, "--output", scene);
+        Assert.Equal(2, exit);
+        Assert.Contains("must be different", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DesignerWriteIsIdempotentAndCreatesSnapshot()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "test.scene.cs");
+        File.WriteAllText(scenePath, """
+            using GloamingLegend.SceneModel;
+            public sealed partial class TestScene : SceneDefinition
+            {
+                public override SceneDocument Scene()
+                {
+                    var builder = new SceneBuilder("test", "Test");
+                    ComposeDesigner(builder);
+                    return builder.Build();
+                }
+                partial void ComposeDesigner(SceneBuilder builder);
+            }
+            """);
+        var modelPath = Path.Combine(directory.FullName, "scene.model.json");
+        var scene = new SceneBuilder("test", "Test")
+            .Node("room", "Room", NodeKind.Group)
+            .Build();
+        SceneJsonSerializer.Save(scene, modelPath);
+        var snapshots = Path.Combine(directory.FullName, "snapshots");
+        var designerPath = Path.ChangeExtension(scenePath, ".designer.cs");
+
+        var first = RunCli("designer", "write", scenePath, "--input", modelPath, "--create", "--snapshot-dir", snapshots);
+        Assert.Equal(0, first.Exit);
+        Assert.Equal(string.Empty, first.Stderr);
+        Assert.Contains("Written:", first.Stdout, StringComparison.Ordinal);
+        var firstBytes = File.ReadAllBytes(designerPath);
+
+        var second = RunCli("designer", "write", scenePath, "--input", modelPath, "--snapshot-dir", snapshots);
+        Assert.Equal(0, second.Exit);
+        Assert.Equal(string.Empty, second.Stderr);
+        Assert.Equal(firstBytes, File.ReadAllBytes(designerPath));
+        Assert.Single(Directory.GetFiles(snapshots, "*.designer.cs"));
+    }
+
+    [Fact]
+    public void DesignerIdsWritesProvenance()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "provenance.scene.cs");
+        File.WriteAllText(scenePath, """
+            using GloamingLegend.SceneModel;
+            public sealed partial class ProvenanceScene : SceneDefinition
+            {
+                public override SceneDocument Scene() => new SceneBuilder("provenance", "Provenance").Build();
+                partial void ComposeDesigner(SceneBuilder builder);
+            }
+            """);
+        File.WriteAllText(Path.ChangeExtension(scenePath, ".designer.cs"), """
+            public partial class ProvenanceScene
+            {
+                partial void ComposeDesigner(SceneBuilder builder)
+                {
+                    builder.Node("designed-01", "Designed", NodeKind.Group);
+                }
+            }
+            """);
+        var modelPath = Path.Combine(directory.FullName, "model.json");
+        var scene = new SceneBuilder("provenance", "Provenance")
+            .Node("designed-01", "Designed", NodeKind.Group)
+            .Node("hand-01", "Hand", NodeKind.Group)
+            .Build();
+        SceneJsonSerializer.Save(scene, modelPath);
+        var outputPath = Path.Combine(directory.FullName, "ids.json");
+
+        var result = RunCli("designer", "ids", scenePath, "--input", modelPath, "--output", outputPath);
+        Assert.Equal(0, result.Exit);
+        var json = File.ReadAllText(outputPath);
+        Assert.Contains("\"designed-01\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"hand-01\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotCreateListRestoreRoundTrips()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "snapshot.scene.cs");
+        var designerPath = Path.ChangeExtension(scenePath, ".designer.cs");
+        File.WriteAllText(scenePath, "scene-v1");
+        File.WriteAllText(designerPath, "designer-v1");
+        var root = Path.Combine(directory.FullName, "snapshots");
+
+        var create = RunCli("snapshot", "create", scenePath, "--reason", "manual", "--root", root);
+        Assert.Equal(0, create.Exit);
+        var id = create.Stdout.Split('\n').First(line => line.StartsWith("Snapshot:", StringComparison.Ordinal))
+            .Split(':', 2)[1].Trim();
+        Assert.Contains(id, RunCli("snapshot", "list", scenePath, "--root", root).Stdout, StringComparison.Ordinal);
+
+        File.WriteAllText(scenePath, "scene-v2");
+        var restore = RunCli("snapshot", "restore", scenePath, "--snapshot", id, "--root", root);
+        Assert.Equal(0, restore.Exit);
+        Assert.Equal("scene-v1", File.ReadAllText(scenePath));
+        Assert.Contains("Pre-restore snapshot:", restore.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AuditAppendAndListUseProvidedLog()
+    {
+        using var directory = new TempDirectory();
+        var artifact = Path.Combine(directory.FullName, "artifact.txt");
+        File.WriteAllText(artifact, "artifact");
+        var log = Path.Combine(directory.FullName, "audit.jsonl");
+
+        var append = RunCli("audit", "append", "--task", "task-1", "--file", artifact,
+            "--before-hash", "before", "--after-hash", "after", "--log", log);
+        Assert.Equal(0, append.Exit);
+        var list = RunCli("audit", "list", "--log", log);
+        Assert.Equal(0, list.Exit);
+        Assert.Contains("task-1", list.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GuardVerifyRejectsHashMismatch()
+    {
+        using var directory = new TempDirectory();
+        var artifact = Path.Combine(directory.FullName, "artifact.bin");
+        File.WriteAllText(artifact, "artifact");
+        var result = RunCli("guard", "verify", artifact, "--expected", "deadbeef");
+        Assert.Equal(1, result.Exit);
+        Assert.Contains("GL3202", result.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AssetImportListAndVerify()
+    {
+        using var directory = new TempDirectory();
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var first = Path.Combine(directory.FullName, "first.glb");
+        var second = Path.Combine(directory.FullName, "second.glb");
+        File.WriteAllBytes(first, glb);
+        File.WriteAllBytes(second, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+
+        var import = RunCli("asset", "import", first, second, "--library", library);
+        Assert.Equal(0, import.Exit);
+        Assert.Contains("Imported: 2", import.Stdout, StringComparison.Ordinal);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+        var list = RunCli("asset", "list", "--library", library);
+        Assert.Equal(0, list.Exit);
+        Assert.Contains(id, list.Stdout, StringComparison.Ordinal);
+
+        var scenePath = Path.Combine(directory.FullName, "scene.json");
+        SceneJsonSerializer.Save(new SceneBuilder("scene", "Scene")
+            .Node("prop", "Prop", NodeKind.Mesh, node => node.External("first.glb").AssetId(id))
+            .Build(), scenePath);
+        var verify = RunCli("asset", "verify", scenePath, "--library", library);
+        Assert.Equal(0, verify.Exit);
+        Assert.Contains("Asset references OK", verify.Stdout, StringComparison.Ordinal);
+
+        var missingPath = Path.Combine(directory.FullName, "missing.json");
+        SceneJsonSerializer.Save(new SceneBuilder("missing", "Missing")
+            .Node("prop", "Prop", NodeKind.Mesh, node => node
+                .External("first.glb")
+                .AssetId("00000000-0000-0000-0000-000000000000"))
+            .Build(), missingPath);
+        var missing = RunCli("asset", "verify", missingPath, "--library", library);
+        Assert.Equal(1, missing.Exit);
+        Assert.Contains("GL6001", missing.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AssetOptimizeSkipsWhenToolIsMissing()
+    {
+        using var directory = new TempDirectory();
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "prop.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var optimize = RunCli("asset", "optimize", id, "--library", library);
+        Assert.Equal(0, optimize.Exit);
+        Assert.Contains("SKIPPED: tools/asset-optimize.mjs was not found.", optimize.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AssetOptimizeRegistersVariantWithRepositoryTool()
+    {
+        if (!NodeAvailable()) return;
+        using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-optimize.mjs"), """
+            import { copyFileSync, mkdirSync } from "node:fs";
+            import { dirname } from "node:path";
+            const args = process.argv.slice(2);
+            const output = args[args.indexOf("--output") + 1];
+            mkdirSync(dirname(output), { recursive: true });
+            copyFileSync(args[args.indexOf("--input") + 1], output);
+            console.log(JSON.stringify({ profile: "web", ratio: 1 }));
+            """);
+
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "prop.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var optimize = RunCli("asset", "optimize", id, "--library", library, "--profile", "web");
+        Assert.Equal(0, optimize.Exit);
+        Assert.Contains("Optimized:", optimize.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"Variant: glb/{id}/variants/web.glb", optimize.Stdout, StringComparison.Ordinal);
+
+        var updated = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var variants = updated["assets"]![0]!["variants"]!.AsArray();
+        Assert.Single(variants);
+        Assert.Equal("web", variants[0]!["profile"]!.GetValue<string>());
+        Assert.True(File.Exists(Path.Combine(library, "glb", id, "variants", "web.glb")));
+    }
+
+    [Fact]
+    public void AssetTexturesReportsDuplicates()
+    {
+        if (!NodeAvailable()) return;
+        using var directory = new TempDirectory();
+        var tools = Path.Combine(directory.FullName, "tools");
+        Directory.CreateDirectory(tools);
+        File.WriteAllText(Path.Combine(tools, "asset-textures.mjs"), """
+            import { writeFileSync } from "node:fs";
+            const args = process.argv.slice(2);
+            const report = args[args.indexOf("--report") + 1];
+            writeFileSync(report, JSON.stringify({
+              input: "x",
+              maxSize: 4096,
+              textures: [{ index: 0, name: "a", mimeType: "image/png", width: 32, height: 32, bytes: 10, sha256: "aa", slots: [] }],
+              duplicateGroups: [{ sha256: "aa", textures: [0, 1], count: 2, reclaimableBytes: 10 }],
+              warnings: [{ code: "GL8002", message: "dup", texture: 0 }],
+              summary: { count: 2, totalBytes: 20, uniqueBytes: 10, duplicateGroups: 1, warningCount: 1 }
+            }) + "\n");
+            """);
+
+        var glb = GltfExporter.Export(new SceneBuilder("asset", "Asset")
+            .Node("box", "Box", NodeKind.Mesh, node => node.Box(1, 1, 1))
+            .Build());
+        var source = Path.Combine(directory.FullName, "textured.glb");
+        File.WriteAllBytes(source, glb);
+        var library = Path.Combine(directory.FullName, "assets", "library");
+        var import = RunCli("asset", "import", source, "--library", library);
+        Assert.Equal(0, import.Exit);
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(library, "assets.json")))!;
+        var id = manifest["assets"]![0]!["id"]!.GetValue<string>();
+
+        var textures = RunCli("asset", "textures", id, "--library", library);
+        Assert.Equal(0, textures.Exit);
+        Assert.Contains("Textures: 2", textures.Stdout, StringComparison.Ordinal);
+        Assert.Contains("GL8002", textures.Stdout, StringComparison.Ordinal);
+
+        var json = RunCli("asset", "textures", id, "--library", library, "--json");
+        Assert.Equal(0, json.Exit);
+        var report = JsonNode.Parse(json.Stdout)!;
+        Assert.Equal(1, report["summary"]!["warningCount"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void TemplateListAndNew()
+    {
+        using var directory = new TempDirectory();
+        var list = RunCli("template", "list");
+        Assert.Equal(0, list.Exit);
+        Assert.Contains("gallery", list.Stdout, StringComparison.Ordinal);
+
+        var target = Path.Combine(directory.FullName, "gallery.scene.json");
+        var created = RunCli("template", "new", "gallery", "--output", target);
+        Assert.Equal(0, created.Exit);
+        Assert.True(File.Exists(target));
+        Assert.Contains("Created:", created.Stdout, StringComparison.Ordinal);
+
+        var refused = RunCli("template", "new", "gallery", "--output", target);
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("REFUSED", refused.Stdout, StringComparison.Ordinal);
+
+        var forced = RunCli("template", "new", "product", "--output", target, "--force");
+        Assert.Equal(0, forced.Exit);
+        Assert.Contains("\"id\": \"product\"", File.ReadAllText(target), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LintRulesReportsErrorsAndWarnings()
+    {
+        var scene = new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "lint-scene",
+            Name = "Lint Scene",
+            Nodes =
+            [
+                new SceneNode
+                {
+                    Id = "box",
+                    Name = "Box Thing",
+                    Kind = NodeKind.Mesh,
+                    MaterialId = "missing",
+                    Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] },
+                },
+                new SceneNode { Id = "box", Name = "dup", Kind = NodeKind.Group },
+            ],
+            Materials = [new GloamingLegend.SceneModel.Material { Id = "unused", Name = "Unused Mat" }],
+            Environment = new EnvironmentSettings(),
+        };
+
+        var diagnostics = LintRules.Analyze(scene);
+
+        Assert.Contains(diagnostics, item => item.Code == "GL9002" && item.Severity == DiagnosticSeverity.Error);
+        Assert.Contains(diagnostics, item => item.Code == "GL9001" && item.Severity == DiagnosticSeverity.Warning);
+        Assert.Contains(diagnostics, item => item.Code == "GL9003" && item.Severity == DiagnosticSeverity.Warning);
+    }
+
+    [Fact]
+    public void LintCliStrictFailsOnWarnings()
+    {
+        using var directory = new TempDirectory();
+        var scenePath = Path.Combine(directory.FullName, "lint.scene.json");
+        File.WriteAllText(scenePath, """
+            {
+              "schemaVersion": 1,
+              "id": "lint-scene",
+              "name": "Lint Scene",
+              "nodes": [
+                {
+                  "id": "box",
+                  "name": "Box Thing",
+                  "kind": "mesh",
+                  "geometry": { "kind": "box", "size": [1, 1, 1] }
+                }
+              ],
+              "materials": [],
+              "environment": {
+                "backgroundColor": [0.02, 0.022, 0.025],
+                "ambientColor": [1, 1, 1],
+                "ambientIntensity": 0.2
+              }
+            }
+            """);
+
+        var normal = RunCli("lint", scenePath);
+        Assert.Equal(0, normal.Exit);
+        Assert.Contains("GL9001", normal.Stdout, StringComparison.Ordinal);
+
+        var strict = RunCli("lint", scenePath, "--strict");
+        Assert.Equal(1, strict.Exit);
+
+        var json = RunCli("lint", scenePath, "--json");
+        Assert.Equal(0, json.Exit);
+        Assert.Contains("GL9001", json.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MigrateWritesCanonicalAndIsIdempotent()
+    {
+        using var directory = new TempDirectory();
+        var source = Path.Combine(directory.FullName, "legacy.scene.json");
+        File.WriteAllText(source, LegacySceneJson);
+        var first = Path.Combine(directory.FullName, "first.json");
+        var firstResult = RunCli("migrate", source, "--output", first);
+        Assert.Equal(0, firstResult.Exit);
+        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(first), StringComparison.Ordinal);
+
+        var second = Path.Combine(directory.FullName, "second.json");
+        var secondResult = RunCli("migrate", first, "--output", second);
+        Assert.Equal(0, secondResult.Exit);
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public void MigrateInPlaceBacksUpAndRefusesExistingBackup()
+    {
+        using var directory = new TempDirectory();
+        var source = Path.Combine(directory.FullName, "legacy.scene.json");
+        File.WriteAllText(source, LegacySceneJson);
+        var migrated = RunCli("migrate", source, "--in-place");
+        Assert.Equal(0, migrated.Exit);
+        Assert.True(File.Exists(source + ".bak"));
+        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(source), StringComparison.Ordinal);
+
+        var refused = RunCli("migrate", source, "--in-place");
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("REFUSED", refused.Stdout, StringComparison.Ordinal);
+    }
+
+    private const string LegacySceneJson = """
+        {
+          "id": "legacy-scene",
+          "name": "Legacy Scene",
+          "nodes": [
+            {
+              "id": "box",
+              "name": "Legacy Box",
+              "kind": "mesh",
+              "geometry": { "kind": "box", "size": [1, 1, 1] }
+            }
+          ]
+        }
+        """;
+
+    private static bool NodeAvailable()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("node", "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            return process is not null && process.WaitForExit(5000) && process.ExitCode == 0;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     [Fact]

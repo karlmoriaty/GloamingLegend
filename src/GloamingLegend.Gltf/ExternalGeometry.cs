@@ -15,25 +15,38 @@ internal sealed record ExternalMesh(
 internal static class ExternalGeometry
 {
     internal static ExternalMesh Create(
-        SceneNode node, MaterialBuilder? overrideMaterial, string? sourceDirectory)
+        SceneNode node, MaterialBuilder? overrideMaterial, string? sourceDirectory,
+        Func<string, string?>? assetResolver = null)
     {
         var geometry = node.Geometry!;
-        if (sourceDirectory is null)
+        string sourcePath;
+        if (!string.IsNullOrWhiteSpace(geometry.AssetId))
         {
-            throw Invalid("External geometry requires the scene source directory.");
+            var resolved = assetResolver?.Invoke(geometry.AssetId);
+            if (string.IsNullOrWhiteSpace(resolved) || !File.Exists(resolved))
+            {
+                throw MissingAsset(geometry.AssetId);
+            }
+            sourcePath = Path.GetFullPath(resolved);
         }
-        if (string.IsNullOrWhiteSpace(geometry.Uri))
+        else
         {
-            throw Invalid("External geometry URI is missing.");
-        }
-
-        var basePath = Path.GetFullPath(sourceDirectory);
-        var sourcePath = Path.GetFullPath(Path.Combine(basePath,
-            geometry.Uri.Replace('/', Path.DirectorySeparatorChar)));
-        if (!sourcePath.StartsWith(basePath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase) || !File.Exists(sourcePath))
-        {
-            throw Invalid($"External geometry file '{geometry.Uri}' was not found.");
+            if (sourceDirectory is null)
+            {
+                throw Invalid("External geometry requires the scene source directory.");
+            }
+            if (string.IsNullOrWhiteSpace(geometry.Uri))
+            {
+                throw Invalid("External geometry URI is missing.");
+            }
+            var basePath = Path.GetFullPath(sourceDirectory);
+            sourcePath = Path.GetFullPath(Path.Combine(basePath,
+                geometry.Uri.Replace('/', Path.DirectorySeparatorChar)));
+            if (!sourcePath.StartsWith(basePath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase) || !File.Exists(sourcePath))
+            {
+                throw Invalid($"External geometry file '{geometry.Uri}' was not found.");
+            }
         }
 
         ModelRoot external;
@@ -120,5 +133,12 @@ internal static class ExternalGeometry
     {
         return new SceneValidationException([new SceneDiagnostic(
             DiagnosticCodes.ExternalGeometryError, DiagnosticSeverity.Error, message, null)]);
+    }
+
+    private static SceneValidationException MissingAsset(string assetId)
+    {
+        return new SceneValidationException([new SceneDiagnostic(
+            DiagnosticCodes.AssetReferenceMissing, DiagnosticSeverity.Error,
+            $"Asset '{assetId}' was not found in the asset library.", null)]);
     }
 }
