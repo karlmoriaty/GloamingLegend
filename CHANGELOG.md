@@ -123,6 +123,11 @@
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
 
+### Fixed
+
+- 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
+- CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
+
 ### BREAKING
 
 - 首个契约版本，无旧版本迁移负担；后续不兼容修改必须递增 Schema 版本。
