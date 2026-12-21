@@ -1,0 +1,29 @@
+{
+  "name": "@gloaminglegend/editor-workbench",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "author": {
+    "name": "karlmoriaty",
+    "email": "3070687583@qq.com",
+    "url": "https://github.com/karlmoriaty"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4"
+  }
+}

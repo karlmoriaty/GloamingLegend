@@ -122,9 +122,19 @@
 - 新增 `package:release` / `validate:release` 与 release workflow；发布包 970 文件、SHA256SUMS 一致；ADR-050 与 M9-F 验收报告；SPDX 81 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
+- 新增 `apps/editor-workbench/`（Vue 3 + TS + Vite）M10 工作台前端骨架：菜单栏、主工具栏（保存/撤销/重做/QWER/坐标空间/吸附/运行组/聚焦/最大化）、World Outliner（搜索/可见性/锁定/代码生成标签）、Place Actors、视口宿主（iframe 承载 interior-viewer `embed=1`）、Details（对象/变换/几何/材质/灯光/相机 + World Settings 与灯光预设）、底部五页签（Content Drawer / Output Log / Timeline / Blender 作业 / Problems）、状态栏与 Ctrl+K 命令面板；支持 Q/W/E/R、F、Ctrl+K、Ctrl+Z/Y、Ctrl+S、Ctrl+D、Delete、Alt+P、Esc、Ctrl+Space。
+- 新增工作台消息桥协议 v1 与前端客户端：`WorkbenchClient`（id 关联、15s 超时、错误码）、WebView2 传输回退、内置 `DemoHost` 演示宿主；工作台 Vitest 5 文件 68/68（协议/快捷键/演示宿主/状态仓库/App 集成）。
+- 新增 `GloamingLegend.Editor.Workbench`：`WorkbenchBridge`（hello/snapshot/select/command.execute/undo/redo/save，GLW1xxx/GLW2xxx/GLW7xxx 错误码，快照投影与脏状态）与 `WorkbenchCommandFactory`（10 个既有命令的 JSON 参数解析）；Editor 测试新增 12 个（39/39）；ADR-052 与 M10 工作台契约 v0.1（M10-A 已完成，M10-B–E 待做）。
+- CI 新增 Editor workbench typecheck / test / build 步骤；SPDX allowlist 加入工作台与桥接 30 个文件。
+- 新增 Desktop 工作台宿主模式 `--workbench` 与 `--workbench-smoke`：整窗 WebView2 托管 Vue 工作台（`workbench.gloaming.local`）并内嵌保真视口（`workbench-viewer.gloaming.local`），`WorkbenchBridge` 接真实 `SceneDocumentStore` / 命令总线，`scene.save` 回调复用 `DesignerWriter.Write`；场景构建完成后推送 `scene.loaded` 事件刷新快照并重载视口；Desktop csproj 复制 `apps/editor-workbench/dist` 到输出 `workbench/`；Desktop 测试新增 2 个（13/13）。
+- 工作台桥接新增宿主事件通道（`scene.loaded`）与视口重载（`viewerReloadKey`）；修复场景尚未构建完成时首次快照 `GLW1005` 导致连接态被误清的问题；工作台 Vitest 72/72；`--workbench-smoke` 实测 `PASS workbench ready nodes=10 selected=room editorReadyMs=4844 backend="WebGPU"`，旧 `--editor-smoke` 保持 PASS；CI 新增 Desktop workbench smoke 步骤并把工作台构建提前到 Desktop 构建之前；M10 契约与 ADR-052 更新。
+- 工作台快照新增 `animations`（片段/轨道/关键帧只读投影）与 `problems`（SceneValidator 诊断）；Timeline 面板渲染片段/轨道/关键帧标记（空场景显示空态），Problems 面板合并场景诊断与运行日志；DemoHost 增加 `lamp-pulse` 演示片段；桥接容忍非法文档并照常返回诊断；Editor 测试 40/40。
+- Desktop 默认启动切到工作台模式（`--legacy-shell` 或旧 smoke 参数回到 WPF 壳）；新增 `--workbench-save-smoke`：在临时场景副本上验证 改名→脏标记→保存（DesignerWriter 写回 designer 文件并清脏）→撤销→重做 全链路，实测 `PASS workbench ready nodes=10 selected=room editorReadyMs=6982 saveVerified=True backend="WebGPU"`；修复工作台冒烟定时器 250ms 重入；Desktop 测试 14/14；CI workbench 冒烟改用临时场景副本并校验 `saveVerified=True`。
+- 新增 M10 阶段验收报告 `docs/milestones/M10-Acceptance-Report-v0.1.md`：列明 M10-A/B/C 完成项、M10-D 剩余项与证据。
 
 ### Fixed
 
+- `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
 - CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
 

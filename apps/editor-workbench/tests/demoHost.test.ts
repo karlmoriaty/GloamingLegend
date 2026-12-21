@@ -1,0 +1,202 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import { DemoHost } from "../src/bridge/demoHost";
+import { ErrorCodes, type HelloResult, type WorkbenchSnapshot } from "../src/bridge/protocol";
+import { buildPrimitiveNode } from "../src/state/placement";
+
+function okSnapshot(host: DemoHost, request: Record<string, unknown>): WorkbenchSnapshot {
+  const response = host.handle({ id: 1, ...request });
+  expect(response.ok).toBe(true);
+  return response.result as WorkbenchSnapshot;
+}
+
+function flattenIds(tree: WorkbenchSnapshot["tree"]): string[] {
+  const ids: string[] = [];
+  const visit = (nodes: WorkbenchSnapshot["tree"]): void => {
+    for (const node of nodes) {
+      ids.push(node.id);
+      visit(node.children);
+    }
+  };
+  visit(tree);
+  return ids;
+}
+
+describe("DemoHost", () => {
+  it("answers hello with the protocol version and capabilities", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 7, type: "workbench.hello", protocolVersion: 1 });
+    expect(response.id).toBe(7);
+    expect(response.ok).toBe(true);
+    const hello = response.result as HelloResult;
+    expect(hello.protocolVersion).toBe(1);
+    expect(hello.host).toBe("gloaming-demo-host");
+    expect(hello.capabilities).toContain("scene.authoring");
+  });
+
+  it("rejects mismatched protocol versions", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 1, type: "workbench.hello", protocolVersion: 2 });
+    expect(response.ok).toBe(false);
+    expect(response.error?.code).toBe(ErrorCodes.protocolMismatch);
+  });
+
+  it("returns an initial snapshot with a tree, materials and world settings", () => {
+    const host = new DemoHost();
+    const snapshot = okSnapshot(host, { type: "scene.snapshot" });
+    expect(snapshot.scene.id).toBe("interior-demo");
+    expect(snapshot.nodeCount).toBe(8);
+    expect(snapshot.selection).toBeNull();
+    expect(snapshot.materials.map((material) => material.id)).toEqual(["mat-floor", "mat-wall", "mat-wood"]);
+    expect(snapshot.world.toneMapping).toBe("linear");
+    expect(snapshot.animations).toHaveLength(1);
+    expect(snapshot.animations[0]).toMatchObject({ id: "lamp-pulse", name: "Lamp pulse", duration: 4 });
+    expect(snapshot.animations[0].tracks[0].nodeId).toBe("lamp");
+    expect(snapshot.animations[0].tracks[0].keyframes).toHaveLength(3);
+    expect(snapshot.problems).toEqual([]);
+    expect(snapshot.history).toMatchObject({ undoCount: 0, redoCount: 0, dirty: false, canUndo: false, canRedo: false });
+    const ids = flattenIds(snapshot.tree);
+    expect(ids).toEqual(["room", "floor", "wall-back", "table", "lamp", "anchor-door", "sun", "camera-main"]);
+  });
+
+  it("selects a node and projects structured details", () => {
+    const host = new DemoHost();
+    const snapshot = okSnapshot(host, { type: "scene.select", nodeId: "table" });
+    expect(snapshot.selection?.nodeId).toBe("table");
+    expect(snapshot.selection?.kind).toBe("mesh");
+    expect(snapshot.selection?.readOnly).toBe(false);
+    expect(snapshot.selection?.materialId).toBe("mat-wood");
+    expect(snapshot.selection?.material?.name).toBe("walnut");
+    expect(snapshot.selection?.transform.translation).toEqual([0, 0.375, 0.2]);
+    expect(snapshot.selection?.sections.map((section) => section.title)).toContain("变换");
+  });
+
+  it("rejects selecting an unknown node", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 1, type: "scene.select", nodeId: "missing" });
+    expect(response.ok).toBe(false);
+    expect(response.error?.code).toBe(ErrorCodes.notFound);
+  });
+
+  it("renames a node, tracks dirty state and supports undo/redo", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "scene.select", nodeId: "table" });
+    const renamed = okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "coffee-table" } });
+    expect(renamed.selection?.name).toBe("coffee-table");
+    expect(renamed.history).toMatchObject({ undoCount: 1, canUndo: true, dirty: true });
+
+    const undone = okSnapshot(host, { type: "edit.undo" });
+    expect(undone.selection?.name).toBe("table");
+    expect(undone.history).toMatchObject({ undoCount: 0, redoCount: 1, canRedo: true });
+
+    const redone = okSnapshot(host, { type: "edit.redo" });
+    expect(redone.selection?.name).toBe("coffee-table");
+    expect(redone.history).toMatchObject({ undoCount: 1, redoCount: 0 });
+  });
+
+  it("refuses to rename a code-generated opaque node", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 1, type: "command.execute", command: "renameNode", args: { nodeId: "room", name: "x" } });
+    expect(response.ok).toBe(false);
+    expect(response.error?.code).toBe(ErrorCodes.commandFailed);
+    expect(okSnapshot(host, { type: "scene.snapshot" }).history.undoCount).toBe(0);
+  });
+
+  it("updates transforms and restores them on undo", () => {
+    const host = new DemoHost();
+    const moved = okSnapshot(host, {
+      type: "command.execute",
+      command: "setNodeTransform",
+      args: { nodeId: "table", translation: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [2, 2, 2] },
+    });
+    const table = moved.tree[0].children.find((node) => node.id === "table");
+    expect(table).toBeDefined();
+    const selected = okSnapshot(host, { type: "scene.select", nodeId: "table" });
+    expect(selected.selection?.transform.translation).toEqual([1, 2, 3]);
+    expect(selected.selection?.transform.scale).toEqual([2, 2, 2]);
+  });
+
+  it("deletes a subtree, clears selection and can undo", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "scene.select", nodeId: "lamp" });
+    const deleted = okSnapshot(host, { type: "command.execute", command: "deleteNode", args: { nodeId: "room" } });
+    expect(deleted.nodeCount).toBe(2);
+    expect(flattenIds(deleted.tree)).toEqual(["sun", "camera-main"]);
+    expect(deleted.selection).toBeNull();
+    const restored = okSnapshot(host, { type: "edit.undo" });
+    expect(restored.nodeCount).toBe(8);
+    expect(flattenIds(restored.tree)).toContain("table");
+  });
+
+  it("duplicates a node with a generated id and selects the copy", () => {
+    const host = new DemoHost();
+    const duplicated = okSnapshot(host, { type: "command.execute", command: "duplicateNode", args: { nodeId: "table", newId: "table-copy-1" } });
+    expect(duplicated.selection?.nodeId).toBe("table-copy-1");
+    expect(duplicated.selection?.name).toBe("table Copy");
+    expect(duplicated.nodeCount).toBe(9);
+    const conflict = host.handle({ id: 2, type: "command.execute", command: "duplicateNode", args: { nodeId: "table", newId: "table-copy-1" } });
+    expect(conflict.ok).toBe(false);
+  });
+
+  it("adds primitive nodes built by the placement helpers", () => {
+    const host = new DemoHost();
+    const payload = buildPrimitiveNode("point-light", "lamp-1", null);
+    const added = okSnapshot(host, { type: "command.execute", command: "addNode", args: payload });
+    expect(added.nodeCount).toBe(9);
+    expect(flattenIds(added.tree)).toContain("lamp-1");
+    const selected = okSnapshot(host, { type: "scene.select", nodeId: "lamp-1" });
+    expect(selected.selection?.kind).toBe("light");
+    expect(selected.selection?.light?.kind).toBe("point");
+  });
+
+  it("edits light, camera, material and environment properties", () => {
+    const host = new DemoHost();
+    const light = okSnapshot(host, {
+      type: "command.execute",
+      command: "setLightProperty",
+      args: { nodeId: "lamp", property: "intensity", value: 42 },
+    });
+    const lightSelection = okSnapshot(host, { type: "scene.select", nodeId: "lamp" });
+    expect(lightSelection.selection?.light?.intensity).toBe(42);
+    expect(light.selection).toBeNull();
+
+    okSnapshot(host, { type: "command.execute", command: "setCameraProperty", args: { nodeId: "camera-main", property: "yfov", value: 0.6 } });
+    expect(okSnapshot(host, { type: "scene.select", nodeId: "camera-main" }).selection?.camera?.yfov).toBe(0.6);
+
+    const material = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "roughness", value: 0.3 },
+    });
+    expect(material.materials.find((item) => item.id === "mat-wood")?.roughness).toBe(0.3);
+
+    const world = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { exposure: 1.4, toneMapping: "aces", ambientIntensity: 0.5 },
+    });
+    expect(world.world).toMatchObject({ exposure: 1.4, toneMapping: "aces", ambientIntensity: 0.5 });
+  });
+
+  it("applies lighting presets", () => {
+    const host = new DemoHost();
+    const sunset = okSnapshot(host, { type: "command.execute", command: "applyLightingPreset", args: { preset: "sunset" } });
+    expect(sunset.world).toMatchObject({ preset: "sunset", toneMapping: "aces", exposure: 1.1 });
+    const unknown = host.handle({ id: 3, type: "command.execute", command: "applyLightingPreset", args: { preset: "neon" } });
+    expect(unknown.ok).toBe(false);
+  });
+
+  it("marks saves and reports stable error codes", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });
+    expect(okSnapshot(host, { type: "scene.save" }).history.dirty).toBe(false);
+
+    expect(host.handle({ id: 1, type: "nope" }).error?.code).toBe(ErrorCodes.unknownRequest);
+    expect(host.handle({ id: 1, type: "command.execute", command: "explode", args: {} }).error?.code).toBe(ErrorCodes.unknownCommand);
+    expect(host.handle({ id: 1, type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "" } }).error?.code).toBe(
+      ErrorCodes.invalidArguments,
+    );
+    expect(host.handle("not-a-request").error?.code).toBe(ErrorCodes.invalidRequest);
+  });
+});

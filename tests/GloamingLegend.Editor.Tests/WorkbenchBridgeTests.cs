@@ -1,0 +1,453 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using System.Text.Json;
+using GloamingLegend.Editor;
+using GloamingLegend.Editor.Workbench;
+using GloamingLegend.SceneModel;
+using Xunit;
+
+namespace GloamingLegend.Editor.Tests;
+
+public sealed class WorkbenchBridgeTests
+{
+    [Fact]
+    public void HelloReturnsProtocolVersionHostAndCapabilities()
+    {
+        var (_, _, bridge) = Create();
+        var response = Parse(bridge.Handle("{\"id\":7,\"type\":\"workbench.hello\",\"protocolVersion\":1}"));
+        Assert.Equal(7, response.GetProperty("id").GetInt32());
+        Assert.True(response.GetProperty("ok").GetBoolean());
+        var result = response.GetProperty("result");
+        Assert.Equal(1, result.GetProperty("protocolVersion").GetInt32());
+        Assert.Equal("gloaming-workbench-bridge", result.GetProperty("host").GetString());
+        Assert.Contains("scene.authoring", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
+    }
+
+    [Fact]
+    public void HelloRejectsMismatchedProtocolVersion()
+    {
+        var (_, _, bridge) = Create();
+        var error = Error(bridge, "{\"id\":8,\"type\":\"workbench.hello\",\"protocolVersion\":2}");
+        Assert.Equal("GLW1006", error.GetProperty("code").GetString());
+        Assert.Equal(8, Parse(bridge.Handle("{\"id\":8,\"type\":\"workbench.hello\",\"protocolVersion\":2}")).GetProperty("id").GetInt32());
+    }
+
+    [Fact]
+    public void SnapshotProjectsTreeMaterialsWorldAndHistory()
+    {
+        var (_, _, bridge) = Create();
+        var snapshot = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(1, snapshot.GetProperty("protocolVersion").GetInt32());
+        Assert.Equal("scene", snapshot.GetProperty("scene").GetProperty("id").GetString());
+        Assert.Equal("Scene", snapshot.GetProperty("scene").GetProperty("name").GetString());
+        Assert.Equal(4, snapshot.GetProperty("nodeCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, snapshot.GetProperty("selection").ValueKind);
+
+        var tree = snapshot.GetProperty("tree");
+        Assert.Equal(1, tree.GetArrayLength());
+        Assert.Equal("root", tree[0].GetProperty("id").GetString());
+        Assert.Equal("group", tree[0].GetProperty("kind").GetString());
+        Assert.True(tree[0].GetProperty("opaque").GetBoolean());
+        var childIds = tree[0].GetProperty("children").EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray();
+        Assert.Equal(["room", "light", "cam"], childIds);
+
+        var material = snapshot.GetProperty("materials")[0];
+        Assert.Equal("linen", material.GetProperty("id").GetString());
+        Assert.Equal("opaque", material.GetProperty("alphaMode").GetString());
+        Assert.Equal(JsonValueKind.Null, material.GetProperty("alphaCutoff").ValueKind);
+
+        var world = snapshot.GetProperty("world");
+        Assert.Equal("linear", world.GetProperty("toneMapping").GetString());
+        Assert.Equal("custom", world.GetProperty("preset").GetString());
+
+        var history = snapshot.GetProperty("history");
+        Assert.Equal(0, history.GetProperty("undoCount").GetInt32());
+        Assert.False(history.GetProperty("dirty").GetBoolean());
+        Assert.False(history.GetProperty("canUndo").GetBoolean());
+        Assert.Equal(EditorCommandBus.Capacity, history.GetProperty("capacity").GetInt32());
+
+        var animations = snapshot.GetProperty("animations");
+        Assert.Equal(1, animations.GetArrayLength());
+        var clip = animations[0];
+        Assert.Equal("lamp-pulse", clip.GetProperty("id").GetString());
+        Assert.Equal("Lamp pulse", clip.GetProperty("name").GetString());
+        Assert.Equal(4, clip.GetProperty("duration").GetDouble());
+        var track = clip.GetProperty("tracks")[0];
+        Assert.Equal("light", track.GetProperty("nodeId").GetString());
+        Assert.Equal("translation", track.GetProperty("property").GetString());
+        Assert.Equal(2, track.GetProperty("keyframes").GetArrayLength());
+        Assert.Equal([0, 1, 0], track.GetProperty("keyframes")[1].GetProperty("value").EnumerateArray().Select(item => item.GetDouble()));
+
+        var problems = snapshot.GetProperty("problems");
+        Assert.Equal(JsonValueKind.Array, problems.ValueKind);
+        Assert.Equal(0, problems.GetArrayLength());
+    }
+
+    [Fact]
+    public void SnapshotReportsValidationProblems()
+    {
+        var document = CreateScene();
+        document.Nodes = document.Nodes
+            .Select(node => node.Id == "room" ? CloneWithGhostMaterial(node) : node)
+            .ToList();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bridge = new WorkbenchBridge(store);
+        var problems = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}").GetProperty("problems");
+        Assert.True(problems.GetArrayLength() > 0);
+        var first = problems.EnumerateArray().First();
+        Assert.Equal("error", first.GetProperty("severity").GetString());
+        Assert.Contains("materialId", first.GetProperty("path").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(first.GetProperty("code").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(first.GetProperty("message").GetString()));
+    }
+
+    private static SceneNode CloneWithGhostMaterial(SceneNode node)
+    {
+        return new SceneNode
+        {
+            Id = node.Id,
+            Name = node.Name,
+            Kind = node.Kind,
+            ParentId = node.ParentId,
+            Transform = node.Transform,
+            Geometry = node.Geometry,
+            MaterialId = "ghost-material",
+            Opaque = node.Opaque,
+        };
+    }
+
+    [Fact]
+    public void SelectProjectsStructuredDetailsAndReadOnlyState()
+    {
+        var (_, _, bridge) = Create();
+        var selected = Ok(bridge, "{\"id\":2,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+        var selection = selected.GetProperty("selection");
+        Assert.Equal("room", selection.GetProperty("nodeId").GetString());
+        Assert.Equal("mesh", selection.GetProperty("kind").GetString());
+        Assert.Equal("root", selection.GetProperty("parentId").GetString());
+        Assert.False(selection.GetProperty("readOnly").GetBoolean());
+        Assert.Equal("linen", selection.GetProperty("materialId").GetString());
+        Assert.Equal("linen", selection.GetProperty("material").GetProperty("name").GetString());
+        Assert.Equal("box", selection.GetProperty("geometry").GetProperty("kind").GetString());
+        Assert.Equal(3, selection.GetProperty("geometry").GetProperty("size").GetArrayLength());
+        Assert.Equal([0, 0, 0], selection.GetProperty("transform").GetProperty("translation").EnumerateArray().Select(item => item.GetDouble()));
+        var sectionTitles = selection.GetProperty("sections").EnumerateArray().Select(item => item.GetProperty("title").GetString()).ToArray();
+        Assert.Contains("对象", sectionTitles);
+        Assert.Contains("变换", sectionTitles);
+        Assert.Contains("材质", sectionTitles);
+
+        var opaque = Ok(bridge, "{\"id\":3,\"type\":\"scene.select\",\"nodeId\":\"root\"}").GetProperty("selection");
+        Assert.True(opaque.GetProperty("readOnly").GetBoolean());
+        Assert.All(opaque.GetProperty("sections").EnumerateArray().SelectMany(section => section.GetProperty("fields").EnumerateArray()),
+            field => Assert.True(field.GetProperty("readOnly").GetBoolean()));
+
+        var cleared = Ok(bridge, "{\"id\":4,\"type\":\"scene.select\",\"nodeId\":null}");
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("selection").ValueKind);
+
+        var missing = Error(bridge, "{\"id\":5,\"type\":\"scene.select\",\"nodeId\":\"nope\"}");
+        Assert.Equal("GLW2002", missing.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void RenameCommandMarksDirtyAndSupportsUndoRedo()
+    {
+        var (_, _, bridge) = Create();
+        Ok(bridge, "{\"id\":1,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+        var renamed = Ok(bridge, Command(2, "renameNode", "{\"nodeId\":\"room\",\"name\":\"Hall\"}"));
+        Assert.Equal("Hall", renamed.GetProperty("selection").GetProperty("name").GetString());
+        Assert.Equal("Hall", renamed.GetProperty("tree")[0].GetProperty("children")[0].GetProperty("name").GetString());
+        Assert.True(renamed.GetProperty("history").GetProperty("dirty").GetBoolean());
+        Assert.Equal(1, renamed.GetProperty("history").GetProperty("undoCount").GetInt32());
+        Assert.True(bridge.IsDirty);
+
+        var undone = Ok(bridge, "{\"id\":3,\"type\":\"edit.undo\"}");
+        Assert.Equal("Room", undone.GetProperty("selection").GetProperty("name").GetString());
+        Assert.Equal(1, undone.GetProperty("history").GetProperty("redoCount").GetInt32());
+        Assert.True(undone.GetProperty("history").GetProperty("canRedo").GetBoolean());
+
+        var redone = Ok(bridge, "{\"id\":4,\"type\":\"edit.redo\"}");
+        Assert.Equal("Hall", redone.GetProperty("selection").GetProperty("name").GetString());
+        Assert.Equal(0, redone.GetProperty("history").GetProperty("redoCount").GetInt32());
+
+        bridge.MarkSaved();
+        Assert.False(bridge.IsDirty);
+        var afterSave = Ok(bridge, Command(5, "renameNode", "{\"nodeId\":\"room\",\"name\":\"Lounge\"}"));
+        Assert.True(afterSave.GetProperty("history").GetProperty("dirty").GetBoolean());
+    }
+
+    [Fact]
+    public void TransformAndDuplicateAndDeleteFlowThroughTheBus()
+    {
+        var (_, _, bridge) = Create();
+        Ok(bridge, "{\"id\":1,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+        var moved = Ok(bridge, Command(2, "setNodeTransform",
+            "{\"nodeId\":\"room\",\"translation\":[1,2,3],\"rotation\":[0,0,0,1],\"scale\":[2,2,2]}"));
+        var transform = moved.GetProperty("selection").GetProperty("transform");
+        Assert.Equal([1, 2, 3], transform.GetProperty("translation").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal([2, 2, 2], transform.GetProperty("scale").EnumerateArray().Select(item => item.GetDouble()));
+
+        var duplicated = Ok(bridge, Command(3, "duplicateNode", "{\"nodeId\":\"room\",\"newId\":\"room-copy\"}"));
+        Assert.Equal("room-copy", duplicated.GetProperty("selection").GetProperty("nodeId").GetString());
+        Assert.Equal("Room Copy", duplicated.GetProperty("selection").GetProperty("name").GetString());
+        Assert.Equal(5, duplicated.GetProperty("nodeCount").GetInt32());
+
+        Ok(bridge, "{\"id\":4,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+        var deleted = Ok(bridge, Command(5, "deleteNode", "{\"nodeId\":\"room\"}"));
+        Assert.Equal(JsonValueKind.Null, deleted.GetProperty("selection").ValueKind);
+        Assert.Equal(4, deleted.GetProperty("nodeCount").GetInt32());
+
+        var restored = Ok(bridge, "{\"id\":6,\"type\":\"edit.undo\"}");
+        Assert.Equal(5, restored.GetProperty("nodeCount").GetInt32());
+    }
+
+    [Fact]
+    public void AddNodeAcceptsPrimitivePayloadsAndRejectsBadGeometry()
+    {
+        var (_, _, bridge) = Create();
+        var added = Ok(bridge, Command(1, "addNode",
+            "{\"node\":{\"id\":\"lamp-1\",\"name\":\"lamp-1\",\"kind\":\"light\",\"light\":{\"kind\":\"point\",\"color\":[1,0.86,0.68],\"intensity\":20,\"range\":8}},\"parentId\":null}"));
+        Assert.Equal(5, added.GetProperty("nodeCount").GetInt32());
+        var selected = Ok(bridge, "{\"id\":2,\"type\":\"scene.select\",\"nodeId\":\"lamp-1\"}").GetProperty("selection");
+        Assert.Equal("light", selected.GetProperty("kind").GetString());
+        Assert.Equal("point", selected.GetProperty("light").GetProperty("kind").GetString());
+        Assert.Equal(20, selected.GetProperty("light").GetProperty("intensity").GetDouble());
+        Assert.Equal(8, selected.GetProperty("light").GetProperty("range").GetDouble());
+
+        var primitive = Ok(bridge, Command(3, "addNode",
+            "{\"node\":{\"id\":\"box-1\",\"name\":\"box-1\",\"kind\":\"mesh\",\"geometry\":{\"kind\":\"box\",\"size\":[1,1,1]}},\"parentId\":\"root\"}"));
+        Assert.Equal(6, primitive.GetProperty("nodeCount").GetInt32());
+        var box = Ok(bridge, "{\"id\":4,\"type\":\"scene.select\",\"nodeId\":\"box-1\"}").GetProperty("selection");
+        Assert.Equal("mesh", box.GetProperty("kind").GetString());
+        Assert.Equal("root", box.GetProperty("parentId").GetString());
+        Assert.Equal([1, 1, 1], box.GetProperty("geometry").GetProperty("size").EnumerateArray().Select(item => item.GetDouble()));
+
+        var badGeometry = Error(bridge, Command(5, "addNode",
+            "{\"node\":{\"id\":\"bad\",\"name\":\"bad\",\"kind\":\"mesh\",\"geometry\":{\"kind\":\"box\",\"size\":[1,1]}},\"parentId\":null}"));
+        Assert.Equal("GLW1004", badGeometry.GetProperty("code").GetString());
+        var conflicting = Error(bridge, Command(6, "addNode",
+            "{\"node\":{\"id\":\"room\",\"name\":\"dup\",\"kind\":\"group\"},\"parentId\":null}"));
+        Assert.Equal("GLW2001", conflicting.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void LightCameraAndMaterialPropertiesRoundTrip()
+    {
+        var (_, _, bridge) = Create();
+        Ok(bridge, Command(1, "setLightProperty", "{\"nodeId\":\"light\",\"property\":\"intensity\",\"value\":42}"));
+        Ok(bridge, Command(2, "setLightProperty", "{\"nodeId\":\"light\",\"property\":\"kind\",\"value\":\"spot\"}"));
+        Ok(bridge, Command(3, "setLightProperty", "{\"nodeId\":\"light\",\"property\":\"innerConeAngle\",\"value\":0.2}"));
+        var light = Ok(bridge, "{\"id\":4,\"type\":\"scene.select\",\"nodeId\":\"light\"}").GetProperty("selection").GetProperty("light");
+        Assert.Equal(42, light.GetProperty("intensity").GetDouble());
+        Assert.Equal("spot", light.GetProperty("kind").GetString());
+        Assert.Equal(0.2, light.GetProperty("innerConeAngle").GetDouble());
+
+        Ok(bridge, Command(5, "setCameraProperty", "{\"nodeId\":\"cam\",\"property\":\"yfov\",\"value\":0.6}"));
+        var camera = Ok(bridge, "{\"id\":7,\"type\":\"scene.select\",\"nodeId\":\"cam\"}").GetProperty("selection").GetProperty("camera");
+        Assert.Equal(0.6, camera.GetProperty("yfov").GetDouble());
+        Assert.Equal("perspective", camera.GetProperty("kind").GetString());
+
+        var undoBeforeFailure = Ok(bridge, "{\"id\":71,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32();
+        var invalidCamera = Error(bridge, Command(72, "setCameraProperty", "{\"nodeId\":\"cam\",\"property\":\"kind\",\"value\":\"orthographic\"}"));
+        Assert.Equal("GLW2001", invalidCamera.GetProperty("code").GetString());
+        Assert.Contains("场景校验失败", invalidCamera.GetProperty("message").GetString());
+        var afterFailure = Ok(bridge, "{\"id\":73,\"type\":\"scene.select\",\"nodeId\":\"cam\"}").GetProperty("selection");
+        Assert.Equal("perspective", afterFailure.GetProperty("camera").GetProperty("kind").GetString());
+        Assert.Equal(0.6, afterFailure.GetProperty("camera").GetProperty("yfov").GetDouble());
+        Assert.Equal(undoBeforeFailure, Ok(bridge, "{\"id\":74,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var material = Ok(bridge, Command(8, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"roughness\",\"value\":0.3}"));
+        Assert.Equal(0.3, material.GetProperty("materials")[0].GetProperty("roughness").GetDouble());
+        Ok(bridge, Command(9, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"baseColor\",\"value\":[0.2,0.3,0.4,1]}"));
+        Ok(bridge, Command(10, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"alphaMode\",\"value\":\"mask\"}"));
+        Ok(bridge, Command(11, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"alphaCutoff\",\"value\":0.5}"));
+        Ok(bridge, Command(12, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"doubleSided\",\"value\":true}"));
+        var updated = Ok(bridge, "{\"id\":13,\"type\":\"scene.snapshot\"}").GetProperty("materials")[0];
+        Assert.Equal([0.2, 0.3, 0.4, 1], updated.GetProperty("baseColor").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal("mask", updated.GetProperty("alphaMode").GetString());
+        Assert.Equal(0.5, updated.GetProperty("alphaCutoff").GetDouble());
+        Assert.True(updated.GetProperty("doubleSided").GetBoolean());
+
+        var badProperty = Error(bridge, Command(14, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"shininess\",\"value\":1}"));
+        Assert.Equal("GLW1004", badProperty.GetProperty("code").GetString());
+        var badMode = Error(bridge, Command(15, "setMaterialProperty", "{\"materialId\":\"linen\",\"property\":\"alphaMode\",\"value\":\"glass\"}"));
+        Assert.Equal("GLW1004", badMode.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void EnvironmentEditsAndLightingPresetsUpdateWorld()
+    {
+        var (_, _, bridge) = Create();
+        var world = Ok(bridge, Command(1, "setEnvironment",
+            "{\"exposure\":1.4,\"toneMapping\":\"aces\",\"ambientIntensity\":0.5,\"backgroundColor\":[0.1,0.1,0.1]}"));
+        var settings = world.GetProperty("world");
+        Assert.Equal(1.4, settings.GetProperty("exposure").GetDouble());
+        Assert.Equal("aces", settings.GetProperty("toneMapping").GetString());
+        Assert.Equal(0.5, settings.GetProperty("ambientIntensity").GetDouble());
+        Assert.Equal(0.1, settings.GetProperty("backgroundColor")[0].GetDouble());
+
+        var badTone = Error(bridge, Command(2, "setEnvironment", "{\"toneMapping\":\"filmic\"}"));
+        Assert.Equal("GLW1004", badTone.GetProperty("code").GetString());
+
+        var preset = Ok(bridge, Command(3, "applyLightingPreset", "{\"preset\":\"studio\"}"));
+        Assert.Equal("studio", preset.GetProperty("world").GetProperty("preset").GetString());
+        Assert.Equal("aces", preset.GetProperty("world").GetProperty("toneMapping").GetString());
+        var unknown = Error(bridge, Command(4, "applyLightingPreset", "{\"preset\":\"neon\"}"));
+        Assert.Equal("GLW1004", unknown.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void SaveRequiresAHostHandlerAndTracksDirtyState()
+    {
+        var (store, _, bridge) = Create();
+        var unavailable = Error(bridge, "{\"id\":1,\"type\":\"scene.save\"}");
+        Assert.Equal("GLW7001", unavailable.GetProperty("code").GetString());
+
+        var failing = new WorkbenchBridge(store, null, () => false);
+        var failingResponse = Error(failing, "{\"id\":2,\"type\":\"scene.save\"}");
+        Assert.Equal("GLW2001", failingResponse.GetProperty("code").GetString());
+
+        var throwing = new WorkbenchBridge(store, null, () => throw new InvalidOperationException("disk full"));
+        var throwingResponse = Error(throwing, "{\"id\":3,\"type\":\"scene.save\"}");
+        Assert.Equal("GLW2001", throwingResponse.GetProperty("code").GetString());
+        Assert.Contains("disk full", throwingResponse.GetProperty("message").GetString());
+
+        var saveCount = 0;
+        var saving = new WorkbenchBridge(store, null, () => { saveCount++; return true; });
+        Ok(saving, Command(4, "renameNode", "{\"nodeId\":\"room\",\"name\":\"Den\"}"));
+        Assert.True(saving.IsDirty);
+        var saved = Ok(saving, "{\"id\":5,\"type\":\"scene.save\"}");
+        Assert.Equal(1, saveCount);
+        Assert.False(saved.GetProperty("history").GetProperty("dirty").GetBoolean());
+        Assert.False(saving.IsDirty);
+    }
+
+    [Fact]
+    public void ReportsStableErrorCodesForMalformedRequests()
+    {
+        var (_, _, bridge) = Create();
+        Assert.Equal("GLW1001", Error(bridge, "not json").GetProperty("code").GetString());
+        Assert.Equal("GLW1001", Error(bridge, "[1,2,3]").GetProperty("code").GetString());
+        Assert.Equal("GLW1001", Error(bridge, "{\"id\":1}").GetProperty("code").GetString());
+        Assert.Equal("GLW1002", Error(bridge, "{\"id\":1,\"type\":\"scene.explode\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW1003", Error(bridge, Command(9, "launchRocket", "{}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":1,\"type\":\"command.execute\",\"command\":\"renameNode\",\"args\":[]}").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(10, "renameNode", "{\"nodeId\":\"room\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(11, "renameNode", "{\"nodeId\":\"missing\",\"name\":\"x\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":1,\"type\":\"scene.select\"}").GetProperty("code").GetString());
+
+        var invalid = Parse(bridge.Handle("{\"type\":\"scene.snapshot\"}"));
+        Assert.True(invalid.GetProperty("ok").GetBoolean());
+        Assert.Equal(0, invalid.GetProperty("id").GetInt32());
+    }
+
+    [Fact]
+    public void RequestsFailWithNoSceneWhenStoreIsEmpty()
+    {
+        var store = new SceneDocumentStore();
+        var bridge = new WorkbenchBridge(store);
+        Assert.Equal("GLW1005", Error(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW1005", Error(bridge, Command(2, "renameNode", "{\"nodeId\":\"room\",\"name\":\"x\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1005", Error(bridge, "{\"id\":3,\"type\":\"scene.save\"}").GetProperty("code").GetString());
+    }
+
+    private static (SceneDocumentStore Store, EditorCommandBus Bus, WorkbenchBridge Bridge) Create(Func<bool>? saveHandler = null)
+    {
+        var store = new SceneDocumentStore();
+        store.Load(CreateScene());
+        var bus = new EditorCommandBus(store);
+        return (store, bus, new WorkbenchBridge(store, bus, saveHandler));
+    }
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static JsonElement Ok(WorkbenchBridge bridge, string request)
+    {
+        var response = Parse(bridge.Handle(request));
+        Assert.True(response.GetProperty("ok").GetBoolean(), response.ToString());
+        return response.GetProperty("result");
+    }
+
+    private static JsonElement Error(WorkbenchBridge bridge, string request)
+    {
+        var response = Parse(bridge.Handle(request));
+        Assert.False(response.GetProperty("ok").GetBoolean(), response.ToString());
+        return response.GetProperty("error");
+    }
+
+    private static string Command(int id, string command, string args)
+    {
+        return $"{{\"id\":{id},\"type\":\"command.execute\",\"command\":\"{command}\",\"args\":{args}}}";
+    }
+
+    private static SceneDocument CreateScene()
+    {
+        return new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "scene",
+            Name = "Scene",
+            Nodes =
+            [
+                new SceneNode { Id = "root", Name = "Root", Kind = NodeKind.Group, Opaque = true },
+                new SceneNode
+                {
+                    Id = "room",
+                    Name = "Room",
+                    Kind = NodeKind.Mesh,
+                    ParentId = "root",
+                    MaterialId = "linen",
+                    Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [2, 2, 2] },
+                },
+                new SceneNode
+                {
+                    Id = "light",
+                    Name = "Light",
+                    Kind = NodeKind.Light,
+                    ParentId = "root",
+                    Light = new LightSettings { Kind = LightKind.Point, Intensity = 2 },
+                },
+                new SceneNode
+                {
+                    Id = "cam",
+                    Name = "Camera",
+                    Kind = NodeKind.Camera,
+                    ParentId = "root",
+                    Camera = new CameraSettings { Kind = CameraKind.Perspective, Yfov = 0.8 },
+                },
+            ],
+            Materials =
+            [
+                new Material { Id = "linen", Name = "linen", Roughness = 1 },
+            ],
+            Environment = new EnvironmentSettings(),
+            Animations =
+            [
+                new AnimationClip
+                {
+                    Id = "lamp-pulse",
+                    Name = "Lamp pulse",
+                    Duration = 4,
+                    Tracks =
+                    [
+                        new AnimationTrack
+                        {
+                            NodeId = "light",
+                            Property = AnimationProperty.Translation,
+                            Keyframes =
+                            [
+                                new AnimationKeyframe { Time = 0, Value = [0, 0, 0] },
+                                new AnimationKeyframe { Time = 4, Value = [0, 1, 0] },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+}

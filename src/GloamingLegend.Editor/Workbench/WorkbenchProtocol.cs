@@ -1,0 +1,135 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+namespace GloamingLegend.Editor.Workbench;
+
+public static class WorkbenchProtocol
+{
+    public const int Version = 1;
+    public const string HostName = "gloaming-workbench-bridge";
+
+    public static readonly IReadOnlyList<string> Capabilities =
+    [
+        "scene.authoring",
+        "selection",
+        "inspector",
+        "undo-redo",
+        "snapshot",
+    ];
+}
+
+public static class WorkbenchErrorCodes
+{
+    public const string InvalidRequest = "GLW1001";
+    public const string UnknownRequest = "GLW1002";
+    public const string UnknownCommand = "GLW1003";
+    public const string InvalidArguments = "GLW1004";
+    public const string NoScene = "GLW1005";
+    public const string ProtocolMismatch = "GLW1006";
+    public const string CommandFailed = "GLW2001";
+    public const string NotFound = "GLW2002";
+    public const string SaveUnavailable = "GLW7001";
+}
+
+public sealed record WorkbenchError(string Code, string Message);
+
+public sealed record WorkbenchResponse(int Id, bool Ok, object? Result, WorkbenchError? Error);
+
+public sealed record WorkbenchHello(int ProtocolVersion, string Host, IReadOnlyList<string> Capabilities);
+
+public sealed record WorkbenchSceneDto(string Id, string Name, int SchemaVersion);
+
+public sealed record WorkbenchTreeNodeDto(string Id, string Name, string Kind, bool Opaque, IReadOnlyList<WorkbenchTreeNodeDto> Children);
+
+public sealed record WorkbenchMaterialDto(
+    string Id,
+    string Name,
+    IReadOnlyList<double> BaseColor,
+    double Metallic,
+    double Roughness,
+    IReadOnlyList<double> Emissive,
+    bool DoubleSided,
+    string AlphaMode,
+    double? AlphaCutoff);
+
+public sealed record WorkbenchGeometryDto(
+    string Kind,
+    IReadOnlyList<double>? Size,
+    double? Radius,
+    int? Segments,
+    string? AssetId,
+    string? Uri,
+    string? Node);
+
+public sealed record WorkbenchLightDto(
+    string Kind,
+    IReadOnlyList<double> Color,
+    double Intensity,
+    double? Range,
+    double? InnerConeAngle,
+    double? OuterConeAngle);
+
+public sealed record WorkbenchCameraDto(
+    string Kind,
+    double? AspectRatio,
+    double? Yfov,
+    double? Znear,
+    double? Zfar,
+    double? Xmag,
+    double? Ymag);
+
+public sealed record WorkbenchFieldDto(string Id, string Label, string Value, bool ReadOnly);
+
+public sealed record WorkbenchSectionDto(string Title, IReadOnlyList<WorkbenchFieldDto> Fields);
+
+public sealed record WorkbenchTransformDto(IReadOnlyList<double> Translation, IReadOnlyList<double> Rotation, IReadOnlyList<double> Scale);
+
+public sealed record WorkbenchSelectionDto(
+    string NodeId,
+    string Name,
+    string Kind,
+    string? ParentId,
+    bool Opaque,
+    bool ReadOnly,
+    WorkbenchTransformDto Transform,
+    string? MaterialId,
+    WorkbenchMaterialDto? Material,
+    WorkbenchGeometryDto? Geometry,
+    WorkbenchLightDto? Light,
+    WorkbenchCameraDto? Camera,
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<WorkbenchSectionDto> Sections);
+
+public sealed record WorkbenchWorldDto(
+    IReadOnlyList<double> BackgroundColor,
+    IReadOnlyList<double> AmbientColor,
+    double AmbientIntensity,
+    string ToneMapping,
+    double Exposure,
+    string Preset);
+
+public sealed record WorkbenchHistoryDto(int UndoCount, int RedoCount, int Capacity, bool Dirty, bool CanUndo, bool CanRedo);
+
+public sealed record WorkbenchAnimationKeyframeDto(double Time, IReadOnlyList<double> Value);
+
+public sealed record WorkbenchAnimationTrackDto(string NodeId, string Property, IReadOnlyList<WorkbenchAnimationKeyframeDto> Keyframes);
+
+public sealed record WorkbenchAnimationClipDto(string Id, string Name, double Duration, IReadOnlyList<WorkbenchAnimationTrackDto> Tracks);
+
+public sealed record WorkbenchProblemDto(string Code, string Severity, string Path, string Message);
+
+public sealed record WorkbenchSnapshotDto(
+    int ProtocolVersion,
+    WorkbenchSceneDto Scene,
+    IReadOnlyList<WorkbenchTreeNodeDto> Tree,
+    int NodeCount,
+    IReadOnlyList<WorkbenchMaterialDto> Materials,
+    WorkbenchWorldDto World,
+    IReadOnlyList<WorkbenchAnimationClipDto> Animations,
+    IReadOnlyList<WorkbenchProblemDto> Problems,
+    WorkbenchSelectionDto? Selection,
+    WorkbenchHistoryDto History);
+
+internal sealed class WorkbenchBridgeException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}

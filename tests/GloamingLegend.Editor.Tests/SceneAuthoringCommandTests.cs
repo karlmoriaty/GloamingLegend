@@ -1,0 +1,358 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using GloamingLegend.Editor;
+using GloamingLegend.Editor.Commands;
+using GloamingLegend.SceneModel;
+using Xunit;
+
+namespace GloamingLegend.Editor.Tests;
+
+public sealed class SceneAuthoringCommandTests
+{
+    [Fact]
+    public void AddNodeInsertsAfterParentSubtreeAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var crate = CreateBox("crate", "Crate");
+        bus.Execute(new AddNodeCommand(crate, "room"));
+
+        Assert.Equal(["root", "room", "crate", "light", "camera", "marker", "stage"], document.Nodes.Select(node => node.Id));
+        var added = store.FindNode("crate")!;
+        Assert.Equal("room", added.ParentId);
+        Assert.NotSame(crate, added);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Null(store.FindNode("crate"));
+    }
+
+    [Fact]
+    public void AddNodeAppendsRootlessNodeAndNestsFollowingSiblings()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+
+        bus.Execute(new AddNodeCommand(new SceneNode { Id = "cluster", Name = "Cluster", Kind = NodeKind.Group }));
+        Assert.Equal("cluster", document.Nodes[^1].Id);
+        Assert.Null(document.Nodes[^1].ParentId);
+
+        bus.Execute(new AddNodeCommand(CreateBox("chair", "Chair"), "cluster"));
+        bus.Execute(new AddNodeCommand(CreateBox("table", "Table"), "cluster"));
+        Assert.Equal(["cluster", "chair", "table"], document.Nodes.Select(node => node.Id).TakeLast(3));
+
+        while (bus.Undo())
+        {
+        }
+
+        Assert.DoesNotContain(document.Nodes, node => node.Id is "cluster" or "chair" or "table");
+    }
+
+    [Fact]
+    public void AddNodeRejectsDuplicateIdAndMissingParent()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var duplicate = Assert.Throws<InvalidOperationException>(() => bus.Execute(new AddNodeCommand(CreateBox("room", "Dup"), "root")));
+        Assert.Contains("already exists", duplicate.Message);
+        var orphan = Assert.Throws<InvalidOperationException>(() => bus.Execute(new AddNodeCommand(CreateBox("crate", "Crate"), "ghost")));
+        Assert.Contains("ghost", orphan.Message);
+
+        Assert.Equal(0, bus.UndoCount);
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void DeleteNodeRemovesSubtreeStripsSlotsAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        bus.Execute(new DeleteNodeCommand("root"));
+
+        Assert.Equal(["stage"], document.Nodes.Select(node => node.Id));
+        Assert.Empty(store.FindNode("stage")!.Slots);
+        SceneJsonSerializer.Serialize(document);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Equal(["aim", "lamp"], store.FindNode("stage")!.Slots.Select(slot => slot.Name));
+
+        bus.Execute(new DeleteNodeCommand("light"));
+        Assert.Equal(["aim"], store.FindNode("stage")!.Slots.Select(slot => slot.Name));
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void DeleteNodeRestoresLeafAtIndexAndRejectsMissingNode()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new DeleteNodeCommand("ghost")));
+        Assert.Equal(0, bus.UndoCount);
+
+        bus.Execute(new DeleteNodeCommand("camera"));
+        Assert.Equal(["root", "room", "light", "marker", "stage"], document.Nodes.Select(node => node.Id));
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void DuplicateNodeCopiesSingleNodeAfterSourceSubtreeAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        bus.Execute(new DuplicateNodeCommand("room", "room-copy"));
+
+        Assert.Equal(["root", "room", "room-copy", "light", "camera", "marker", "stage"], document.Nodes.Select(node => node.Id));
+        var copy = store.FindNode("room-copy")!;
+        Assert.Equal("Room Copy", copy.Name);
+        Assert.Equal("root", copy.ParentId);
+        Assert.Equal("linen", copy.MaterialId);
+        Assert.Equal(new double[] { 2, 2, 2 }, copy.Geometry!.Size);
+        Assert.NotSame(store.FindNode("room")!.Geometry, copy.Geometry);
+        Assert.Equal(["door"], copy.Slots.Select(slot => slot.Name));
+
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new DuplicateNodeCommand("room", "light")));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new DuplicateNodeCommand("ghost", "ghost-copy")));
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void SetEnvironmentCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var next = new EnvironmentSettings
+        {
+            BackgroundColor = [0.1, 0.2, 0.3],
+            AmbientColor = [0.4, 0.5, 0.6],
+            AmbientIntensity = 0.7,
+            ToneMapping = ToneMappingKind.Aces,
+            Exposure = 1.4,
+            Preset = "studio",
+        };
+        bus.Execute(new SetEnvironmentCommand(next));
+
+        Assert.Equal(new double[] { 0.1, 0.2, 0.3 }, document.Environment.BackgroundColor);
+        Assert.Equal(new double[] { 0.4, 0.5, 0.6 }, document.Environment.AmbientColor);
+        Assert.Equal(0.7, document.Environment.AmbientIntensity);
+        Assert.Equal(ToneMappingKind.Aces, document.Environment.ToneMapping);
+        Assert.Equal(1.4, document.Environment.Exposure);
+        Assert.Equal("studio", document.Environment.Preset);
+        next.Exposure = 9;
+        Assert.Equal(1.4, document.Environment.Exposure);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Throws<InvalidOperationException>(() => new SetEnvironmentCommand(new EnvironmentSettings()).Undo(document));
+    }
+
+    [Fact]
+    public void SetLightPropertyCommandRoundTripsAllProperties()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Kind, LightKind.Spot));
+        Assert.Equal(LightKind.Spot, store.FindNode("light")!.Light!.Kind);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Color, new double[] { 0.9, 0.8, 0.7 }));
+        Assert.Equal(new double[] { 0.9, 0.8, 0.7 }, store.FindNode("light")!.Light!.Color);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Intensity, 4.5));
+        Assert.Equal(4.5, store.FindNode("light")!.Light!.Intensity);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Range, 12.0));
+        Assert.Equal(12.0, store.FindNode("light")!.Light!.Range);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Kind, "spot"));
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.InnerConeAngle, 0.2));
+        Assert.Equal(0.2, store.FindNode("light")!.Light!.InnerConeAngle);
+        Assert.True(bus.Undo());
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.OuterConeAngle, 0.8));
+        Assert.Equal(0.8, store.FindNode("light")!.Light!.OuterConeAngle);
+        Assert.True(bus.Undo());
+        bus.Execute(new SetLightPropertyCommand("light", LightProperty.Range, null));
+        Assert.Null(store.FindNode("light")!.Light!.Range);
+        Assert.True(bus.Undo());
+        while (bus.Undo())
+        {
+        }
+
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void SetLightPropertyCommandRejectsWrongTargetsAndTypes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        Assert.Throws<ArgumentException>(() => bus.Execute(new SetLightPropertyCommand("light", LightProperty.Intensity, "bright")));
+        Assert.Throws<ArgumentException>(() => bus.Execute(new SetLightPropertyCommand("light", LightProperty.Color, new double[] { 1, 1 })));
+        Assert.Throws<ArgumentException>(() => bus.Execute(new SetLightPropertyCommand("light", LightProperty.Kind, "flash")));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new SetLightPropertyCommand("room", LightProperty.Intensity, 2.0)));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new SetLightPropertyCommand("ghost", LightProperty.Intensity, 2.0)));
+
+        Assert.Equal(0, bus.UndoCount);
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void SetCameraPropertyCommandRoundTripsAllProperties()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Yfov, null));
+        Assert.Null(store.FindNode("camera")!.Camera!.Yfov);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.AspectRatio, 1.5));
+        Assert.Equal(1.5, store.FindNode("camera")!.Camera!.AspectRatio);
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Znear, 0.05));
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Zfar, 200.0));
+        Assert.Equal(0.05, store.FindNode("camera")!.Camera!.Znear);
+        Assert.Equal(200.0, store.FindNode("camera")!.Camera!.Zfar);
+        Assert.True(bus.Undo());
+        Assert.True(bus.Undo());
+
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Yfov, null));
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Kind, "orthographic"));
+        Assert.Equal(CameraKind.Orthographic, store.FindNode("camera")!.Camera!.Kind);
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Xmag, 2.0));
+        Assert.Equal(2.0, store.FindNode("camera")!.Camera!.Xmag);
+        Assert.True(bus.Undo());
+        bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Ymag, 1.5));
+        Assert.Equal(1.5, store.FindNode("camera")!.Camera!.Ymag);
+        Assert.True(bus.Undo());
+        Assert.True(bus.Undo());
+        Assert.True(bus.Undo());
+
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public void SetCameraPropertyCommandRejectsWrongTargetsAndTypes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        Assert.Throws<ArgumentException>(() => bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Yfov, "wide")));
+        Assert.Throws<ArgumentException>(() => bus.Execute(new SetCameraPropertyCommand("camera", CameraProperty.Kind, "fisheye")));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new SetCameraPropertyCommand("room", CameraProperty.Yfov, 0.8)));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new SetCameraPropertyCommand("ghost", CameraProperty.Yfov, 0.8)));
+
+        Assert.Equal(0, bus.UndoCount);
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    private static SceneNode CreateBox(string id, string name) => new()
+    {
+        Id = id,
+        Name = name,
+        Kind = NodeKind.Mesh,
+        Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] },
+    };
+
+    private static SceneDocument CreateScene()
+    {
+        return new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "scene",
+            Name = "Scene",
+            Nodes =
+            [
+                new SceneNode { Id = "root", Name = "Root", Kind = NodeKind.Group },
+                new SceneNode
+                {
+                    Id = "room",
+                    Name = "Room",
+                    Kind = NodeKind.Mesh,
+                    ParentId = "root",
+                    MaterialId = "linen",
+                    Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [2, 2, 2] },
+                    Slots = [new SlotReference { Name = "door", TargetNodeId = "light" }],
+                },
+                new SceneNode
+                {
+                    Id = "light",
+                    Name = "Light",
+                    Kind = NodeKind.Light,
+                    ParentId = "root",
+                    Light = new LightSettings { Kind = LightKind.Point, Intensity = 2, Range = 8 },
+                },
+                new SceneNode
+                {
+                    Id = "camera",
+                    Name = "Camera",
+                    Kind = NodeKind.Camera,
+                    ParentId = "root",
+                    Camera = new CameraSettings { Kind = CameraKind.Perspective, Yfov = 0.9 },
+                },
+                new SceneNode { Id = "marker", Name = "Marker", Kind = NodeKind.Anchor, ParentId = "root" },
+                new SceneNode
+                {
+                    Id = "stage",
+                    Name = "Stage",
+                    Kind = NodeKind.Group,
+                    Slots =
+                    [
+                        new SlotReference { Name = "aim", TargetNodeId = "room" },
+                        new SlotReference { Name = "lamp", TargetNodeId = "light" },
+                    ],
+                },
+            ],
+            Materials = [new Material { Id = "linen", Name = "linen", Roughness = 1 }],
+            Environment = new EnvironmentSettings(),
+        };
+    }
+}

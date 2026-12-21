@@ -1,0 +1,220 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { nextTick } from "vue";
+import App from "../src/App.vue";
+import { createDemoTransport } from "../src/bridge/demoHost";
+import { createWorkbenchStore, type WorkbenchStore } from "../src/state/workbench";
+
+const wrappers: VueWrapper[] = [];
+
+async function settle(rounds = 8): Promise<void> {
+  for (let index = 0; index < rounds; index++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+async function mountWorkbench(): Promise<{ store: WorkbenchStore; wrapper: VueWrapper }> {
+  const store = createWorkbenchStore(createDemoTransport());
+  const wrapper = mount(App, { props: { store }, attachTo: document.body });
+  wrappers.push(wrapper);
+  await flushPromises();
+  await settle();
+  return { store, wrapper };
+}
+
+afterEach(() => {
+  while (wrappers.length > 0) wrappers.pop()?.unmount();
+});
+
+describe("App shell", () => {
+  it("renders the complete workbench layout and connects on mount", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    expect(wrapper.find('[data-testid="menubar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="main-toolbar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-outliner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="place-actors"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="viewport-host"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="details-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="bottom-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="status-bar"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="viewport-demo"]').exists()).toBe(true);
+
+    const menubar = wrapper.find('[data-testid="menubar"]').text();
+    for (const label of ["文件", "编辑", "视图", "场景", "资产", "Blender", "构建", "窗口", "帮助"]) {
+      expect(menubar).toContain(label);
+    }
+    expect(wrapper.find('[data-testid="outliner-node-table"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="outliner-node-camera-main"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="outliner-count"]').text()).toBe("8/8");
+    expect(wrapper.find('[data-testid="status-backend"]').text()).toContain("DEMO");
+    expect(wrapper.find('[data-testid="status-host"]').text()).toContain("演示宿主");
+    expect(store.state.ui.connected).toBe(true);
+  });
+
+  it("selects a node in the outliner, shows details and renames it with undo", async () => {
+    const { wrapper } = await mountWorkbench();
+    expect(wrapper.find('[data-testid="details-world"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="details-selection"]').exists()).toBe(true);
+    const nameInput = wrapper.find('[data-testid="details-name"]');
+    expect((nameInput.element as HTMLInputElement).value).toBe("table");
+    expect(wrapper.find('[data-testid="details-readonly"]').exists()).toBe(false);
+
+    await nameInput.setValue("coffee-table");
+    await nameInput.trigger("change");
+    await settle();
+    expect(wrapper.find('[data-testid="outliner-node-table"]').text()).toContain("coffee-table");
+    expect(wrapper.find('[data-testid="status-dirty"]').text()).toContain("未保存");
+    expect(wrapper.find('[data-testid="tool-undo"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="tool-undo"]').trigger("click");
+    await settle();
+    const reverted = wrapper.find('[data-testid="outliner-node-table"]').text();
+    expect(reverted).toContain("table");
+    expect(reverted).not.toContain("coffee-table");
+  });
+
+  it("marks code-generated nodes read-only in details", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="outliner-node-room"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="details-readonly"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="details-name"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-testid="transform-translation-0"]').attributes("disabled")).toBeDefined();
+  });
+
+  it("places an actor from the Place Actors panel and edits light properties", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="place-point-light"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="outliner-node-lamp-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="details-light"]').exists()).toBe(true);
+    expect((wrapper.find('[data-testid="light-intensity"]').element as HTMLInputElement).value).toBe("20");
+
+    const intensity = wrapper.find('[data-testid="light-intensity"]');
+    await intensity.setValue(33);
+    await intensity.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.selection?.light?.intensity).toBe(33);
+
+    const kind = wrapper.find('[data-testid="light-kind"]');
+    await kind.setValue("directional");
+    await kind.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.selection?.light?.kind).toBe("directional");
+  });
+
+  it("shows World Settings when nothing is selected and applies edits and presets", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    const exposure = wrapper.find('[data-testid="world-exposure"]');
+    await exposure.setValue(1.3);
+    await exposure.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.world.exposure).toBe(1.3);
+
+    await wrapper.find('[data-testid="world-preset-sunset"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.world.preset).toBe("sunset");
+    expect(store.state.snapshot?.world.toneMapping).toBe("aces");
+    expect(wrapper.find('[data-testid="world-preset"]').text()).toBe("sunset");
+  });
+
+  it("supports play, pause and stop in the main toolbar", async () => {
+    const { wrapper } = await mountWorkbench();
+    expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();
+    await wrapper.find('[data-testid="tool-play"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("运行中");
+    expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="tool-pause"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("已暂停");
+
+    await wrapper.find('[data-testid="tool-stop"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-play-state"]').exists()).toBe(false);
+  });
+
+  it("switches bottom tabs and shows materials, logs, timeline, blender and problems", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="tab-content"]').trigger("click");
+    expect(wrapper.find('[data-testid="content-drawer"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="content-drawer"]').text()).toContain("walnut");
+
+    await wrapper.find('[data-testid="tab-output"]').trigger("click");
+    expect(wrapper.find('[data-testid="output-log"]').text()).toContain("工作台已连接");
+
+    await wrapper.find('[data-testid="tab-timeline"]').trigger("click");
+    const timeline = wrapper.find('[data-testid="timeline-view"]');
+    expect(timeline.text()).toContain("Lamp pulse");
+    expect(timeline.text()).toContain("lamp-pulse");
+    expect(timeline.text()).toContain("lamp · translation");
+    expect(wrapper.findAll('.timeline-key')).toHaveLength(3);
+    expect(wrapper.find('[data-testid="timeline-empty"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="tab-blender"]').trigger("click");
+    expect(wrapper.find('[data-testid="blender-view"]').text()).toContain("Blender 基线 4.5 LTS");
+
+    await wrapper.find('[data-testid="tab-problems"]').trigger("click");
+    expect(wrapper.find('[data-testid="problems-view"]').text()).toContain("没有发现问题");
+    expect(store.state.ui.bottomTab).toBe("problems");
+  });
+
+  it("opens the command palette with Ctrl+K and runs a command", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+    await nextTick();
+    await settle(2);
+    expect(wrapper.find('[data-testid="command-palette"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="palette-input"]').setValue("Content Drawer");
+    await nextTick();
+    await wrapper.find('[data-testid="palette-item-tab-content"]').trigger("click");
+    await nextTick();
+    expect(wrapper.find('[data-testid="command-palette"]').exists()).toBe(false);
+    expect(store.state.ui.bottomTab).toBe("content");
+    expect(wrapper.find('[data-testid="content-drawer"]').exists()).toBe(true);
+  });
+
+  it("closes the command palette with Escape", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="open-palette"]').trigger("click");
+    await nextTick();
+    await settle(2);
+    expect(wrapper.find('[data-testid="command-palette"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="palette-input"]').trigger("keydown", { key: "Escape" });
+    await nextTick();
+    expect(wrapper.find('[data-testid="command-palette"]').exists()).toBe(false);
+  });
+
+  it("runs menu bar commands and logs the shortcut reference", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="menu-help"]').trigger("click");
+    expect(wrapper.find('[data-testid="menu-item-shortcuts"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="menu-item-shortcuts"]').trigger("click");
+    await settle(2);
+    expect(wrapper.find('[data-testid="output-log"]').text()).toContain("快捷键速查");
+  });
+
+  it("toggles viewport maximization from the toolbar and keyboard", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="tool-maximize"]').trigger("click");
+    expect(wrapper.find('[data-testid="workbench"]').classes()).toContain("is-viewport-max");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", ctrlKey: true }));
+    await nextTick();
+    expect(wrapper.find('[data-testid="workbench"]').classes()).not.toContain("is-viewport-max");
+  });
+
+  it("filters outliner nodes with the search box", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="outliner-search"]').setValue("lamp");
+    await nextTick();
+    expect(wrapper.find('[data-testid="outliner-node-lamp"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="outliner-node-table"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="outliner-search"]').setValue("zzz");
+    await nextTick();
+    expect(wrapper.find('[data-testid="outliner-empty"]').exists()).toBe(true);
+  });
+});

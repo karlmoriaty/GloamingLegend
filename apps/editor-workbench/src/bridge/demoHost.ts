@@ -1,0 +1,796 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import type { HostTransport } from "./bridgeClient";
+import {
+  ErrorCodes,
+  WORKBENCH_PROTOCOL_VERSION,
+  type AlphaMode,
+  type AnimationClipDto,
+  type CameraDto,
+  type CameraKind,
+  type GeometryDto,
+  type GeometryKind,
+  type HelloResult,
+  type LightDto,
+  type LightKind,
+  type MaterialDto,
+  type NodeKind,
+  type SelectionDto,
+  type ToneMappingKind,
+  type WorkbenchResponse,
+  type WorkbenchSnapshot,
+  type WorldSettingsDto,
+  type WorkbenchTreeNode,
+} from "./protocol";
+
+interface DemoNode {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  parentId: string | null;
+  opaque: boolean;
+  transform: { translation: number[]; rotation: number[]; scale: number[] };
+  geometry: GeometryDto | null;
+  materialId: string | null;
+  light: LightDto | null;
+  camera: CameraDto | null;
+  tags: string[];
+}
+
+interface DemoDocument {
+  id: string;
+  name: string;
+  schemaVersion: number;
+  nodes: DemoNode[];
+  materials: MaterialDto[];
+  world: WorldSettingsDto;
+  animations: AnimationClipDto[];
+}
+
+class HostError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function asRecord(value: unknown, field: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是对象`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是非空字符串`);
+  }
+  return value;
+}
+
+function requireNumber(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是数字`);
+  }
+  return value;
+}
+
+function nullableNumber(value: unknown, field: string): number | null {
+  if (value === null || value === undefined) return null;
+  return requireNumber(value, field);
+}
+
+function numberArray(value: unknown, length: number, field: string): number[] {
+  if (!Array.isArray(value) || value.length !== length) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 需要 ${length} 个数字`);
+  }
+  return value.map((item, index) => requireNumber(item, `${field}[${index}]`));
+}
+
+function pick<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+  if (typeof value === "string") {
+    const lowered = value.toLowerCase() as T;
+    if (allowed.includes(lowered)) return lowered;
+  }
+  throw new HostError(ErrorCodes.invalidArguments, `${field} 取值无效`);
+}
+
+function createInitialDocument(): DemoDocument {
+  return {
+    id: "interior-demo",
+    name: "室内样例 · Workbench Demo",
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: "room",
+        name: "room",
+        kind: "group",
+        parentId: null,
+        opaque: true,
+        transform: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: null,
+        materialId: null,
+        light: null,
+        camera: null,
+        tags: ["procedural"],
+      },
+      {
+        id: "floor",
+        name: "floor",
+        kind: "mesh",
+        parentId: "room",
+        opaque: false,
+        transform: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: { kind: "plane", size: [6, 4], radius: null, segments: null, assetId: null, uri: null, node: null },
+        materialId: "mat-floor",
+        light: null,
+        camera: null,
+        tags: [],
+      },
+      {
+        id: "wall-back",
+        name: "wall-back",
+        kind: "mesh",
+        parentId: "room",
+        opaque: false,
+        transform: { translation: [0, 1.4, -2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: { kind: "box", size: [6, 2.8, 0.1], radius: null, segments: null, assetId: null, uri: null, node: null },
+        materialId: "mat-wall",
+        light: null,
+        camera: null,
+        tags: [],
+      },
+      {
+        id: "table",
+        name: "table",
+        kind: "mesh",
+        parentId: "room",
+        opaque: false,
+        transform: { translation: [0, 0.375, 0.2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: { kind: "box", size: [1.6, 0.75, 0.9], radius: null, segments: null, assetId: null, uri: null, node: null },
+        materialId: "mat-wood",
+        light: null,
+        camera: null,
+        tags: [],
+      },
+      {
+        id: "lamp",
+        name: "lamp",
+        kind: "light",
+        parentId: "room",
+        opaque: false,
+        transform: { translation: [0, 2.2, 0.2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: null,
+        materialId: null,
+        light: { kind: "point", color: [1, 0.86, 0.68], intensity: 25, range: 8, innerConeAngle: null, outerConeAngle: null },
+        camera: null,
+        tags: [],
+      },
+      {
+        id: "sun",
+        name: "sun",
+        kind: "light",
+        parentId: null,
+        opaque: false,
+        transform: { translation: [0, 3, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: null,
+        materialId: null,
+        light: { kind: "directional", color: [1, 0.96, 0.9], intensity: 1.6, range: null, innerConeAngle: null, outerConeAngle: null },
+        camera: null,
+        tags: [],
+      },
+      {
+        id: "camera-main",
+        name: "camera-main",
+        kind: "camera",
+        parentId: null,
+        opaque: false,
+        transform: { translation: [4.2, 1.8, 5.6], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: null,
+        materialId: null,
+        light: null,
+        camera: { kind: "perspective", aspectRatio: 1.7777777777777777, yfov: 0.8, znear: 0.1, zfar: 100, xmag: null, ymag: null },
+        tags: [],
+      },
+      {
+        id: "anchor-door",
+        name: "anchor-door",
+        kind: "anchor",
+        parentId: "room",
+        opaque: false,
+        transform: { translation: [-2.6, 1.1, 1.8], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        geometry: null,
+        materialId: null,
+        light: null,
+        camera: null,
+        tags: [],
+      },
+    ],
+    materials: [
+      {
+        id: "mat-floor",
+        name: "terrazzo",
+        baseColor: [0.32, 0.31, 0.29, 1],
+        metallic: 0,
+        roughness: 0.72,
+        emissive: [0, 0, 0],
+        doubleSided: false,
+        alphaMode: "opaque",
+        alphaCutoff: null,
+      },
+      {
+        id: "mat-wall",
+        name: "plaster",
+        baseColor: [0.78, 0.74, 0.68, 1],
+        metallic: 0,
+        roughness: 0.9,
+        emissive: [0, 0, 0],
+        doubleSided: false,
+        alphaMode: "opaque",
+        alphaCutoff: null,
+      },
+      {
+        id: "mat-wood",
+        name: "walnut",
+        baseColor: [0.36, 0.22, 0.12, 1],
+        metallic: 0,
+        roughness: 0.55,
+        emissive: [0, 0, 0],
+        doubleSided: false,
+        alphaMode: "opaque",
+        alphaCutoff: null,
+      },
+    ],
+    world: {
+      backgroundColor: [0.02, 0.022, 0.025],
+      ambientColor: [1, 1, 1],
+      ambientIntensity: 0.2,
+      toneMapping: "linear",
+      exposure: 1,
+      preset: "custom",
+    },
+    animations: [
+      {
+        id: "lamp-pulse",
+        name: "Lamp pulse",
+        duration: 4,
+        tracks: [
+          {
+            nodeId: "lamp",
+            property: "translation",
+            keyframes: [
+              { time: 0, value: [0, 2.2, 0.2] },
+              { time: 2, value: [0, 2.35, 0.2] },
+              { time: 4, value: [0, 2.2, 0.2] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const PRESET_WORLDS: Record<string, Pick<WorldSettingsDto, "backgroundColor" | "ambientColor" | "ambientIntensity" | "toneMapping" | "exposure" | "preset">> = {
+  studio: {
+    backgroundColor: [0.02, 0.022, 0.025],
+    ambientColor: [1, 1, 1],
+    ambientIntensity: 0.35,
+    toneMapping: "aces",
+    exposure: 1,
+    preset: "studio",
+  },
+  sunset: {
+    backgroundColor: [0.06, 0.03, 0.018],
+    ambientColor: [1, 0.72, 0.5],
+    ambientIntensity: 0.22,
+    toneMapping: "aces",
+    exposure: 1.1,
+    preset: "sunset",
+  },
+  night: {
+    backgroundColor: [0.004, 0.006, 0.012],
+    ambientColor: [0.35, 0.45, 0.75],
+    ambientIntensity: 0.08,
+    toneMapping: "reinhard",
+    exposure: 0.8,
+    preset: "night",
+  },
+};
+
+function formatNumbers(values: number[]): string {
+  return values.map((value) => Number(value.toFixed(3)).toString()).join(", ");
+}
+
+function buildTree(nodes: DemoNode[]): WorkbenchTreeNode[] {
+  const known = new Set(nodes.map((node) => node.id));
+  const childrenByParent = new Map<string, DemoNode[]>();
+  const roots: DemoNode[] = [];
+  for (const node of nodes) {
+    if (node.parentId === null || !known.has(node.parentId)) {
+      roots.push(node);
+      continue;
+    }
+    const bucket = childrenByParent.get(node.parentId) ?? [];
+    bucket.push(node);
+    childrenByParent.set(node.parentId, bucket);
+  }
+  const visited = new Set<string>();
+  const build = (node: DemoNode): WorkbenchTreeNode => {
+    const firstVisit = !visited.has(node.id);
+    visited.add(node.id);
+    return {
+      id: node.id,
+      name: node.name,
+      kind: node.kind,
+      opaque: node.opaque,
+      children: firstVisit ? (childrenByParent.get(node.id) ?? []).map(build) : [],
+    };
+  };
+  return roots.map(build);
+}
+
+function buildSelection(document: DemoDocument, node: DemoNode): SelectionDto {
+  const readOnly = node.opaque;
+  const material = node.materialId === null ? null : document.materials.find((item) => item.id === node.materialId) ?? null;
+  const sections = [
+    {
+      title: "对象",
+      fields: [
+        { id: "name", label: "名称", value: node.name, readOnly },
+        { id: "kind", label: "类型", value: node.kind, readOnly: true },
+        { id: "id", label: "id", value: node.id, readOnly: true },
+      ],
+    },
+    {
+      title: "变换",
+      fields: [
+        { id: "translation", label: "位置", value: formatNumbers(node.transform.translation), readOnly },
+        { id: "rotation", label: "旋转", value: formatNumbers(node.transform.rotation), readOnly },
+        { id: "scale", label: "缩放", value: formatNumbers(node.transform.scale), readOnly },
+      ],
+    },
+  ];
+  if (node.geometry) {
+    sections.push({
+      title: "几何",
+      fields: [
+        { id: "geometry.kind", label: "类型", value: node.geometry.kind, readOnly: true },
+        { id: "geometry.source", label: "来源", value: node.geometry.uri ?? node.geometry.node ?? "程序化", readOnly: true },
+      ],
+    });
+  }
+  if (material) {
+    sections.push({
+      title: "材质",
+      fields: [
+        { id: "material.id", label: "材质", value: material.name, readOnly: true },
+        { id: "material.baseColor", label: "基础色", value: formatNumbers(material.baseColor), readOnly },
+        { id: "material.metallic", label: "金属度", value: String(material.metallic), readOnly },
+        { id: "material.roughness", label: "粗糙度", value: String(material.roughness), readOnly },
+      ],
+    });
+  }
+  if (node.tags.length > 0) {
+    sections.push({
+      title: "元数据",
+      fields: [{ id: "tags", label: "tags", value: node.tags.join(", "), readOnly: true }],
+    });
+  }
+  return {
+    nodeId: node.id,
+    name: node.name,
+    kind: node.kind,
+    parentId: node.parentId,
+    opaque: node.opaque,
+    readOnly,
+    transform: clone(node.transform),
+    materialId: node.materialId,
+    material: material ? clone(material) : null,
+    geometry: node.geometry ? clone(node.geometry) : null,
+    light: node.light ? clone(node.light) : null,
+    camera: node.camera ? clone(node.camera) : null,
+    tags: [...node.tags],
+    sections,
+  };
+}
+
+function descendantIds(nodes: DemoNode[], rootId: string): Set<string> {
+  const result = new Set<string>([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of nodes) {
+      if (node.parentId !== null && result.has(node.parentId) && !result.has(node.id)) {
+        result.add(node.id);
+        changed = true;
+      }
+    }
+  }
+  return result;
+}
+
+export class DemoHost {
+  private document = createInitialDocument();
+  private undoStack: string[] = [];
+  private redoStack: string[] = [];
+  private selectedId: string | null = null;
+  private dirty = false;
+
+  handle(message: unknown): WorkbenchResponse {
+    const record = typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
+    const id = record && typeof record.id === "number" ? record.id : 0;
+    try {
+      if (!record || typeof record.type !== "string") {
+        throw new HostError(ErrorCodes.invalidRequest, "请求缺少字符串字段 type");
+      }
+      const result = this.dispatch(record);
+      return { id, ok: true, result };
+    } catch (error) {
+      if (error instanceof HostError) {
+        return { id, ok: false, error: { code: error.code, message: error.message } };
+      }
+      return { id, ok: false, error: { code: ErrorCodes.commandFailed, message: error instanceof Error ? error.message : String(error) } };
+    }
+  }
+
+  private dispatch(request: Record<string, unknown>): unknown {
+    const type = request.type as string;
+    if (type === "workbench.hello") {
+      if (request.protocolVersion !== WORKBENCH_PROTOCOL_VERSION) {
+        throw new HostError(ErrorCodes.protocolMismatch, `协议版本不匹配：期望 ${WORKBENCH_PROTOCOL_VERSION}`);
+      }
+      const hello: HelloResult = {
+        protocolVersion: WORKBENCH_PROTOCOL_VERSION,
+        host: "gloaming-demo-host",
+        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot"],
+      };
+      return hello;
+    }
+    if (type === "scene.snapshot") return this.snapshot();
+    if (type === "scene.select") {
+      const nodeId = request.nodeId;
+      if (nodeId === null || nodeId === undefined) {
+        this.selectedId = null;
+        return this.snapshot();
+      }
+      const target = this.requireNode(requireString(nodeId, "nodeId"));
+      this.selectedId = target.id;
+      return this.snapshot();
+    }
+    if (type === "edit.undo") {
+      const previous = this.undoStack.pop();
+      if (previous !== undefined) {
+        this.redoStack.push(JSON.stringify(this.document));
+        this.document = JSON.parse(previous) as DemoDocument;
+        this.dirty = true;
+        this.ensureSelection();
+      }
+      return this.snapshot();
+    }
+    if (type === "edit.redo") {
+      const next = this.redoStack.pop();
+      if (next !== undefined) {
+        this.undoStack.push(JSON.stringify(this.document));
+        this.document = JSON.parse(next) as DemoDocument;
+        this.dirty = true;
+        this.ensureSelection();
+      }
+      return this.snapshot();
+    }
+    if (type === "scene.save") {
+      this.dirty = false;
+      return this.snapshot();
+    }
+    if (type === "command.execute") {
+      const command = requireString(request.command, "command");
+      const before = JSON.stringify(this.document);
+      const args = request.args === undefined ? {} : asRecord(request.args, "args");
+      this.executeCommand(command, args);
+      this.undoStack.push(before);
+      if (this.undoStack.length > 100) this.undoStack.shift();
+      this.redoStack = [];
+      this.dirty = true;
+      this.ensureSelection();
+      return this.snapshot();
+    }
+    throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
+  }
+
+  private executeCommand(command: string, args: Record<string, unknown>): void {
+    switch (command) {
+      case "renameNode": {
+        const node = this.requireEditable(requireString(args.nodeId, "nodeId"));
+        node.name = requireString(args.name, "name");
+        return;
+      }
+      case "setNodeTransform": {
+        const node = this.requireNode(requireString(args.nodeId, "nodeId"));
+        node.transform = {
+          translation: numberArray(args.translation, 3, "translation"),
+          rotation: numberArray(args.rotation, 4, "rotation"),
+          scale: numberArray(args.scale, 3, "scale"),
+        };
+        return;
+      }
+      case "setLightProperty": {
+        const node = this.requireNode(requireString(args.nodeId, "nodeId"));
+        if (!node.light) throw new HostError(ErrorCodes.commandFailed, `节点 '${node.id}' 不是灯光`);
+        const property = requireString(args.property, "property");
+        applyProperty(node.light as unknown as Record<string, unknown>, property, args.value, {
+          kind: ["directional", "point", "spot"],
+          color: 3,
+        });
+        return;
+      }
+      case "setCameraProperty": {
+        const node = this.requireNode(requireString(args.nodeId, "nodeId"));
+        if (!node.camera) throw new HostError(ErrorCodes.commandFailed, `节点 '${node.id}' 不是相机`);
+        const property = requireString(args.property, "property");
+        applyProperty(node.camera as unknown as Record<string, unknown>, property, args.value, {
+          kind: ["perspective", "orthographic"],
+        });
+        return;
+      }
+      case "setMaterialProperty": {
+        const materialId = requireString(args.materialId, "materialId");
+        const material = this.document.materials.find((item) => item.id === materialId);
+        if (!material) throw new HostError(ErrorCodes.notFound, `材质 '${materialId}' 不存在`);
+        const property = requireString(args.property, "property");
+        applyProperty(material as unknown as Record<string, unknown>, property, args.value, {
+          alphaMode: ["opaque", "mask", "blend"],
+          baseColor: 4,
+          emissive: 3,
+        });
+        return;
+      }
+      case "setEnvironment": {
+        const next: WorldSettingsDto = clone(this.document.world);
+        if (args.backgroundColor !== undefined) next.backgroundColor = numberArray(args.backgroundColor, 3, "backgroundColor");
+        if (args.ambientColor !== undefined) next.ambientColor = numberArray(args.ambientColor, 3, "ambientColor");
+        if (args.ambientIntensity !== undefined) next.ambientIntensity = requireNumber(args.ambientIntensity, "ambientIntensity");
+        if (args.exposure !== undefined) next.exposure = requireNumber(args.exposure, "exposure");
+        if (args.toneMapping !== undefined) {
+          next.toneMapping = pick<ToneMappingKind>(args.toneMapping, ["linear", "aces", "reinhard"], "toneMapping");
+        }
+        if (args.preset !== undefined) next.preset = requireString(args.preset, "preset");
+        this.document.world = next;
+        return;
+      }
+      case "applyLightingPreset": {
+        const preset = requireString(args.preset, "preset").toLowerCase();
+        const next = PRESET_WORLDS[preset];
+        if (!next) throw new HostError(ErrorCodes.commandFailed, `未知灯光预设 '${preset}'`);
+        this.document.world = clone(next);
+        return;
+      }
+      case "addNode": {
+        const input = asRecord(args.node, "node");
+        const parentId = args.parentId === undefined || args.parentId === null ? null : requireString(args.parentId, "parentId");
+        const node = this.parseNewNode(input, parentId);
+        if (this.document.nodes.some((item) => item.id === node.id)) {
+          throw new HostError(ErrorCodes.commandFailed, `节点 '${node.id}' 已存在`);
+        }
+        if (parentId !== null && !this.document.nodes.some((item) => item.id === parentId)) {
+          throw new HostError(ErrorCodes.commandFailed, `父节点 '${parentId}' 不存在`);
+        }
+        this.document.nodes.push(node);
+        return;
+      }
+      case "deleteNode": {
+        const nodeId = requireString(args.nodeId, "nodeId");
+        this.requireNode(nodeId);
+        const removed = descendantIds(this.document.nodes, nodeId);
+        this.document.nodes = this.document.nodes.filter((node) => !removed.has(node.id));
+        if (this.selectedId !== null && removed.has(this.selectedId)) this.selectedId = null;
+        return;
+      }
+      case "duplicateNode": {
+        const nodeId = requireString(args.nodeId, "nodeId");
+        const newId = requireString(args.newId, "newId");
+        const source = this.requireNode(nodeId);
+        if (this.document.nodes.some((item) => item.id === newId)) {
+          throw new HostError(ErrorCodes.commandFailed, `节点 '${newId}' 已存在`);
+        }
+        const copy = clone(source);
+        copy.id = newId;
+        copy.name = `${source.name} Copy`;
+        const index = this.lastSubtreeIndex(nodeId);
+        this.document.nodes.splice(index + 1, 0, copy);
+        this.selectedId = newId;
+        return;
+      }
+      default:
+        throw new HostError(ErrorCodes.unknownCommand, `未知命令 '${command}'`);
+    }
+  }
+
+  private parseNewNode(input: Record<string, unknown>, parentId: string | null): DemoNode {
+    const id = requireString(input.id, "node.id");
+    const name = requireString(input.name, "node.name");
+    const kind = pick<NodeKind>(input.kind, ["group", "mesh", "light", "camera", "anchor"], "node.kind");
+    const transformInput = input.transform === undefined ? {} : asRecord(input.transform, "node.transform");
+    const transform = {
+      translation: transformInput.translation === undefined ? [0, 0, 0] : numberArray(transformInput.translation, 3, "node.transform.translation"),
+      rotation: transformInput.rotation === undefined ? [0, 0, 0, 1] : numberArray(transformInput.rotation, 4, "node.transform.rotation"),
+      scale: transformInput.scale === undefined ? [1, 1, 1] : numberArray(transformInput.scale, 3, "node.transform.scale"),
+    };
+    let geometry: GeometryDto | null = null;
+    if (input.geometry !== undefined && input.geometry !== null) {
+      const raw = asRecord(input.geometry, "node.geometry");
+      geometry = {
+        kind: pick<GeometryKind>(raw.kind, ["box", "plane", "sphere", "external"], "node.geometry.kind"),
+        size: raw.size === undefined || raw.size === null ? null : numberArray(raw.size, 3, "node.geometry.size"),
+        radius: nullableNumber(raw.radius, "node.geometry.radius"),
+        segments: raw.segments === undefined || raw.segments === null ? null : Math.trunc(requireNumber(raw.segments, "node.geometry.segments")),
+        assetId: typeof raw.assetId === "string" ? raw.assetId : null,
+        uri: typeof raw.uri === "string" ? raw.uri : null,
+        node: typeof raw.node === "string" ? raw.node : null,
+      };
+    }
+    let light: LightDto | null = null;
+    if (input.light !== undefined && input.light !== null) {
+      const raw = asRecord(input.light, "node.light");
+      light = {
+        kind: pick<LightKind>(raw.kind, ["directional", "point", "spot"], "node.light.kind"),
+        color: raw.color === undefined ? [1, 1, 1] : numberArray(raw.color, 3, "node.light.color"),
+        intensity: raw.intensity === undefined ? 1 : requireNumber(raw.intensity, "node.light.intensity"),
+        range: nullableNumber(raw.range, "node.light.range"),
+        innerConeAngle: nullableNumber(raw.innerConeAngle, "node.light.innerConeAngle"),
+        outerConeAngle: nullableNumber(raw.outerConeAngle, "node.light.outerConeAngle"),
+      };
+    }
+    let camera: CameraDto | null = null;
+    if (input.camera !== undefined && input.camera !== null) {
+      const raw = asRecord(input.camera, "node.camera");
+      camera = {
+        kind: pick<CameraKind>(raw.kind, ["perspective", "orthographic"], "node.camera.kind"),
+        aspectRatio: nullableNumber(raw.aspectRatio, "node.camera.aspectRatio"),
+        yfov: nullableNumber(raw.yfov, "node.camera.yfov"),
+        znear: nullableNumber(raw.znear, "node.camera.znear"),
+        zfar: nullableNumber(raw.zfar, "node.camera.zfar"),
+        xmag: nullableNumber(raw.xmag, "node.camera.xmag"),
+        ymag: nullableNumber(raw.ymag, "node.camera.ymag"),
+      };
+    }
+    return {
+      id,
+      name,
+      kind,
+      parentId,
+      opaque: input.opaque === true,
+      transform,
+      geometry,
+      materialId: typeof input.materialId === "string" ? input.materialId : null,
+      light,
+      camera,
+      tags: Array.isArray(input.tags) ? input.tags.filter((tag): tag is string => typeof tag === "string") : [],
+    };
+  }
+
+  private requireNode(nodeId: string): DemoNode {
+    const node = this.document.nodes.find((item) => item.id === nodeId);
+    if (!node) throw new HostError(ErrorCodes.notFound, `节点 '${nodeId}' 不存在`);
+    return node;
+  }
+
+  private requireEditable(nodeId: string): DemoNode {
+    const node = this.requireNode(nodeId);
+    if (node.opaque) throw new HostError(ErrorCodes.commandFailed, `节点 '${nodeId}' 由代码生成，只读`);
+    return node;
+  }
+
+  private ensureSelection(): void {
+    if (this.selectedId !== null && !this.document.nodes.some((node) => node.id === this.selectedId)) {
+      this.selectedId = null;
+    }
+  }
+
+  private lastSubtreeIndex(nodeId: string): number {
+    const index = this.document.nodes.findIndex((node) => node.id === nodeId);
+    const subtree = descendantIds(this.document.nodes, nodeId);
+    let last = index;
+    for (let cursor = index + 1; cursor < this.document.nodes.length; cursor++) {
+      if (subtree.has(this.document.nodes[cursor].id)) last = cursor;
+    }
+    return last;
+  }
+
+  private snapshot(): WorkbenchSnapshot {
+    const document = this.document;
+    const selected = this.selectedId === null ? null : document.nodes.find((node) => node.id === this.selectedId) ?? null;
+    return {
+      protocolVersion: WORKBENCH_PROTOCOL_VERSION,
+      scene: { id: document.id, name: document.name, schemaVersion: document.schemaVersion },
+      tree: buildTree(document.nodes),
+      nodeCount: document.nodes.length,
+      materials: clone(document.materials),
+      world: clone(document.world),
+      animations: clone(document.animations),
+      problems: [],
+      selection: selected ? buildSelection(document, selected) : null,
+      history: {
+        undoCount: this.undoStack.length,
+        redoCount: this.redoStack.length,
+        capacity: 100,
+        dirty: this.dirty,
+        canUndo: this.undoStack.length > 0,
+        canRedo: this.redoStack.length > 0,
+      },
+    };
+  }
+}
+
+interface PropertyRules {
+  kind?: readonly string[];
+  color?: number;
+  baseColor?: number;
+  emissive?: number;
+  alphaMode?: readonly AlphaMode[];
+}
+
+function applyProperty(
+  target: Record<string, unknown>,
+  rawProperty: string,
+  value: unknown,
+  rules: PropertyRules,
+): void {
+  const property = rawProperty.charAt(0).toLowerCase() + rawProperty.slice(1);
+  if (rules.kind && property === "kind") {
+    target.kind = pick(value, rules.kind, "kind");
+    return;
+  }
+  if (rules.color && property === "color") {
+    target.color = numberArray(value, rules.color, "color");
+    return;
+  }
+  if (rules.baseColor && property === "baseColor") {
+    target.baseColor = numberArray(value, rules.baseColor, "baseColor");
+    return;
+  }
+  if (rules.emissive && property === "emissive") {
+    target.emissive = numberArray(value, rules.emissive, "emissive");
+    return;
+  }
+  if (property === "doubleSided") {
+    if (typeof value !== "boolean") throw new HostError(ErrorCodes.invalidArguments, "doubleSided 必须是布尔值");
+    target.doubleSided = value;
+    return;
+  }
+  if (rules.alphaMode && property === "alphaMode") {
+    target.alphaMode = pick<AlphaMode>(value, rules.alphaMode, "alphaMode");
+    return;
+  }
+  if (["metallic", "roughness", "intensity"].includes(property)) {
+    target[property] = requireNumber(value, property);
+    return;
+  }
+  if (["alphaCutoff", "range", "innerConeAngle", "outerConeAngle", "aspectRatio", "yfov", "znear", "zfar", "xmag", "ymag"].includes(property)) {
+    target[property] = nullableNumber(value, property);
+    return;
+  }
+  throw new HostError(ErrorCodes.invalidArguments, `不支持的属性 '${rawProperty}'`);
+}
+
+export function createDemoTransport(): HostTransport {
+  const host = new DemoHost();
+  const listeners = new Set<(message: unknown) => void>();
+  return {
+    kind: "demo",
+    send: (message) => {
+      const response = host.handle(message);
+      queueMicrotask(() => {
+        for (const listener of listeners) listener(response);
+      });
+    },
+    subscribe: (handler) => {
+      listeners.add(handler);
+      return () => listeners.delete(handler);
+    },
+  };
+}

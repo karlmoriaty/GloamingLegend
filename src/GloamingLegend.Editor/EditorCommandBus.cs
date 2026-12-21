@@ -47,7 +47,16 @@ public sealed class EditorCommandBus
         var document = _store.RequireDocument();
         var beforeHash = HashDocument(document);
         command.Execute(document);
-        var afterHash = HashDocument(document);
+        string afterHash;
+        try
+        {
+            afterHash = HashDocument(document);
+        }
+        catch
+        {
+            command.Undo(document);
+            throw;
+        }
         _undo.Add(command);
         if (_undo.Count > Capacity) _undo.RemoveAt(0);
         _redo.Clear();
