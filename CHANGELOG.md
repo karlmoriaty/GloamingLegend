@@ -139,6 +139,10 @@
 - 编辑器/工作台接入 v2 字段：材质 `emissiveStrength` / `clearcoat` / `clearcoatRoughness` 命令与 Details 输入；World Settings 支持 AgX、HDRI、`environmentIntensity`、`rotationY`；快照 DTO 携带材质贴图槽摘要；Editor 45/45、工作台单测通过、`--workbench-save-smoke` 真机 PASS。
 - Gate 0 京都窄巷 v2：新增 `samples/KyotoLaneV2/kyoto-v2.scene.json`（152 节点、149 主体网格、28 带贴图材质）、`tools/generate-gate0-assets.mjs`（7 族 albedo/normal/ORM + `.hdr` 天空）、`tools/upgrade-kyoto-v2.mjs`、viewer 资产解析器与 `tools/gate0-check.mjs`；GLB 确定性 SHA `20f30069…`，Khronos 0 error/0 warning，预算 pass（149/1500 calls），自动检查 149/149 贴图覆盖、浏览器零控制台错误、runtime 纹理约 9.4 MiB；CI 新增 Gate 0 步骤。
 - 新增 M11 契约与验收报告 `docs/milestones/M11-Realism-Contract-v0.1.md` / `M11-Acceptance-Report-v0.1.md` 与 ADR-053；M10 契约/报告更新收尾切片附录。
+- M12-A：新增 `integrations/catalog.json` 与 README（BlenderNeRF MIT@30e6691d、mcp-for-blender GPL-3.0@ed60f22a 外部进程、Poly Haven / ambientCG CC0 资产源）；CLI `gloaming integrations list|show|verify [--json] [--catalog]` 校验字段/稳定 ID/URL/GPL 不捆绑策略，CI 步骤 `Validate integration catalog`；Cli 测试 57/57。
+- M12-B：受管 Blender 安装与隔离：`BlenderLocator` 查找顺序（`GLOAMING_BLENDER` → 受管根 → PATH → Program Files）、`BlenderManagedInstaller`（官方 zip URL 规划、下载解压、SHA-256 校验、幂等复用）、CLI `blender install --version [--home] [--sha256] [--json]`；`BlenderProfile` 将 4 个 `BLENDER_USER_*` 指向项目 `.blender-profile/` 并由 `SystemBlenderProcessRunner` 注入；Blender 测试 21/21；`.blender-profile/` 加入 gitignore。
+- M12-C：MCP 新增 `scene_migrate`（强制 `expectedSha256`、输出/原地迁移、返回版本与 `changed`/`backup`），`scene_budget` 支持 `profile`，`scene_mutate` 支持 `agx`；MCP 测试 18/18。
+- M12 契约与阶段验收报告（基础切片完成、配方/3DGS/splat 待做）；修复 MCP `scene_describe` 对 schemaVersion 2 的断言。
 
 ### Fixed
 

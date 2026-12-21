@@ -1,0 +1,29 @@
+# M12 Blender 管理 + 集成目录 + 3DGS 契约 v0.1（基础切片完成）
+
+> 状态：**部分完成** —— 集成目录治理、受管 Blender 安装/探测与 profile 隔离、MCP `scene_migrate` / `budget profile` 已实现；配方升级（`pbr-bake` / `hdri-export` / `nerf-capture` / `splat-import`）、3DGS splat 运行时与端到端样例尚未实现（见 [M12-Acceptance-Report-v0.1](M12-Acceptance-Report-v0.1.md)）
+>
+> 上游：[引擎大改方案 v0.1](../GloamingLegend-Overhaul-Plan-v0.1.md) §4.3、[ADR-051](../adr/ADR-051-Overhaul-Plan-Decisions.md)（D25/D26/D27）、[ADR-053](../adr/ADR-053-Scene-Schema-V2.md)
+
+## 1. 切片
+
+| 切片 | 内容 | 状态 |
+| --- | --- | --- |
+| M12-A | `integrations/catalog.json` + `integrations/README.md`：BlenderNeRF（MIT，commit `30e6691d`，固定依赖）、mcp-for-blender（GPL-3.0，外部进程、不 vendor/不 bundled）、Poly Haven / ambientCG（CC0 资产源）；CLI `gloaming integrations list|show <id>|verify [--json] [--catalog <path>]` 校验必填字段、稳定 ID、URL 与 GPL/不捆绑策略；CI 增加 `integrations verify` 步骤 | 完成 |
+| M12-B | 受管 Blender：`BlenderLocator` 查找顺序 `GLOAMING_BLENDER` → 受管根（`--home` / `GLOAMING_BLENDER_HOME` / `%LocalAppData%/GloamingLegend/blender`）→ PATH → Program Files；`BlenderManagedInstaller` 规划官方 zip URL（`https://download.blender.org/release/Blender<major.minor>/blender-<ver>-windows-x64.zip`）、下载/解压/可选 SHA-256 校验/幂等复用；CLI `blender install --version <x.y[.z]> [--home <dir>] [--sha256 <hex>] [--json]`；`BlenderProfile` 将 `BLENDER_USER_SCRIPTS/CONFIG/EXTENSIONS/DATAFILES` 指向项目 `.blender-profile/` 并由 `SystemBlenderProcessRunner` 注入所有 Blender 子进程；`.blender-profile/` 已 gitignore | 完成（单元测试覆盖下载/校验/解压/复用；未在会话内执行 350MB 真下载以遵守数据本地化约束） |
+| M12-C | MCP 扩展：`scene_migrate`（强制 `expectedSha256`，经 `gloaming migrate` 输出/原地迁移，返回 from/to version、changed、backup）；`scene_budget` 支持 `profile`（interactive/low/cinematic）；`scene_mutate` 的 toneMapping 枚举加入 `agx`；MCP 测试 18/18 | 完成 |
+| M12-D | 配方升级：`pbr-bake` 全套 2K PBR 贴图烘焙、`hdri-export` equirect HDR 导出、`nerf-capture`（BlenderNeRF 数据集）、`splat-import`（`.spz`/`.ply` → 资产库 + 预算） | 未开始 |
+| M12-E | 3DGS/splat 运行时（`@sparkjsdev/spark` 2.4.0 可插拔层 + schema `splat` 资产类型 + 预算项）与端到端样例（Blender 模型 → 数据集 → 外部训练 → `.spz` → 场景渲染） | 未开始 |
+
+## 2. 关键决策与边界
+
+1. **许可治理（D27）**：GPL 工具只作为外部进程由用户自装；catalog 强制 `bundled=false`，`integrations verify` 拒绝捆绑 GPL / 资产源；核心仓库不 vendor 任何第三方源码。
+2. **Blender 隔离（D25）**：所有由 GloamingLegend 发起的 Blender 进程（含 `--version` 探测）都携带项目 `.blender-profile` 环境；不写用户全局 Blender 配置。
+3. **下载受管 Blender**：安装器默认根遵循方案（`%LocalAppData%/GloamingLegend/blender`），但支持 `--home` / `GLOAMING_BLENDER_HOME` 指向工作区内目录；CI 仅验证 catalog 与单元测试，不在测试中联网下载 Blender。
+4. **MCP 安全**：`scene_migrate` 与 `scene_mutate` 一样要求精确 `expectedSha256`，`inPlace` 与 `output` 互斥，路径限制在项目根内。
+
+## 3. 明确不做（本轮）
+
+- 真实下载安装 Blender 二进制（约 350MB；由用户按需执行 `gloaming blender install`）。
+- 配方升级与 BlenderNeRF 插件下载/安装（需在具备 Blender 环境的基准机验证渲染与插件行为）。
+- 3DGS 训练（外部 CUDA 工具链）与 splat 渲染。
+- `pbr-bake` 2K 贴图与 `hdri-export` 的无头 Blender 实跑验收。
