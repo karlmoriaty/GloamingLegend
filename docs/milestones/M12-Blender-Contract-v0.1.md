@@ -1,6 +1,6 @@
 # M12 Blender 管理 + 集成目录 + 3DGS 契约 v0.1（基础切片完成）
 
-> 状态：**部分完成** —— 集成目录治理、受管 Blender 安装/探测与 profile 隔离、MCP `scene_migrate` / `budget profile` 已实现；配方升级（`pbr-bake` / `hdri-export` / `nerf-capture` / `splat-import`）、3DGS splat 运行时与端到端样例尚未实现（见 [M12-Acceptance-Report-v0.1](M12-Acceptance-Report-v0.1.md)）
+> 状态：**部分完成** —— 集成目录治理、受管 Blender 安装/探测与 profile 隔离、MCP `scene_migrate` / `budget profile` 已实现；`pbr-bake` / `splat-import` 与 `nerf-capture` 高级模式（`hdri-export` / `nerf-capture` 基础版已完成）、3DGS splat 运行时与端到端样例尚未实现（见 [M12-Acceptance-Report-v0.1](M12-Acceptance-Report-v0.1.md)）
 >
 > 上游：[引擎大改方案 v0.1](../GloamingLegend-Overhaul-Plan-v0.1.md) §4.3、[ADR-051](../adr/ADR-051-Overhaul-Plan-Decisions.md)（D25/D26/D27）、[ADR-053](../adr/ADR-053-Scene-Schema-V2.md)
 
@@ -27,4 +27,4 @@
 - `pbr-bake` 2K 贴图烘焙、`splat-import`（`.spz`/`.ply` 资产化 + 预算）未实现。
 - 真实 BlenderNeRF 插件下载/安装（当前 `nerf-capture` 为内置环绕相机采集，输出 NeRF 兼容 transforms 格式；BlenderNeRF SOF/TTC/COS 高级模式待接入）。
 - 3DGS 训练（外部 CUDA 工具链）与 splat 渲染。
-- `pbr-bake` 2K 贴图与 `hdri-export` 的无头 Blender 实跑验收。
+- `pbr-bake` 2K 贴图烘焙；`hdri-export` 与 `nerf-capture` 已用真实 Blender 4.5.10 无头实跑（见验收报告），CI 步骤 `Blender capture recipes (M12)` 覆盖。
