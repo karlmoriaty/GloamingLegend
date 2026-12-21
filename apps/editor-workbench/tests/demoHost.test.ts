@@ -229,6 +229,44 @@ describe("DemoHost", () => {
     expect(host.handle({ id: 5, type: "audit.list", limit: 0 }).error?.code).toBe(ErrorCodes.invalidArguments);
   });
 
+  it("moves animation keyframes and trims clip ranges", () => {
+    const host = new DemoHost();
+    const moved = okSnapshot(host, {
+      type: "command.execute",
+      command: "moveAnimationKeyframe",
+      args: { clipId: "lamp-pulse", trackIndex: 0, keyframeIndex: 1, newTime: 3 },
+    });
+    expect(moved.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([0, 3, 4]);
+
+    const badTime = host.handle({
+      id: 1,
+      type: "command.execute",
+      command: "moveAnimationKeyframe",
+      args: { clipId: "lamp-pulse", trackIndex: 0, keyframeIndex: 0, newTime: 9 },
+    });
+    expect(badTime.error?.code).toBe(ErrorCodes.invalidArguments);
+
+    const trimmed = okSnapshot(host, {
+      type: "command.execute",
+      command: "setAnimationClipRange",
+      args: { clipId: "lamp-pulse", start: 1, end: 4 },
+    });
+    expect(trimmed.animations[0].duration).toBe(3);
+    expect(trimmed.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([2, 3]);
+
+    const badRange = host.handle({
+      id: 2,
+      type: "command.execute",
+      command: "setAnimationClipRange",
+      args: { clipId: "lamp-pulse", start: 2, end: 2 },
+    });
+    expect(badRange.error?.code).toBe(ErrorCodes.invalidArguments);
+    expect(
+      host.handle({ id: 3, type: "command.execute", command: "setAnimationClipRange", args: { clipId: "missing", start: 0, end: 1 } }).error
+        ?.code,
+    ).toBe(ErrorCodes.commandFailed);
+  });
+
   it("marks saves and reports stable error codes", () => {
     const host = new DemoHost();
     okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });

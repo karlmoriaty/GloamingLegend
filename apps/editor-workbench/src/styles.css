@@ -267,7 +267,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px s
 .timeline-track { display: grid; grid-template-columns: 162px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 4px; }
 .timeline-track-name { font: 9px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-lane { position: relative; height: 16px; border: 1px solid var(--line); background: repeating-linear-gradient(90deg, rgba(233, 229, 218, 0.05) 0 1px, transparent 1px 64px); }
-.timeline-key { position: absolute; top: 50%; width: 7px; height: 7px; background: var(--amber); transform: translate(-50%, -50%) rotate(45deg); }
+.timeline-key { position: absolute; top: 50%; width: 7px; height: 7px; border: 0; padding: 0; background: var(--amber); transform: translate(-50%, -50%) rotate(45deg); cursor: pointer; }
+.timeline-key.is-selected { background: var(--paper); box-shadow: 0 0 0 2px var(--amber); }
+.timeline-clip-head .mini-button { margin-left: auto; }
+.timeline-editor { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); background: var(--panel-raised); font-size: 10px; }
+.timeline-editor label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.num-input { height: 18px; width: 62px; padding: 0 4px; border: 1px solid var(--line); background: var(--panel); color: var(--paper); font: 9px var(--mono); }
 .blender-view { display: flex; flex-direction: column; gap: 8px; }
 .blender-head { display: flex; flex-direction: column; gap: 2px; }
 .blender-head strong { font-size: 12px; }

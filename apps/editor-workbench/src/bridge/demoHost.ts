@@ -86,6 +86,14 @@ function requireNumber(value: unknown, field: string): number {
   return value;
 }
 
+function requireInteger(value: unknown, field: string): number {
+  const parsed = requireNumber(value, field);
+  if (!Number.isInteger(parsed)) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是整数`);
+  }
+  return parsed;
+}
+
 function nullableNumber(value: unknown, field: string): number | null {
   if (value === null || value === undefined) return null;
   return requireNumber(value, field);
@@ -647,9 +655,50 @@ export class DemoHost {
         this.selectedId = newId;
         return;
       }
+      case "moveAnimationKeyframe": {
+        const clip = this.requireClip(requireString(args.clipId, "clipId"));
+        const trackIndex = requireInteger(args.trackIndex, "trackIndex");
+        const keyframeIndex = requireInteger(args.keyframeIndex, "keyframeIndex");
+        const newTime = requireNumber(args.newTime, "newTime");
+        const track = clip.tracks[trackIndex];
+        if (!track) throw new HostError(ErrorCodes.invalidArguments, `轨道索引 ${trackIndex} 超出范围`);
+        const keyframe = track.keyframes[keyframeIndex];
+        if (!keyframe) throw new HostError(ErrorCodes.invalidArguments, `关键帧索引 ${keyframeIndex} 超出范围`);
+        if (newTime < 0 || newTime > clip.duration) {
+          throw new HostError(ErrorCodes.invalidArguments, "关键帧时间必须在片段时长范围内");
+        }
+        keyframe.time = newTime;
+        track.keyframes.sort((left, right) => left.time - right.time);
+        return;
+      }
+      case "setAnimationClipRange": {
+        const clip = this.requireClip(requireString(args.clipId, "clipId"));
+        const start = requireNumber(args.start, "start");
+        const end = requireNumber(args.end, "end");
+        if (start < 0 || end <= start || end > clip.duration) {
+          throw new HostError(ErrorCodes.invalidArguments, "裁剪范围必须满足 0 ≤ start < end ≤ duration");
+        }
+        clip.tracks = clip.tracks
+          .map((track) => ({
+            ...track,
+            keyframes: track.keyframes
+              .filter((keyframe) => keyframe.time >= start - 1e-9 && keyframe.time <= end + 1e-9)
+              .map((keyframe) => ({ ...keyframe, time: keyframe.time - start }))
+              .sort((left, right) => left.time - right.time),
+          }))
+          .filter((track) => track.keyframes.length >= 2);
+        clip.duration = end - start;
+        return;
+      }
       default:
         throw new HostError(ErrorCodes.unknownCommand, `未知命令 '${command}'`);
     }
+  }
+
+  private requireClip(clipId: string): AnimationClipDto {
+    const clip = this.document.animations.find((item) => item.id === clipId);
+    if (!clip) throw new HostError(ErrorCodes.commandFailed, `动画片段 '${clipId}' 不存在`);
+    return clip;
   }
 
   private parseNewNode(input: Record<string, unknown>, parentId: string | null): DemoNode {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import type { AnimationClipDto, AnimationKeyframeDto } from "../bridge/protocol";
 import type { BottomTabId } from "../state/workbench";
 import { useWorkbench } from "../state/injection";
 
@@ -10,6 +11,52 @@ const ui = computed(() => store.state.ui);
 const snapshot = computed(() => store.state.snapshot);
 const logs = computed(() => ui.value.logs);
 const animations = computed(() => snapshot.value?.animations ?? []);
+
+const selectedKeyframe = ref<{ clipId: string; trackIndex: number; keyframeIndex: number; duration: number } | null>(null);
+const keyframeTime = ref(0);
+const rangeClipId = ref<string | null>(null);
+const rangeStart = ref(0);
+const rangeEnd = ref(0);
+
+function selectKeyframe(clip: AnimationClipDto, trackIndex: number, keyframeIndex: number, keyframe: AnimationKeyframeDto): void {
+  selectedKeyframe.value = { clipId: clip.id, trackIndex, keyframeIndex, duration: clip.duration };
+  keyframeTime.value = Math.round(keyframe.time * 1000) / 1000;
+  rangeClipId.value = null;
+}
+
+async function applyKeyframeTime(): Promise<void> {
+  const target = selectedKeyframe.value;
+  if (!target) return;
+  const ok = await store.execute(
+    "moveAnimationKeyframe",
+    {
+      clipId: target.clipId,
+      trackIndex: target.trackIndex,
+      keyframeIndex: target.keyframeIndex,
+      newTime: Number(keyframeTime.value),
+    },
+    `移动关键帧 ${target.clipId}[${target.trackIndex}:${target.keyframeIndex}]`,
+  );
+  if (ok) selectedKeyframe.value = null;
+}
+
+function openClipRange(clip: AnimationClipDto): void {
+  rangeClipId.value = clip.id;
+  rangeStart.value = 0;
+  rangeEnd.value = clip.duration;
+  selectedKeyframe.value = null;
+}
+
+async function applyClipRange(): Promise<void> {
+  const clipId = rangeClipId.value;
+  if (!clipId) return;
+  const ok = await store.execute(
+    "setAnimationClipRange",
+    { clipId, start: Number(rangeStart.value), end: Number(rangeEnd.value) },
+    `裁剪动画 ${clipId}`,
+  );
+  if (ok) rangeClipId.value = null;
+}
 
 interface ProblemRow {
   key: string;
@@ -147,7 +194,14 @@ function tabBadge(id: BottomTabId): number | null {
             <header class="timeline-clip-head">
               <strong>{{ clip.name }}</strong>
               <span class="mono">{{ clip.id }} · {{ clip.duration.toFixed(2) }}s · {{ clip.tracks.length }} 轨 · {{ clip.tracks.reduce((total, track) => total + track.keyframes.length, 0) }} 关键帧</span>
+              <button type="button" class="mini-button" :data-testid="`clip-range-${clip.id}`" @click="openClipRange(clip)">裁剪范围</button>
             </header>
+            <div v-if="rangeClipId === clip.id" class="timeline-editor" data-testid="clip-range-editor">
+              <span class="mono">裁剪 {{ clip.id }}：</span>
+              <label>起点(s) <input v-model.number="rangeStart" type="number" class="num-input" data-testid="clip-range-start" min="0" :max="clip.duration" step="0.1" /></label>
+              <label>终点(s) <input v-model.number="rangeEnd" type="number" class="num-input" data-testid="clip-range-end" min="0" :max="clip.duration" step="0.1" /></label>
+              <button type="button" class="mini-button is-primary" data-testid="clip-range-apply" @click="applyClipRange()">应用裁剪</button>
+            </div>
             <div class="timeline-ruler" aria-hidden="true">
               <span>0.0s</span>
               <span>{{ (clip.duration / 2).toFixed(1) }}s</span>
@@ -156,17 +210,43 @@ function tabBadge(id: BottomTabId): number | null {
             <div v-for="(track, trackIndex) in clip.tracks" :key="`${clip.id}-${trackIndex}`" class="timeline-track">
               <span class="timeline-track-name">{{ track.nodeId }} · {{ track.property }}</span>
               <div class="timeline-lane">
-                <span
+                <button
                   v-for="(keyframe, keyframeIndex) in track.keyframes"
                   :key="keyframeIndex"
+                  type="button"
                   class="timeline-key"
+                  :class="{
+                    'is-selected':
+                      selectedKeyframe?.clipId === clip.id &&
+                      selectedKeyframe.trackIndex === trackIndex &&
+                      selectedKeyframe.keyframeIndex === keyframeIndex,
+                  }"
                   :data-testid="`timeline-key-${clip.id}-${trackIndex}-${keyframeIndex}`"
                   :style="{ left: keyframeLeft(keyframe.time, clip.duration) }"
                   :title="`${keyframe.time}s · [${keyframe.value.join(', ')}]`"
-                ></span>
+                  @click="selectKeyframe(clip, trackIndex, keyframeIndex, keyframe)"
+                ></button>
               </div>
             </div>
           </section>
+          <div v-if="selectedKeyframe" class="timeline-editor" data-testid="keyframe-editor">
+            <span class="mono">
+              {{ selectedKeyframe.clipId }} · 轨 {{ selectedKeyframe.trackIndex }} · 关键帧 {{ selectedKeyframe.keyframeIndex }}
+            </span>
+            <label>
+              时间(s)
+              <input
+                v-model.number="keyframeTime"
+                type="number"
+                class="num-input"
+                data-testid="keyframe-time"
+                min="0"
+                :max="selectedKeyframe.duration"
+                step="0.1"
+              />
+            </label>
+            <button type="button" class="mini-button is-primary" data-testid="keyframe-apply" @click="applyKeyframeTime()">应用时间</button>
+          </div>
         </template>
         <p v-else class="panel-empty" data-testid="timeline-empty">当前场景没有动画片段（SceneDocument.Animations 为空）。</p>
       </div>

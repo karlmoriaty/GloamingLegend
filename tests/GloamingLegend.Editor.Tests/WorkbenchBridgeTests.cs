@@ -409,6 +409,43 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void AnimationCommandsMoveKeyframesAndTrimClipRange()
+    {
+        var (_, _, bridge) = Create();
+        var moved = Ok(bridge, Command(1, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":1,\"newTime\":3}"));
+        var clip = moved.GetProperty("animations")[0];
+        var keyframes = clip.GetProperty("tracks")[0].GetProperty("keyframes");
+        Assert.Equal([0, 3], keyframes.EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+        Assert.Equal(1, moved.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var outOfRange = Error(bridge, Command(2, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":1,\"newTime\":5}"));
+        Assert.Equal("GLW1004", outOfRange.GetProperty("code").GetString());
+        var missing = Error(bridge, Command(3, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":0}"));
+        Assert.Equal("GLW1004", missing.GetProperty("code").GetString());
+
+        var trimmed = Ok(bridge, Command(4, "setAnimationClipRange", "{\"clipId\":\"lamp-pulse\",\"start\":1,\"end\":4}"));
+        var trimmedClip = trimmed.GetProperty("animations")[0];
+        Assert.Equal(3, trimmedClip.GetProperty("duration").GetDouble());
+        // [1, 4] keeps only the 3s keyframe, so the track drops below two keyframes.
+        Assert.Equal(0, trimmedClip.GetProperty("tracks").GetArrayLength());
+
+        var badRange = Error(bridge, Command(5, "setAnimationClipRange", "{\"clipId\":\"lamp-pulse\",\"start\":2,\"end\":2}"));
+        Assert.Equal("GLW1004", badRange.GetProperty("code").GetString());
+
+        var undone = Ok(bridge, "{\"id\":6,\"type\":\"edit.undo\"}");
+        var restored = undone.GetProperty("animations")[0];
+        Assert.Equal(4, restored.GetProperty("duration").GetDouble());
+        var restoredKeyframes = restored.GetProperty("tracks")[0].GetProperty("keyframes");
+        Assert.Equal([0, 3], restoredKeyframes.EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+        var undoneAgain = Ok(bridge, "{\"id\":7,\"type\":\"edit.undo\"}");
+        Assert.Equal([0, 4], undoneAgain.GetProperty("animations")[0].GetProperty("tracks")[0].GetProperty("keyframes")
+            .EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

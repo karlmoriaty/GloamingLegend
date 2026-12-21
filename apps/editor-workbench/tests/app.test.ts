@@ -162,6 +162,32 @@ describe("App shell", () => {
     expect(store.state.ui.bottomTab).toBe("problems");
   });
 
+  it("edits keyframes and trims clip ranges from the timeline panel", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="tab-timeline"]').trigger("click");
+    await wrapper.find('[data-testid="timeline-key-lamp-pulse-0-1"]').trigger("click");
+    expect(wrapper.find('[data-testid="keyframe-editor"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="keyframe-time"]').setValue("3");
+    await wrapper.find('[data-testid="keyframe-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([0, 3, 4]);
+    expect(wrapper.find('[data-testid="keyframe-editor"]').exists()).toBe(false);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("移动关键帧 lamp-pulse[0:1]"))).toBe(true);
+
+    await wrapper.find('[data-testid="clip-range-lamp-pulse"]').trigger("click");
+    expect(wrapper.find('[data-testid="clip-range-editor"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="clip-range-start"]').setValue("1");
+    await wrapper.find('[data-testid="clip-range-end"]').setValue("4");
+    await wrapper.find('[data-testid="clip-range-apply"]').trigger("click");
+    await settle();
+    const clip = store.state.snapshot?.animations[0];
+    expect(clip?.duration).toBe(3);
+    expect(clip?.tracks).toHaveLength(1);
+    expect(clip?.tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([2, 3]);
+    expect(wrapper.find('[data-testid="clip-range-editor"]').exists()).toBe(false);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("裁剪动画 lamp-pulse"))).toBe(true);
+  });
+
   it("creates and restores snapshots and shows command audit from the bottom panel", async () => {
     const { store, wrapper } = await mountWorkbench();
     await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");

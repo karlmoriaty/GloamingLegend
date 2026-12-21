@@ -218,7 +218,9 @@ export type WorkbenchCommandName =
   | "addNode"
   | "deleteNode"
   | "duplicateNode"
-  | "applyLightingPreset";
+  | "applyLightingPreset"
+  | "moveAnimationKeyframe"
+  | "setAnimationClipRange";
 
 export type WorkbenchRequestPayload =
   | { type: "workbench.hello"; protocolVersion: number }
