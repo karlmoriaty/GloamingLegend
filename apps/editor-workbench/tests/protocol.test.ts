@@ -5,6 +5,7 @@ import { BridgeError, WorkbenchClient, type HostTransport } from "../src/bridge/
 import {
   ErrorCodes,
   VIEWER_SOURCE,
+  isHostEvent,
   isViewerMessage,
   isWorkbenchResponse,
   viewerCommand,
@@ -57,6 +58,13 @@ describe("workbench protocol guards", () => {
 
   it("keeps the protocol version constant", () => {
     expect(WORKBENCH_PROTOCOL_VERSION).toBe(1);
+  });
+
+  it("recognizes host push events", () => {
+    expect(isHostEvent({ type: "event", event: "scene.loaded" })).toBe(true);
+    expect(isHostEvent({ type: "event" })).toBe(false);
+    expect(isHostEvent({ id: 1, ok: true })).toBe(false);
+    expect(isHostEvent(null)).toBe(false);
   });
 });
 
@@ -111,6 +119,31 @@ describe("WorkbenchClient", () => {
     };
     const client = new WorkbenchClient(transport);
     await expect(client.request({ type: "scene.snapshot" })).resolves.toBe("fresh");
+    client.dispose();
+  });
+
+  it("delivers host events to listeners without resolving pending requests", async () => {
+    const listeners = new Set<(message: unknown) => void>();
+    const transport: HostTransport = {
+      kind: "demo",
+      send: (message) => {
+        const id = (message as { id: number }).id;
+        queueMicrotask(() => {
+          for (const listener of listeners) listener({ type: "event", event: "scene.loaded" });
+          for (const listener of listeners) listener({ id, ok: true, result: "done" });
+        });
+      },
+      subscribe: (handler) => {
+        listeners.add(handler);
+        return () => listeners.delete(handler);
+      },
+    };
+    const client = new WorkbenchClient(transport);
+    const events: string[] = [];
+    const stop = client.onEvent((event) => events.push(event.event));
+    await expect(client.request({ type: "scene.snapshot" })).resolves.toBe("done");
+    expect(events).toEqual(["scene.loaded"]);
+    stop();
     client.dispose();
   });
 

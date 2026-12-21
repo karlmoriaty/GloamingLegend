@@ -23,12 +23,16 @@
     <ItemGroup>
       <_CliPayload Include="$(MSBuildProjectDirectory)\..\..\src\GloamingLegend.Cli\bin\$(Configuration)\net10.0\**\*.*" />
       <_ViewerPayload Include="$(MSBuildProjectDirectory)\..\interior-viewer\dist\**\*.*" />
+      <_WorkbenchPayload Include="$(MSBuildProjectDirectory)\..\editor-workbench\dist\**\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(_CliPayload)"
           DestinationFiles="@(_CliPayload->'$(TargetDir)cli\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(_ViewerPayload)"
           DestinationFiles="@(_ViewerPayload->'$(TargetDir)web\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_WorkbenchPayload)"
+          DestinationFiles="@(_WorkbenchPayload->'$(TargetDir)workbench\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

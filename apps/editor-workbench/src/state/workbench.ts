@@ -45,6 +45,7 @@ export interface WorkbenchUiState {
   lockedNodeIds: string[];
   logs: LogEntry[];
   viewerReady: boolean;
+  viewerReloadKey: number;
   viewerStats: ViewerStats | null;
   backend: string | null;
   viewerError: string | null;
@@ -124,6 +125,7 @@ function createInitialUi(): WorkbenchUiState {
     lockedNodeIds: [],
     logs: [],
     viewerReady: false,
+    viewerReloadKey: 0,
     viewerStats: null,
     backend: null,
     viewerError: null,
@@ -145,6 +147,14 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
   let viewerPoster: ViewerPoster | null = null;
   let logCounter = 1;
   let lastSelectionPushed: string | null = null;
+
+  client.onEvent((event) => {
+    if (event.event === "scene.loaded") {
+      log("info", "场景已重新加载");
+      state.ui.viewerReloadKey += 1;
+      void runSnapshotRequest({ type: "scene.snapshot" }, "刷新场景失败");
+    }
+  });
 
   function log(level: LogEntry["level"], text: string): void {
     state.ui.logs.push({ id: logCounter++, time: timestamp(), level, text });
@@ -218,9 +228,15 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
       state.ui.connected = true;
       state.ui.demo = resolvedTransport.kind === "demo";
       log("info", `工作台已连接 ${hello.host} · 协议 v${hello.protocolVersion}`);
-      const snapshot = await client.request<WorkbenchSnapshot>({ type: "scene.snapshot" });
-      applySnapshot(snapshot);
-      syncViewer();
+      try {
+        const snapshot = await client.request<WorkbenchSnapshot>({ type: "scene.snapshot" });
+        applySnapshot(snapshot);
+        state.ui.banner = null;
+        syncViewer();
+      } catch (error) {
+        // The host may still be compiling the first scene; scene.loaded will trigger a refresh.
+        log("warn", `场景快照暂不可用（${describeError(error)}）`);
+      }
     } catch (error) {
       state.ui.connected = false;
       handleError(error, "连接宿主失败");

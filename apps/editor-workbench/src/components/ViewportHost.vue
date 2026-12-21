@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
         </div>
         <p class="demo-note">DEMO VIEWPORT · 宿主接入后由 interior-viewer 提供 WebGPU / WebGL2 保真视口</p>
       </div>
-      <iframe v-else ref="frame" class="viewport-frame" :src="viewerUrl" title="保真视口"></iframe>
+      <iframe v-else ref="frame" :key="ui.viewerReloadKey" class="viewport-frame" :src="viewerUrl" title="保真视口"></iframe>
       <div class="viewport-hud hud-tl">
         <span class="hud-strong">{{ modeLabel }}</span>
         <span>{{ spaceLabel }}坐标</span>

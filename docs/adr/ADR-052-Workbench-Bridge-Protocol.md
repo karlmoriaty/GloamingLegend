@@ -45,13 +45,21 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     工作台 → 视口消息 `{ source: "gloaming-workbench", command, ... }`，
     视口 → 工作台消息 `{ source: "gloaming-viewer", type, ... }`（沿用 M10 开工前
     已有实现）；`transform-commit` 经桥接转发为 `setNodeTransform` 命令。
+11. **宿主事件推送（M10-B）**：宿主可发送无 `id` 的单向消息
+    `{ type: "event", event: "scene.loaded" }`；工作台收到后刷新快照并重载视口 iframe。
+    首次快照在场景尚未构建完成时返回 `GLW1005` 属正常竞态：工作台保持“已连接”，
+    仅记录 warn，待 `scene.loaded` 后自动恢复。
+12. **宿主接入（M10-B）**：Desktop `--workbench` 模式以两个虚拟主机映射加载工作台
+    （`workbench.gloaming.local`）与内嵌视口（`workbench-viewer.gloaming.local`），
+    保存回调复用 `DesignerWriter.Write`；`LoadModel` 成功后 `MarkSaved()` 并推送
+    `scene.loaded`。
 
 ## 后果
 
-- 工作台与宿主解耦：前端可在浏览器中用演示宿主独立开发/测试（68 个 Vitest），
+- 工作台与宿主解耦：前端可在浏览器中用演示宿主独立开发/测试（72 个 Vitest），
   C# 侧可用 xUnit 直接驱动 `WorkbenchBridge`（12 个测试），无需 WPF / WebView2。
-- Desktop 宿主切换（M10-B）只需：加载 `apps/editor-workbench/dist`、把
-  `WorkbenchBridge.Handle` 接到 WebView2 消息、注入保存回调与真实 SceneDocument。
+- Desktop 宿主已接线（M10-B）：`--workbench` 独立宿主模式已通过冒烟；旧 WPF 壳保留为
+  默认路径，M10-D 迁移测试后再切换默认。
 - 协议新增请求/命令需递增 `protocolVersion` 或向后兼容扩展，并在本 ADR 登记。
 - 已知边界：视口仍以 iframe 承载（与 D22「同处一个 DOM」的终态尚有差距，M10-C
   评估将视口直接并入工作台）；Designer opaque 节点仅按 `node.Opaque` 投影，

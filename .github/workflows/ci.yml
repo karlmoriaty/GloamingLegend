@@ -212,10 +212,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build | Tee-Object artifacts/viewer-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Editor workbench typecheck, tests and build (M10-A)
+      - name: Editor workbench typecheck, tests and build (M10)
         shell: pwsh
         run: |
           npm ci --prefix apps/editor-workbench
@@ -225,6 +223,12 @@ jobs:
           npm --prefix apps/editor-workbench test | Tee-Object artifacts/workbench-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm --prefix apps/editor-workbench run build | Tee-Object artifacts/workbench-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Desktop shell
+        shell: pwsh
+        run: |
+          dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Runtime unit tests and WebGL2/WebGPU backend smoke
@@ -437,6 +441,28 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Desktop editor smoke failed with exit code $($process.ExitCode)." }
           if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS editor ready")) {
             throw "Desktop editor smoke did not report PASS editor ready."
+          }
+          Get-Content $log
+
+      - name: Desktop workbench smoke (M10-B)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m10 | Out-Null
+          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
+          $log = "artifacts/m10/workbench-smoke.log"
+          $process = Start-Process -FilePath $exe -ArgumentList @(
+            "--scene", "samples/InteriorScene/interior.scene.cs",
+            "--output", "artifacts/m10/workbench-preview/interior.glb",
+            "--model-output", "artifacts/m10/workbench-preview/interior.model.json",
+            "--workbench-smoke", "--smoke-log", $log
+          ) -PassThru
+          if (-not $process.WaitForExit(150000)) {
+            $process.Kill()
+            throw "Desktop workbench smoke timed out."
+          }
+          if ($process.ExitCode -ne 0) { throw "Desktop workbench smoke failed with exit code $($process.ExitCode)." }
+          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS workbench ready")) {
+            throw "Desktop workbench smoke did not report PASS workbench ready."
           }
           Get-Content $log
 

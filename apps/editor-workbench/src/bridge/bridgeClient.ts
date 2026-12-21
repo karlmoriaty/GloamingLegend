@@ -1,6 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
-import { isWorkbenchResponse, type HelloResult, type WorkbenchRequestPayload, type WorkbenchResponse } from "./protocol";
+import { isHostEvent, isWorkbenchResponse, type HelloResult, type HostEvent, type WorkbenchRequestPayload, type WorkbenchResponse } from "./protocol";
 
 export interface HostTransport {
   readonly kind: "webview2" | "demo";
@@ -28,6 +28,7 @@ export class WorkbenchClient {
   private readonly transport: HostTransport;
   private readonly timeoutMs: number;
   private readonly pending = new Map<number, PendingRequest>();
+  private readonly eventListeners = new Set<(event: HostEvent) => void>();
   private nextId = 1;
   private closed = false;
   private readonly unsubscribe: () => void;
@@ -36,6 +37,11 @@ export class WorkbenchClient {
     this.transport = transport;
     this.timeoutMs = timeoutMs;
     this.unsubscribe = transport.subscribe((message) => this.handleMessage(message));
+  }
+
+  onEvent(listener: (event: HostEvent) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
   }
 
   request<T>(payload: WorkbenchRequestPayload): Promise<T> {
@@ -65,6 +71,7 @@ export class WorkbenchClient {
     if (this.closed) return;
     this.closed = true;
     this.unsubscribe();
+    this.eventListeners.clear();
     for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer);
       entry.reject(new BridgeError("GLW0001", "The bridge client was disposed."));
@@ -73,6 +80,10 @@ export class WorkbenchClient {
   }
 
   private handleMessage(message: unknown): void {
+    if (isHostEvent(message)) {
+      for (const listener of this.eventListeners) listener(message);
+      return;
+    }
     if (!isWorkbenchResponse(message)) return;
     const response = message as WorkbenchResponse;
     const entry = this.pending.get(response.id);

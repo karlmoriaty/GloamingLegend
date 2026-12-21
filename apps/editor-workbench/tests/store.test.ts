@@ -1,6 +1,7 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
+import type { HostTransport } from "../src/bridge/bridgeClient";
 import { createDemoTransport } from "../src/bridge/demoHost";
 import { createWorkbenchStore, type ViewerPoster } from "../src/state/workbench";
 
@@ -182,6 +183,72 @@ describe("workbench store", () => {
     expect(store.state.ui.banner).toContain("GLW1004");
     store.dismissBanner();
     expect(store.state.ui.banner).toBeNull();
+    store.dispose();
+  });
+
+  it("stays connected when the host has no scene yet and refreshes after scene.loaded", async () => {
+    const inner = createDemoTransport();
+    const handlers = new Set<(message: unknown) => void>();
+    let failFirstSnapshot = true;
+    const transport: HostTransport = {
+      kind: "demo",
+      send: (message) => {
+        const record = message as { id: number; type: string };
+        if (record.type === "scene.snapshot" && failFirstSnapshot) {
+          failFirstSnapshot = false;
+          const response = { id: record.id, ok: false, error: { code: "GLW1005", message: "当前没有已加载的场景。" } };
+          queueMicrotask(() => {
+            for (const handler of handlers) handler(response);
+          });
+          return;
+        }
+        inner.send(message);
+      },
+      subscribe: (handler) => {
+        handlers.add(handler);
+        const unsubscribe = inner.subscribe(handler);
+        return () => {
+          handlers.delete(handler);
+          unsubscribe();
+        };
+      },
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    expect(store.state.ui.connected).toBe(true);
+    expect(store.state.snapshot).toBeNull();
+    expect(store.state.ui.logs.some((entry) => entry.level === "warn" && entry.text.includes("GLW1005"))).toBe(true);
+
+    for (const handler of handlers) handler({ type: "event", event: "scene.loaded" });
+    await settle();
+    expect(store.state.ui.connected).toBe(true);
+    expect(store.state.snapshot?.nodeCount).toBe(8);
+    store.dispose();
+  });
+
+  it("refreshes the snapshot and reloads the viewer on host scene.loaded events", async () => {
+    const inner = createDemoTransport();
+    const handlers = new Set<(message: unknown) => void>();
+    const transport: HostTransport = {
+      kind: "demo",
+      send: (message) => inner.send(message),
+      subscribe: (handler) => {
+        handlers.add(handler);
+        const unsubscribe = inner.subscribe(handler);
+        return () => {
+          handlers.delete(handler);
+          unsubscribe();
+        };
+      },
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    const before = store.state.ui.logs.length;
+    for (const handler of handlers) handler({ type: "event", event: "scene.loaded" });
+    await settle();
+    expect(store.state.ui.viewerReloadKey).toBe(1);
+    expect(store.state.ui.logs.slice(before).some((entry) => entry.text.includes("场景已重新加载"))).toBe(true);
+    expect(store.state.snapshot?.nodeCount).toBe(8);
     store.dispose();
   });
 

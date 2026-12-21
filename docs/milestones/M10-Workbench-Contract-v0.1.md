@@ -1,6 +1,6 @@
-# M10 编辑器工作台 v2 契约 v0.1（M10-A 已实现）
+# M10 编辑器工作台 v2 契约 v0.1（M10-A / M10-B 已实现）
 
-> 状态：**进行中** —— M10-A（前端工程骨架 + 消息桥）已实现；M10-B–E 待做
+> 状态：**进行中** —— M10-A（前端工程骨架 + 消息桥）与 M10-B（Desktop 薄宿主接线 + 冒烟）已实现；M10-C–E 待做
 > 上游：引擎改造方案 v0.1 §4.1、ADR-051（D22）、ADR-052（工作台消息桥）
 > 分支：`feat/m10-editor-workbench`
 > 估算：M10 全量 40–60 人天（方案 v0.1 切片表）
@@ -9,8 +9,8 @@
 
 | 切片 | 内容 | 状态 |
 | --- | --- | --- |
-| **M10-A** | `apps/editor-workbench`（Vue 3 + TS + Vite）骨架、桥接协议 v1、C# `WorkbenchBridge`、Editor 测试与前端测试 | **已完成**（本契约） |
-| M10-B | Desktop 薄宿主接线：WebView2 加载工作台、桥接真实 `SceneDocumentStore` / 命令总线 / 保存/快照、`--workbench-smoke` | 待做 |
+| **M10-A** | `apps/editor-workbench`（Vue 3 + TS + Vite）骨架、桥接协议 v1、C# `WorkbenchBridge`、Editor 测试与前端测试 | **已完成**（2026-12-21） |
+| **M10-B** | Desktop 薄宿主接线：`--workbench` / `--workbench-smoke`、WebView2 加载工作台 + 双虚拟主机映射、桥接真实 `SceneDocumentStore` / 命令总线 / DesignerWriter 保存回调、`scene.loaded` 事件与视口重载 | **已完成**（2026-12-21，冒烟 PASS） |
 | M10-C | 面板完整化：视口同 DOM 评估、Timeline 数据、Content Drawer 资产拖入、Blender 作业 / Problems 真实数据、命令面板全量命令 | 待做 |
 | M10-D | 旧 M3–M5 编辑器测试迁移到新层并全绿；禁用入口清零；右键 / 拖拽 / 快捷键清单 100% | 待做 |
 | M10-E | 编辑器冒烟 PASS + 验收报告 `M10-Acceptance-Report-v0.1.md` | 待做 |
@@ -36,10 +36,30 @@ WPF 退为薄宿主；现有命令总线、SceneDocument、快照、Designer 写
   Editor xUnit 新增 12 个（合计 39/39）。
 - 文档：本契约、ADR-052、CHANGELOG；CI 新增工作台 typecheck/test/build 步骤。
 
+**做（M10-B）**：
+
+- `DesktopOptions` 新增 `--workbench`（工作台宿主模式）、`--workbench-smoke`、`--workbench-dir`
+  （默认 `<输出目录>/workbench`，缺 `index.html` 时显式报错）。
+- Desktop `MainWindow` 在 Workbench 模式下隐藏旧 WPF 壳，整窗托管 `Workbench` WebView2：
+  `workbench.gloaming.local` → `apps/editor-workbench/dist`，
+  `workbench-viewer.gloaming.local` → 预览 web 根（由 `--viewer` 资产复制而来）；
+  通过 `?viewer=https%3A%2F%2Fworkbench-viewer.gloaming.local%2Findex.html%3Fembed%3D1`
+  传入内嵌视口地址。
+- `WorkbenchBridge` 接真实 `SceneDocumentStore` / `EditorCommandBus`；`scene.save`
+  回调复用 `DesignerWriter.Write` + `DesignerFileInspector`，保存后刷新 WPF 壳状态与命令日志。
+- 场景构建完成（`LoadModel`）后 `MarkSaved()` 并推送宿主事件 `scene.loaded`；
+  工作台刷新快照并重载 iframe 视口（`viewerReloadKey`）。
+- 冒烟 `--workbench-smoke`：等待工作台连上 `gloaming-workbench-bridge` 且内嵌视口报告
+  WebGPU/WebGL2 → 在大纲点选首个可编辑节点 → 通过 Details 输入框重命名为 `<id>-smoke`
+  → 断言文档已改且 `dirty=true` → 点工具栏撤销 → 断言名称恢复且 `dirty=false` → 写 PASS 日志退出。
+- Desktop csproj `CopyPreviewPayload` 复制 `apps/editor-workbench/dist` 到输出 `workbench/`；
+  CI 把工作台构建提前到 Desktop 构建之前，并新增 `Desktop workbench smoke (M10-B)` 步骤。
+- Desktop 测试新增 2 个（`--workbench` 参数解析、缺失资产报错），共 13/13。
+
 **不做（留待后续切片）**：
 
-- 不替换 Desktop 当前的 WPF 编辑器壳（M10-B）。
-- 不迁移 M3–M5 编辑器测试（M10-D），不清理旧 WPF 禁用入口（M10-D）。
+- 不迁移 M3–M5 编辑器测试（M10-D），不清理旧 WPF 禁用入口（M10-D）；
+  旧 WPF 壳在非 `--workbench` 调用下仍为默认路径，直至 M10-D 切换默认并迁移测试。
 - 不接入真实 CLI 构建 / 截图 / 快照中心 / Designer 写回 / Blender 作业（M10-B/C）。
 - 不修改 Scene Schema、GLB 字节、runtime 与 viewer 渲染输出。
 
@@ -94,6 +114,17 @@ C# GloamingLegend.Editor.Workbench.WorkbenchBridge
   变换/复制/删除、addNode 基元与非法几何、灯光/相机/材质属性、环境与预设、
   保存回调、畸形请求错误码、空场景、校验失败回滚）。
 - 许可证清单与文档链接校验通过（`validate:license`、`validate:docs`）。
+
+### 5.1 M10-B 冒烟实测（2026-12-21）
+
+- `--workbench-smoke`：`PASS workbench ready nodes=10 selected=room editorReadyMs=4844 backend="WebGPU"`
+  （工作台 Vue 应用 → WebView2 消息桥 → `WorkbenchBridge` → 命令总线 → 快照回传 → DOM 渲染全链路；
+  内嵌 interior-viewer 在 WebView2 中报告 WebGPU）。
+- 旧 `--editor-smoke` 回归：`PASS editor ready opaque=1 editorReadyMs=2485 backend="webgpu" fallback=""`。
+- 工作台 Vitest 72/72（新增宿主事件 `scene.loaded`、无场景连接态、重载视口测试）；
+  Desktop xUnit 13/13。
+- 未在冒烟中触发 `scene.save`（避免改写仓库样例的 Designer 文件）；保存回调经代码接线，
+  留待 M10-D 用临时场景副本的保存冒烟覆盖。
 
 ## 6. 停止条件
 

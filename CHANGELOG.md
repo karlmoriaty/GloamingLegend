@@ -126,6 +126,8 @@
 - 新增工作台消息桥协议 v1 与前端客户端：`WorkbenchClient`（id 关联、15s 超时、错误码）、WebView2 传输回退、内置 `DemoHost` 演示宿主；工作台 Vitest 5 文件 68/68（协议/快捷键/演示宿主/状态仓库/App 集成）。
 - 新增 `GloamingLegend.Editor.Workbench`：`WorkbenchBridge`（hello/snapshot/select/command.execute/undo/redo/save，GLW1xxx/GLW2xxx/GLW7xxx 错误码，快照投影与脏状态）与 `WorkbenchCommandFactory`（10 个既有命令的 JSON 参数解析）；Editor 测试新增 12 个（39/39）；ADR-052 与 M10 工作台契约 v0.1（M10-A 已完成，M10-B–E 待做）。
 - CI 新增 Editor workbench typecheck / test / build 步骤；SPDX allowlist 加入工作台与桥接 30 个文件。
+- 新增 Desktop 工作台宿主模式 `--workbench` 与 `--workbench-smoke`：整窗 WebView2 托管 Vue 工作台（`workbench.gloaming.local`）并内嵌保真视口（`workbench-viewer.gloaming.local`），`WorkbenchBridge` 接真实 `SceneDocumentStore` / 命令总线，`scene.save` 回调复用 `DesignerWriter.Write`；场景构建完成后推送 `scene.loaded` 事件刷新快照并重载视口；Desktop csproj 复制 `apps/editor-workbench/dist` 到输出 `workbench/`；Desktop 测试新增 2 个（13/13）。
+- 工作台桥接新增宿主事件通道（`scene.loaded`）与视口重载（`viewerReloadKey`）；修复场景尚未构建完成时首次快照 `GLW1005` 导致连接态被误清的问题；工作台 Vitest 72/72；`--workbench-smoke` 实测 `PASS workbench ready nodes=10 selected=room editorReadyMs=4844 backend="WebGPU"`，旧 `--editor-smoke` 保持 PASS；CI 新增 Desktop workbench smoke 步骤并把工作台构建提前到 Desktop 构建之前；M10 契约与 ADR-052 更新。
 
 ### Fixed
 

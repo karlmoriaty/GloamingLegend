@@ -172,6 +172,18 @@ export interface WorkbenchResponse<T = unknown> {
   error?: WorkbenchError;
 }
 
+export interface HostEvent {
+  type: "event";
+  event: string;
+  [key: string]: unknown;
+}
+
+export function isHostEvent(data: unknown): data is HostEvent {
+  if (typeof data !== "object" || data === null) return false;
+  const record = data as Record<string, unknown>;
+  return record.type === "event" && typeof record.event === "string";
+}
+
 export const ErrorCodes = {
   invalidRequest: "GLW1001",
   unknownRequest: "GLW1002",
