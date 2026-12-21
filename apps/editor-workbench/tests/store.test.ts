@@ -1,0 +1,199 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import { createDemoTransport } from "../src/bridge/demoHost";
+import { createWorkbenchStore, type ViewerPoster } from "../src/state/workbench";
+
+async function settle(rounds = 6): Promise<void> {
+  for (let index = 0; index < rounds; index++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+async function connectedStore() {
+  const store = createWorkbenchStore(createDemoTransport());
+  await store.connect();
+  return store;
+}
+
+describe("workbench store", () => {
+  it("connects to the host and loads the scene snapshot", async () => {
+    const store = await connectedStore();
+    expect(store.state.ui.connected).toBe(true);
+    expect(store.state.ui.demo).toBe(true);
+    expect(store.state.hello?.protocolVersion).toBe(1);
+    expect(store.state.snapshot?.nodeCount).toBe(8);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("工作台已连接"))).toBe(true);
+    store.dispose();
+  });
+
+  it("selects nodes and updates details", async () => {
+    const store = await connectedStore();
+    await store.select("lamp");
+    expect(store.state.snapshot?.selection?.nodeId).toBe("lamp");
+    expect(store.state.snapshot?.selection?.light?.kind).toBe("point");
+    await store.select(null);
+    expect(store.state.snapshot?.selection).toBeNull();
+    store.dispose();
+  });
+
+  it("executes commands, undo and redo through shortcuts", async () => {
+    const store = await connectedStore();
+    await store.select("table");
+    expect(await store.execute("renameNode", { nodeId: "table", name: "desk" }, "重命名")).toBe(true);
+    expect(store.state.snapshot?.selection?.name).toBe("desk");
+    expect(store.state.snapshot?.history.dirty).toBe(true);
+
+    store.runShortcut("edit.undo");
+    await settle();
+    expect(store.state.snapshot?.selection?.name).toBe("table");
+
+    store.runShortcut("edit.redo");
+    await settle();
+    expect(store.state.snapshot?.selection?.name).toBe("desk");
+
+    store.runShortcut("edit.save");
+    await settle();
+    expect(store.state.snapshot?.history.dirty).toBe(false);
+    store.dispose();
+  });
+
+  it("places primitives, duplicates and deletes them", async () => {
+    const store = await connectedStore();
+    await store.addPrimitive("box");
+    expect(store.state.snapshot?.selection?.nodeId).toBe("box-1");
+    expect(store.state.snapshot?.selection?.geometry?.kind).toBe("box");
+
+    await store.addPrimitive("box");
+    expect(store.state.snapshot?.selection?.nodeId).toBe("box-2");
+
+    await store.select("box-1");
+    await store.duplicateSelected();
+    expect(store.state.snapshot?.selection?.nodeId).toBe("box-1-copy-1");
+
+    await store.deleteSelected();
+    expect(store.state.snapshot?.selection).toBeNull();
+    expect(store.state.snapshot?.nodeCount).toBe(10);
+    store.dispose();
+  });
+
+  it("protects opaque nodes from delete and duplicate", async () => {
+    const store = await connectedStore();
+    await store.select("room");
+    await store.deleteSelected();
+    await store.duplicateSelected();
+    expect(store.state.snapshot?.nodeCount).toBe(8);
+    expect(store.state.ui.logs.filter((entry) => entry.level === "warn").length).toBeGreaterThanOrEqual(2);
+    store.dispose();
+  });
+
+  it("tracked gizmo mode, snap, play and maximize transitions", async () => {
+    const store = await connectedStore();
+    const posted: Array<Record<string, unknown>> = [];
+    const poster: ViewerPoster = (command) => posted.push(command as unknown as Record<string, unknown>);
+    store.registerViewer(poster);
+
+    store.runShortcut("gizmo.rotate");
+    expect(store.state.ui.gizmoMode).toBe("rotate");
+    expect(posted.some((command) => command.command === "set-gizmo-mode" && command.mode === "rotate")).toBe(true);
+
+    store.setGizmoSpace("local");
+    expect(posted.some((command) => command.command === "set-gizmo-space" && command.space === "local")).toBe(true);
+
+    store.toggleSnap();
+    expect(store.state.ui.snapEnabled).toBe(true);
+    expect(posted.some((command) => command.command === "set-gizmo-snap" && command.snap === 0.25)).toBe(true);
+    store.setSnapStep(0.5);
+    expect(posted.some((command) => command.command === "set-gizmo-snap" && command.snap === 0.5)).toBe(true);
+
+    store.togglePlay();
+    expect(store.state.ui.playMode).toBe(true);
+    expect(posted.some((command) => command.command === "set-play-mode" && command.playing === true)).toBe(true);
+    store.togglePause();
+    expect(store.state.ui.playPaused).toBe(true);
+    store.runShortcut("play.exit");
+    expect(store.state.ui.playMode).toBe(false);
+    expect(store.state.ui.playPaused).toBe(false);
+
+    store.toggleMaximize();
+    expect(store.state.ui.viewportMaximized).toBe(true);
+    store.togglePalette(true);
+    expect(store.state.ui.paletteOpen).toBe(true);
+    store.dispose();
+  });
+
+  it("toggles visibility and lock state", async () => {
+    const store = await connectedStore();
+    const posted: Array<Record<string, unknown>> = [];
+    store.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+    store.toggleVisibility("table");
+    expect(store.isHidden("table")).toBe(true);
+    expect(posted.some((command) => command.command === "set-node-visibility" && command.visible === false)).toBe(true);
+    store.toggleVisibility("table");
+    expect(store.isHidden("table")).toBe(false);
+
+    store.toggleLock("table");
+    expect(store.isLocked("table")).toBe(true);
+    store.toggleLock("table");
+    expect(store.isLocked("table")).toBe(false);
+    store.dispose();
+  });
+
+  it("handles viewer events: ready, stats, pick and transform commit", async () => {
+    const store = await connectedStore();
+    const posted: Array<Record<string, unknown>> = [];
+    store.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgpu" });
+    expect(store.state.ui.viewerReady).toBe(true);
+    expect(store.state.ui.backend).toBe("webgpu");
+    expect(posted.some((command) => command.command === "set-selection")).toBe(true);
+
+    store.handleViewerMessage({
+      source: "gloaming-viewer",
+      type: "stats",
+      stats: { quality: "high", backend: "webgpu", fps: 60, frameTimeMs: 16.6, firstFrameMs: 100, drawCalls: 3, triangles: 542, geometries: 3, textures: 0, textureBytes: 0, animationTime: 0 },
+    });
+    expect(store.state.ui.viewerStats?.fps).toBe(60);
+    expect(store.state.ui.viewerStats?.drawCalls).toBe(3);
+
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "node-pick", nodeId: "table" });
+    await settle();
+    expect(store.state.snapshot?.selection?.nodeId).toBe("table");
+
+    store.handleViewerMessage({
+      source: "gloaming-viewer",
+      type: "transform-commit",
+      commit: { nodeId: "table", translation: [2, 0.5, -1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    });
+    await settle();
+    expect(store.state.snapshot?.selection?.transform.translation).toEqual([2, 0.5, -1]);
+    expect(store.state.snapshot?.history.undoCount).toBe(1);
+    store.dispose();
+  });
+
+  it("logs viewer errors and command failures without crashing", async () => {
+    const store = await connectedStore();
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-error", code: "GLR3001", message: "WebGPU unavailable" });
+    expect(store.state.ui.viewerError).toContain("GLR3001");
+    expect(store.state.ui.logs.some((entry) => entry.level === "error")).toBe(true);
+
+    await store.execute("setNodeTransform", { nodeId: "table", translation: [1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+    expect(store.state.ui.banner).toContain("GLW1004");
+    store.dismissBanner();
+    expect(store.state.ui.banner).toBeNull();
+    store.dispose();
+  });
+
+  it("updates world settings and node transforms", async () => {
+    const store = await connectedStore();
+    await store.updateWorld({ exposure: 1.25, toneMapping: "aces" });
+    expect(store.state.snapshot?.world.exposure).toBe(1.25);
+    expect(store.state.snapshot?.world.toneMapping).toBe("aces");
+
+    await store.select("table");
+    await store.updateNodeTransform("table", { translation: [1, 1, 1], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+    expect(store.state.snapshot?.selection?.transform.translation).toEqual([1, 1, 1]);
+    store.dispose();
+  });
+});

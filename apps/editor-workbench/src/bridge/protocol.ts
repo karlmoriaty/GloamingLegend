@@ -1,0 +1,227 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+
+export const WORKBENCH_PROTOCOL_VERSION = 1;
+export const WORKBENCH_SOURCE = "gloaming-workbench";
+export const VIEWER_SOURCE = "gloaming-viewer";
+
+export type NodeKind = "group" | "mesh" | "light" | "camera" | "anchor";
+export type GeometryKind = "box" | "plane" | "sphere" | "external";
+export type LightKind = "directional" | "point" | "spot";
+export type CameraKind = "perspective" | "orthographic";
+export type AlphaMode = "opaque" | "mask" | "blend";
+export type ToneMappingKind = "linear" | "aces" | "reinhard";
+export type GizmoMode = "select" | "translate" | "rotate" | "scale";
+export type GizmoSpace = "local" | "world";
+
+export interface WorkbenchError {
+  code: string;
+  message: string;
+}
+
+export interface HelloResult {
+  protocolVersion: number;
+  host: string;
+  capabilities: string[];
+}
+
+export interface WorkbenchTreeNode {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  opaque: boolean;
+  children: WorkbenchTreeNode[];
+}
+
+export interface MaterialDto {
+  id: string;
+  name: string;
+  baseColor: number[];
+  metallic: number;
+  roughness: number;
+  emissive: number[];
+  doubleSided: boolean;
+  alphaMode: AlphaMode;
+  alphaCutoff: number | null;
+}
+
+export interface GeometryDto {
+  kind: GeometryKind;
+  size: number[] | null;
+  radius: number | null;
+  segments: number | null;
+  assetId: string | null;
+  uri: string | null;
+  node: string | null;
+}
+
+export interface LightDto {
+  kind: LightKind;
+  color: number[];
+  intensity: number;
+  range: number | null;
+  innerConeAngle: number | null;
+  outerConeAngle: number | null;
+}
+
+export interface CameraDto {
+  kind: CameraKind;
+  aspectRatio: number | null;
+  yfov: number | null;
+  znear: number | null;
+  zfar: number | null;
+  xmag: number | null;
+  ymag: number | null;
+}
+
+export interface InspectorFieldDto {
+  id: string;
+  label: string;
+  value: string;
+  readOnly: boolean;
+}
+
+export interface InspectorSectionDto {
+  title: string;
+  fields: InspectorFieldDto[];
+}
+
+export interface TransformDto {
+  translation: number[];
+  rotation: number[];
+  scale: number[];
+}
+
+export interface SelectionDto {
+  nodeId: string;
+  name: string;
+  kind: NodeKind;
+  parentId: string | null;
+  opaque: boolean;
+  readOnly: boolean;
+  transform: TransformDto;
+  materialId: string | null;
+  material: MaterialDto | null;
+  geometry: GeometryDto | null;
+  light: LightDto | null;
+  camera: CameraDto | null;
+  tags: string[];
+  sections: InspectorSectionDto[];
+}
+
+export interface WorldSettingsDto {
+  backgroundColor: number[];
+  ambientColor: number[];
+  ambientIntensity: number;
+  toneMapping: ToneMappingKind;
+  exposure: number;
+  preset: string;
+}
+
+export interface HistoryDto {
+  undoCount: number;
+  redoCount: number;
+  capacity: number;
+  dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export interface SceneSummaryDto {
+  id: string;
+  name: string;
+  schemaVersion: number;
+}
+
+export interface WorkbenchSnapshot {
+  protocolVersion: number;
+  scene: SceneSummaryDto;
+  tree: WorkbenchTreeNode[];
+  nodeCount: number;
+  materials: MaterialDto[];
+  world: WorldSettingsDto;
+  selection: SelectionDto | null;
+  history: HistoryDto;
+}
+
+export type WorkbenchCommandName =
+  | "renameNode"
+  | "setNodeTransform"
+  | "setMaterialProperty"
+  | "setLightProperty"
+  | "setCameraProperty"
+  | "setEnvironment"
+  | "addNode"
+  | "deleteNode"
+  | "duplicateNode"
+  | "applyLightingPreset";
+
+export type WorkbenchRequestPayload =
+  | { type: "workbench.hello"; protocolVersion: number }
+  | { type: "scene.snapshot" }
+  | { type: "scene.select"; nodeId: string | null }
+  | { type: "command.execute"; command: WorkbenchCommandName; args: Record<string, unknown> }
+  | { type: "edit.undo" }
+  | { type: "edit.redo" }
+  | { type: "scene.save" };
+
+export interface WorkbenchResponse<T = unknown> {
+  id: number;
+  ok: boolean;
+  result?: T;
+  error?: WorkbenchError;
+}
+
+export const ErrorCodes = {
+  invalidRequest: "GLW1001",
+  unknownRequest: "GLW1002",
+  unknownCommand: "GLW1003",
+  invalidArguments: "GLW1004",
+  noScene: "GLW1005",
+  protocolMismatch: "GLW1006",
+  commandFailed: "GLW2001",
+  notFound: "GLW2002",
+  saveUnavailable: "GLW7001",
+} as const;
+
+export interface ViewerStats {
+  quality: string;
+  backend: string;
+  fps: number;
+  frameTimeMs: number;
+  firstFrameMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  textureBytes: number;
+  animationTime: number;
+}
+
+export interface ViewerMessage {
+  source: typeof VIEWER_SOURCE;
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface ViewerCommand {
+  source: typeof WORKBENCH_SOURCE;
+  command: string;
+  [key: string]: unknown;
+}
+
+export function isViewerMessage(data: unknown): data is ViewerMessage {
+  if (typeof data !== "object" || data === null) return false;
+  const record = data as Record<string, unknown>;
+  return record.source === VIEWER_SOURCE && typeof record.type === "string";
+}
+
+export function isWorkbenchResponse(data: unknown): data is WorkbenchResponse {
+  if (typeof data !== "object" || data === null) return false;
+  const record = data as Record<string, unknown>;
+  return typeof record.id === "number" && typeof record.ok === "boolean";
+}
+
+export function viewerCommand(command: string, payload: Record<string, unknown> = {}): ViewerCommand {
+  return { source: WORKBENCH_SOURCE, command, ...payload };
+}

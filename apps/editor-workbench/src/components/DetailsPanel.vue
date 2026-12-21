@@ -1,0 +1,551 @@
+<script setup lang="ts">
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { computed, reactive, watch } from "vue";
+import type { AlphaMode, CameraKind, LightKind, ToneMappingKind } from "../bridge/protocol";
+import { useWorkbench } from "../state/injection";
+
+const store = useWorkbench();
+const selection = computed(() => store.state.snapshot?.selection ?? null);
+const world = computed(() => store.state.snapshot?.world ?? null);
+const readOnly = computed(() => {
+  const current = selection.value;
+  if (!current) return true;
+  return current.readOnly || store.isLocked(current.nodeId);
+});
+
+const toneOptions: Array<{ value: ToneMappingKind; label: string }> = [
+  { value: "linear", label: "Linear" },
+  { value: "aces", label: "ACES" },
+  { value: "reinhard", label: "Reinhard" },
+];
+const lightKinds: LightKind[] = ["directional", "point", "spot"];
+const cameraKinds: CameraKind[] = ["perspective", "orthographic"];
+const alphaModes: AlphaMode[] = ["opaque", "mask", "blend"];
+const presets = [
+  { id: "studio", label: "Studio" },
+  { id: "sunset", label: "Sunset" },
+  { id: "night", label: "Night" },
+];
+
+const transformDraft = reactive({
+  translation: [0, 0, 0] as number[],
+  rotation: [0, 0, 0, 1] as number[],
+  scale: [1, 1, 1] as number[],
+});
+const lightDraft = reactive({
+  kind: "point" as LightKind,
+  color: [1, 1, 1] as number[],
+  intensity: 1,
+  range: null as number | null,
+  innerConeAngle: null as number | null,
+  outerConeAngle: null as number | null,
+});
+const cameraDraft = reactive({
+  kind: "perspective" as CameraKind,
+  aspectRatio: null as number | null,
+  yfov: null as number | null,
+  znear: null as number | null,
+  zfar: null as number | null,
+  xmag: null as number | null,
+  ymag: null as number | null,
+});
+const materialDraft = reactive({
+  id: "",
+  name: "",
+  baseColor: [1, 1, 1, 1] as number[],
+  metallic: 0,
+  roughness: 1,
+  emissive: [0, 0, 0] as number[],
+  doubleSided: false,
+  alphaMode: "opaque" as AlphaMode,
+  alphaCutoff: null as number | null,
+});
+const worldDraft = reactive({
+  ambientIntensity: 0.2,
+  exposure: 1,
+  toneMapping: "linear" as ToneMappingKind,
+});
+
+watch(
+  selection,
+  (next) => {
+    if (!next) return;
+    transformDraft.translation = [...next.transform.translation];
+    transformDraft.rotation = [...next.transform.rotation];
+    transformDraft.scale = [...next.transform.scale];
+    if (next.light) {
+      lightDraft.kind = next.light.kind;
+      lightDraft.color = [...next.light.color];
+      lightDraft.intensity = next.light.intensity;
+      lightDraft.range = next.light.range;
+      lightDraft.innerConeAngle = next.light.innerConeAngle;
+      lightDraft.outerConeAngle = next.light.outerConeAngle;
+    }
+    if (next.camera) {
+      cameraDraft.kind = next.camera.kind;
+      cameraDraft.aspectRatio = next.camera.aspectRatio;
+      cameraDraft.yfov = next.camera.yfov;
+      cameraDraft.znear = next.camera.znear;
+      cameraDraft.zfar = next.camera.zfar;
+      cameraDraft.xmag = next.camera.xmag;
+      cameraDraft.ymag = next.camera.ymag;
+    }
+    if (next.material) {
+      materialDraft.id = next.material.id;
+      materialDraft.name = next.material.name;
+      materialDraft.baseColor = [...next.material.baseColor];
+      materialDraft.metallic = next.material.metallic;
+      materialDraft.roughness = next.material.roughness;
+      materialDraft.emissive = [...next.material.emissive];
+      materialDraft.doubleSided = next.material.doubleSided;
+      materialDraft.alphaMode = next.material.alphaMode;
+      materialDraft.alphaCutoff = next.material.alphaCutoff;
+    }
+  },
+  { immediate: true, deep: true },
+);
+
+watch(
+  world,
+  (next) => {
+    if (!next) return;
+    worldDraft.ambientIntensity = next.ambientIntensity;
+    worldDraft.exposure = next.exposure;
+    worldDraft.toneMapping = next.toneMapping;
+  },
+  { immediate: true, deep: true },
+);
+
+function inputText(event: Event): string {
+  return (event.target as HTMLInputElement | HTMLSelectElement).value;
+}
+
+function inputNumberOrNull(event: Event): number | null {
+  const raw = inputText(event).trim();
+  if (raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function commitRename(event: Event): void {
+  const current = selection.value;
+  if (!current || readOnly.value) return;
+  const name = inputText(event).trim();
+  if (name.length === 0 || name === current.name) return;
+  void store.execute("renameNode", { nodeId: current.nodeId, name }, "重命名节点");
+}
+
+function commitTransform(): void {
+  const current = selection.value;
+  if (!current || readOnly.value) return;
+  void store.updateNodeTransform(current.nodeId, {
+    translation: transformDraft.translation.map(Number),
+    rotation: transformDraft.rotation.map(Number),
+    scale: transformDraft.scale.map(Number),
+  });
+}
+
+function commitLight(property: string, value: unknown): void {
+  const current = selection.value;
+  if (!current || readOnly.value) return;
+  void store.execute("setLightProperty", { nodeId: current.nodeId, property, value }, `修改灯光 ${property}`);
+}
+
+function commitCamera(property: string, value: unknown): void {
+  const current = selection.value;
+  if (!current || readOnly.value) return;
+  void store.execute("setCameraProperty", { nodeId: current.nodeId, property, value }, `修改相机 ${property}`);
+}
+
+function commitMaterial(property: string, value: unknown): void {
+  const current = selection.value;
+  if (!current?.material || readOnly.value) return;
+  void store.execute("setMaterialProperty", { materialId: current.material.id, property, value }, `修改材质 ${property}`);
+}
+
+function commitWorld(): void {
+  void store.updateWorld({
+    ambientIntensity: worldDraft.ambientIntensity,
+    exposure: worldDraft.exposure,
+    toneMapping: worldDraft.toneMapping,
+  });
+}
+
+function applyPreset(preset: string): void {
+  void store.execute("applyLightingPreset", { preset }, `灯光预设 ${preset}`);
+}
+</script>
+
+<template>
+  <aside class="panel details" data-testid="details-panel">
+    <header class="panel-header">
+      <span class="panel-title">DETAILS</span>
+      <span class="panel-subtitle">{{ selection ? "细节" : "World Settings" }}</span>
+      <span v-if="selection" class="panel-count">{{ selection.kind }}</span>
+    </header>
+
+    <div v-if="!selection" class="details-body" data-testid="details-world">
+      <section class="details-block">
+        <h3>环境 · Environment</h3>
+        <div class="field-row">
+          <label for="world-tone">色调映射</label>
+          <select id="world-tone" v-model="worldDraft.toneMapping" data-testid="world-tone" @change="commitWorld()">
+            <option v-for="option in toneOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label for="world-exposure">曝光</label>
+          <input id="world-exposure" v-model.number="worldDraft.exposure" type="number" step="0.05" data-testid="world-exposure" @change="commitWorld()" />
+        </div>
+        <div class="field-row">
+          <label for="world-ambient">环境光强度</label>
+          <input id="world-ambient" v-model.number="worldDraft.ambientIntensity" type="number" step="0.01" data-testid="world-ambient" @change="commitWorld()" />
+        </div>
+        <div class="field-row">
+          <label>背景色</label>
+          <span class="readonly-value">{{ world?.backgroundColor.join(", ") ?? "—" }}</span>
+        </div>
+        <div class="field-row">
+          <label>当前预设</label>
+          <span class="readonly-value" data-testid="world-preset">{{ world?.preset ?? "—" }}</span>
+        </div>
+      </section>
+      <section class="details-block">
+        <h3>灯光预设</h3>
+        <div class="preset-row">
+          <button
+            v-for="preset in presets"
+            :key="preset.id"
+            type="button"
+            class="tool-button"
+            :data-testid="`world-preset-${preset.id}`"
+            @click="applyPreset(preset.id)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+        <p class="hint-text">未选中对象时显示 World Settings；在左侧大纲点选节点查看 Details。</p>
+      </section>
+    </div>
+
+    <div v-else class="details-body" data-testid="details-selection">
+      <p v-if="readOnly" class="readonly-banner" data-testid="details-readonly">
+        只读：{{ selection.readOnly ? "代码生成节点" : "节点已锁定" }}
+      </p>
+      <section class="details-block">
+        <h3>对象</h3>
+        <div class="field-row">
+          <label for="details-name">名称</label>
+          <input id="details-name" :value="selection.name" type="text" :disabled="readOnly" data-testid="details-name" @change="commitRename" />
+        </div>
+        <div class="field-row">
+          <label>id</label>
+          <span class="readonly-value">{{ selection.nodeId }}</span>
+        </div>
+        <div class="field-row">
+          <label>类型</label>
+          <span class="readonly-value">{{ selection.kind }}</span>
+        </div>
+        <div v-if="selection.tags.length > 0" class="field-row">
+          <label>tags</label>
+          <span class="readonly-value">{{ selection.tags.join(", ") }}</span>
+        </div>
+      </section>
+
+      <section class="details-block">
+        <h3>变换 Transform</h3>
+        <div class="vector-row">
+          <span class="vector-label">位置</span>
+          <input
+            v-for="(axis, index) in ['X', 'Y', 'Z']"
+            :key="`t-${axis}`"
+            v-model.number="transformDraft.translation[index]"
+            type="number"
+            step="0.1"
+            :aria-label="`位置 ${axis}`"
+            :disabled="readOnly"
+            :data-testid="`transform-translation-${index}`"
+            @change="commitTransform()"
+          />
+        </div>
+        <div class="vector-row">
+          <span class="vector-label">旋转</span>
+          <input
+            v-for="index in 4"
+            :key="`r-${index}`"
+            v-model.number="transformDraft.rotation[index - 1]"
+            type="number"
+            step="0.05"
+            :aria-label="`旋转分量 ${index}`"
+            :disabled="readOnly"
+            :data-testid="`transform-rotation-${index - 1}`"
+            @change="commitTransform()"
+          />
+        </div>
+        <div class="vector-row">
+          <span class="vector-label">缩放</span>
+          <input
+            v-for="(axis, index) in ['X', 'Y', 'Z']"
+            :key="`s-${axis}`"
+            v-model.number="transformDraft.scale[index]"
+            type="number"
+            step="0.05"
+            :aria-label="`缩放 ${axis}`"
+            :disabled="readOnly"
+            :data-testid="`transform-scale-${index}`"
+            @change="commitTransform()"
+          />
+        </div>
+      </section>
+
+      <section v-if="selection.geometry" class="details-block">
+        <h3>几何 Geometry</h3>
+        <div class="field-row">
+          <label>类型</label>
+          <span class="readonly-value">{{ selection.geometry.kind }}</span>
+        </div>
+        <div class="field-row">
+          <label>来源</label>
+          <span class="readonly-value">{{ selection.geometry.uri ?? selection.geometry.node ?? "程序化" }}</span>
+        </div>
+        <div v-if="selection.geometry.size" class="field-row">
+          <label>尺寸</label>
+          <span class="readonly-value">{{ selection.geometry.size.join(" × ") }}</span>
+        </div>
+        <div v-if="selection.geometry.radius !== null" class="field-row">
+          <label>半径</label>
+          <span class="readonly-value">{{ selection.geometry.radius }}</span>
+        </div>
+      </section>
+
+      <section v-if="selection.material" class="details-block" data-testid="details-material">
+        <h3>材质 · {{ selection.material.name }}</h3>
+        <div class="vector-row">
+          <span class="vector-label">基础色</span>
+          <input
+            v-for="index in 4"
+            :key="`bc-${index}`"
+            v-model.number="materialDraft.baseColor[index - 1]"
+            type="number"
+            step="0.02"
+            min="0"
+            max="1"
+            :disabled="readOnly"
+            :aria-label="`基础色分量 ${index}`"
+            :data-testid="`material-baseColor-${index - 1}`"
+            @change="commitMaterial('baseColor', materialDraft.baseColor.map(Number))"
+          />
+        </div>
+        <div class="field-row">
+          <label>金属度</label>
+          <input
+            v-model.number="materialDraft.metallic"
+            type="number"
+            step="0.02"
+            min="0"
+            max="1"
+            :disabled="readOnly"
+            data-testid="material-metallic"
+            @change="commitMaterial('metallic', Number(materialDraft.metallic))"
+          />
+        </div>
+        <div class="field-row">
+          <label>粗糙度</label>
+          <input
+            v-model.number="materialDraft.roughness"
+            type="number"
+            step="0.02"
+            min="0"
+            max="1"
+            :disabled="readOnly"
+            data-testid="material-roughness"
+            @change="commitMaterial('roughness', Number(materialDraft.roughness))"
+          />
+        </div>
+        <div class="field-row">
+          <label>透明模式</label>
+          <select
+            v-model="materialDraft.alphaMode"
+            :disabled="readOnly"
+            data-testid="material-alphaMode"
+            @change="commitMaterial('alphaMode', materialDraft.alphaMode)"
+          >
+            <option v-for="mode in alphaModes" :key="mode" :value="mode">{{ mode }}</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label>双面</label>
+          <input
+            v-model="materialDraft.doubleSided"
+            type="checkbox"
+            :disabled="readOnly"
+            data-testid="material-doubleSided"
+            @change="commitMaterial('doubleSided', materialDraft.doubleSided)"
+          />
+        </div>
+      </section>
+
+      <section v-if="selection.light" class="details-block" data-testid="details-light">
+        <h3>灯光 Light</h3>
+        <div class="field-row">
+          <label>类型</label>
+          <select
+            v-model="lightDraft.kind"
+            :disabled="readOnly"
+            data-testid="light-kind"
+            @change="commitLight('kind', lightDraft.kind)"
+          >
+            <option v-for="kind in lightKinds" :key="kind" :value="kind">{{ kind }}</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label>强度</label>
+          <input
+            v-model.number="lightDraft.intensity"
+            type="number"
+            step="0.1"
+            :disabled="readOnly"
+            data-testid="light-intensity"
+            @change="commitLight('intensity', Number(lightDraft.intensity))"
+          />
+        </div>
+        <div class="vector-row">
+          <span class="vector-label">颜色</span>
+          <input
+            v-for="index in 3"
+            :key="`lc-${index}`"
+            v-model.number="lightDraft.color[index - 1]"
+            type="number"
+            step="0.02"
+            :disabled="readOnly"
+            :aria-label="`灯光颜色分量 ${index}`"
+            :data-testid="`light-color-${index - 1}`"
+            @change="commitLight('color', lightDraft.color.map(Number))"
+          />
+        </div>
+        <div class="field-row">
+          <label>范围</label>
+          <input
+            :value="lightDraft.range ?? ''"
+            type="number"
+            step="0.1"
+            placeholder="无"
+            :disabled="readOnly"
+            data-testid="light-range"
+            @change="commitLight('range', inputNumberOrNull($event))"
+          />
+        </div>
+        <template v-if="lightDraft.kind === 'spot'">
+          <div class="field-row">
+            <label>内锥角</label>
+            <input
+              :value="lightDraft.innerConeAngle ?? ''"
+              type="number"
+              step="0.02"
+              placeholder="无"
+              :disabled="readOnly"
+              @change="commitLight('innerConeAngle', inputNumberOrNull($event))"
+            />
+          </div>
+          <div class="field-row">
+            <label>外锥角</label>
+            <input
+              :value="lightDraft.outerConeAngle ?? ''"
+              type="number"
+              step="0.02"
+              placeholder="无"
+              :disabled="readOnly"
+              @change="commitLight('outerConeAngle', inputNumberOrNull($event))"
+            />
+          </div>
+        </template>
+      </section>
+
+      <section v-if="selection.camera" class="details-block" data-testid="details-camera">
+        <h3>相机 Camera</h3>
+        <div class="field-row">
+          <label>类型</label>
+          <select
+            v-model="cameraDraft.kind"
+            :disabled="readOnly"
+            data-testid="camera-kind"
+            @change="commitCamera('kind', cameraDraft.kind)"
+          >
+            <option v-for="kind in cameraKinds" :key="kind" :value="kind">{{ kind }}</option>
+          </select>
+        </div>
+        <template v-if="cameraDraft.kind === 'perspective'">
+          <div class="field-row">
+            <label>宽高比</label>
+            <input
+              :value="cameraDraft.aspectRatio ?? ''"
+              type="number"
+              step="0.01"
+              placeholder="自动"
+              :disabled="readOnly"
+              data-testid="camera-aspect"
+              @change="commitCamera('aspectRatio', inputNumberOrNull($event))"
+            />
+          </div>
+          <div class="field-row">
+            <label>垂直视场角 (rad)</label>
+            <input
+              :value="cameraDraft.yfov ?? ''"
+              type="number"
+              step="0.02"
+              placeholder="默认"
+              :disabled="readOnly"
+              data-testid="camera-yfov"
+              @change="commitCamera('yfov', inputNumberOrNull($event))"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <div class="field-row">
+            <label>X 放大</label>
+            <input
+              :value="cameraDraft.xmag ?? ''"
+              type="number"
+              step="0.1"
+              :disabled="readOnly"
+              @change="commitCamera('xmag', inputNumberOrNull($event))"
+            />
+          </div>
+          <div class="field-row">
+            <label>Y 放大</label>
+            <input
+              :value="cameraDraft.ymag ?? ''"
+              type="number"
+              step="0.1"
+              :disabled="readOnly"
+              @change="commitCamera('ymag', inputNumberOrNull($event))"
+            />
+          </div>
+        </template>
+        <div class="field-row">
+          <label>近裁剪面</label>
+          <input
+            :value="cameraDraft.znear ?? ''"
+            type="number"
+            step="0.01"
+            placeholder="默认"
+            :disabled="readOnly"
+            @change="commitCamera('znear', inputNumberOrNull($event))"
+          />
+        </div>
+        <div class="field-row">
+          <label>远裁剪面</label>
+          <input
+            :value="cameraDraft.zfar ?? ''"
+            type="number"
+            step="1"
+            placeholder="默认"
+            :disabled="readOnly"
+            @change="commitCamera('zfar', inputNumberOrNull($event))"
+          />
+        </div>
+      </section>
+    </div>
+  </aside>
+</template>

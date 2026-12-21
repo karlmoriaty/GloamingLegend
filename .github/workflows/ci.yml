@@ -215,6 +215,18 @@ jobs:
           dotnet build apps/GloamingLegend.Desktop/GloamingLegend.Desktop.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Editor workbench typecheck, tests and build (M10-A)
+        shell: pwsh
+        run: |
+          npm ci --prefix apps/editor-workbench
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix apps/editor-workbench run typecheck | Tee-Object artifacts/workbench-typecheck.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix apps/editor-workbench test | Tee-Object artifacts/workbench-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix apps/editor-workbench run build | Tee-Object artifacts/workbench-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Runtime unit tests and WebGL2/WebGPU backend smoke
         shell: pwsh
         run: |

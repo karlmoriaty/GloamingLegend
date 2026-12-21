@@ -1,0 +1,572 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { reactive } from "vue";
+import { BridgeError, WorkbenchClient, createWebView2Transport, type HostTransport } from "../bridge/bridgeClient";
+import { createDemoTransport } from "../bridge/demoHost";
+import {
+  isViewerMessage,
+  viewerCommand,
+  type GizmoMode,
+  type GizmoSpace,
+  type HelloResult,
+  type ViewerCommand,
+  type ViewerStats,
+  type WorkbenchCommandName,
+  type WorkbenchSnapshot,
+  type WorldSettingsDto,
+} from "../bridge/protocol";
+import { PLACE_ACTORS, buildPrimitiveNode, collectNodeIds, nextNodeId, type PlaceActorKind } from "./placement";
+import type { ShortcutAction } from "./shortcuts";
+
+export type BottomTabId = "content" | "output" | "timeline" | "blender" | "problems";
+
+export interface LogEntry {
+  id: number;
+  time: string;
+  level: "info" | "warn" | "error";
+  text: string;
+}
+
+export interface WorkbenchUiState {
+  demo: boolean;
+  connected: boolean;
+  busy: boolean;
+  banner: string | null;
+  gizmoMode: GizmoMode;
+  gizmoSpace: GizmoSpace;
+  snapEnabled: boolean;
+  snapStep: number;
+  playMode: boolean;
+  playPaused: boolean;
+  viewportMaximized: boolean;
+  bottomTab: BottomTabId;
+  paletteOpen: boolean;
+  hiddenNodeIds: string[];
+  lockedNodeIds: string[];
+  logs: LogEntry[];
+  viewerReady: boolean;
+  viewerStats: ViewerStats | null;
+  backend: string | null;
+  viewerError: string | null;
+}
+
+export interface WorkbenchState {
+  hello: HelloResult | null;
+  snapshot: WorkbenchSnapshot | null;
+  ui: WorkbenchUiState;
+}
+
+export type ViewerPoster = (command: ViewerCommand) => void;
+
+export interface WorkbenchStore {
+  state: WorkbenchState;
+  connect(): Promise<void>;
+  refresh(): Promise<void>;
+  select(nodeId: string | null): Promise<void>;
+  execute(command: WorkbenchCommandName, args: Record<string, unknown>, label?: string): Promise<boolean>;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  save(): Promise<void>;
+  setGizmoMode(mode: GizmoMode): void;
+  setGizmoSpace(space: GizmoSpace): void;
+  toggleSnap(): void;
+  setSnapStep(step: number): void;
+  togglePlay(): void;
+  togglePause(): void;
+  exitPlay(): void;
+  toggleMaximize(): void;
+  setBottomTab(tab: BottomTabId): void;
+  togglePalette(open?: boolean): void;
+  focusSelection(): void;
+  toggleVisibility(nodeId: string): void;
+  toggleLock(nodeId: string): void;
+  isHidden(nodeId: string): boolean;
+  isLocked(nodeId: string): boolean;
+  addPrimitive(kind: PlaceActorKind): Promise<void>;
+  duplicateSelected(): Promise<void>;
+  deleteSelected(): Promise<void>;
+  updateNodeTransform(nodeId: string, transform: { translation: number[]; rotation: number[]; scale: number[] }): Promise<void>;
+  updateWorld(patch: Partial<WorldSettingsDto>): Promise<void>;
+  registerViewer(poster: ViewerPoster): void;
+  unregisterViewer(): void;
+  handleViewerMessage(message: unknown): void;
+  runShortcut(action: ShortcutAction): void;
+  log(level: LogEntry["level"], text: string): void;
+  clearLogs(): void;
+  dismissBanner(): void;
+  dispose(): void;
+}
+
+const MAX_LOGS = 200;
+
+function timestamp(): string {
+  const now = new Date();
+  const pad = (value: number, width = 2) => value.toString().padStart(width, "0");
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+function createInitialUi(): WorkbenchUiState {
+  return {
+    demo: false,
+    connected: false,
+    busy: false,
+    banner: null,
+    gizmoMode: "translate",
+    gizmoSpace: "world",
+    snapEnabled: false,
+    snapStep: 0.25,
+    playMode: false,
+    playPaused: false,
+    viewportMaximized: false,
+    bottomTab: "output",
+    paletteOpen: false,
+    hiddenNodeIds: [],
+    lockedNodeIds: [],
+    logs: [],
+    viewerReady: false,
+    viewerStats: null,
+    backend: null,
+    viewerError: null,
+  };
+}
+
+export function createDefaultTransport(): HostTransport {
+  return createWebView2Transport() ?? createDemoTransport();
+}
+
+export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore {
+  const resolvedTransport = transport ?? createDefaultTransport();
+  const client = new WorkbenchClient(resolvedTransport);
+  const state = reactive<WorkbenchState>({
+    hello: null,
+    snapshot: null,
+    ui: createInitialUi(),
+  });
+  let viewerPoster: ViewerPoster | null = null;
+  let logCounter = 1;
+  let lastSelectionPushed: string | null = null;
+
+  function log(level: LogEntry["level"], text: string): void {
+    state.ui.logs.push({ id: logCounter++, time: timestamp(), level, text });
+    if (state.ui.logs.length > MAX_LOGS) state.ui.logs.splice(0, state.ui.logs.length - MAX_LOGS);
+  }
+
+  function describeError(error: unknown): string {
+    if (error instanceof BridgeError) return `${error.code}：${error.message}`;
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  function handleError(error: unknown, prefix: string): void {
+    const detail = describeError(error);
+    log("error", `${prefix}（${detail}）`);
+    state.ui.banner = `${prefix} · ${detail}`;
+  }
+
+  function pushToViewer(command: string, payload: Record<string, unknown> = {}): void {
+    viewerPoster?.(viewerCommand(command, payload));
+  }
+
+  function syncViewer(): void {
+    if (!viewerPoster) return;
+    pushToViewer("set-gizmo-mode", { mode: state.ui.gizmoMode });
+    pushToViewer("set-gizmo-space", { space: state.ui.gizmoSpace });
+    pushToViewer("set-gizmo-snap", { snap: state.ui.snapEnabled ? state.ui.snapStep : null });
+    pushToViewer("set-play-mode", { playing: state.ui.playMode });
+    pushToViewer("set-paused", { paused: state.ui.playPaused });
+    const selected = state.snapshot?.selection?.nodeId ?? null;
+    pushToViewer("set-selection", { nodeIds: selected ? [selected] : [] });
+    lastSelectionPushed = selected;
+  }
+
+  function applySnapshot(snapshot: WorkbenchSnapshot): void {
+    state.snapshot = snapshot;
+    const ids = collectNodeIds(snapshot.tree);
+    state.ui.hiddenNodeIds = state.ui.hiddenNodeIds.filter((id) => ids.has(id));
+    state.ui.lockedNodeIds = state.ui.lockedNodeIds.filter((id) => ids.has(id));
+    const selected = snapshot.selection?.nodeId ?? null;
+    if (selected !== lastSelectionPushed) {
+      pushToViewer("set-selection", { nodeIds: selected ? [selected] : [] });
+      lastSelectionPushed = selected;
+    }
+  }
+
+  async function runSnapshotRequest(
+    payload: Parameters<WorkbenchClient["request"]>[0],
+    failurePrefix: string,
+  ): Promise<boolean> {
+    if (state.ui.busy) return false;
+    state.ui.busy = true;
+    try {
+      const snapshot = await client.request<WorkbenchSnapshot>(payload);
+      applySnapshot(snapshot);
+      state.ui.banner = null;
+      return true;
+    } catch (error) {
+      handleError(error, failurePrefix);
+      return false;
+    } finally {
+      state.ui.busy = false;
+    }
+  }
+
+  async function connect(): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    try {
+      const hello = await client.hello();
+      state.hello = hello;
+      state.ui.connected = true;
+      state.ui.demo = resolvedTransport.kind === "demo";
+      log("info", `工作台已连接 ${hello.host} · 协议 v${hello.protocolVersion}`);
+      const snapshot = await client.request<WorkbenchSnapshot>({ type: "scene.snapshot" });
+      applySnapshot(snapshot);
+      syncViewer();
+    } catch (error) {
+      state.ui.connected = false;
+      handleError(error, "连接宿主失败");
+    } finally {
+      state.ui.busy = false;
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    await runSnapshotRequest({ type: "scene.snapshot" }, "刷新场景失败");
+  }
+
+  async function select(nodeId: string | null): Promise<void> {
+    if (state.ui.busy) return;
+    if (state.ui.playMode && nodeId !== null && state.snapshot?.selection?.readOnly) {
+      // Selecting while playing is still allowed; the runtime owns the camera.
+    }
+    await runSnapshotRequest({ type: "scene.select", nodeId }, "选择节点失败");
+  }
+
+  async function execute(command: WorkbenchCommandName, args: Record<string, unknown>, label?: string): Promise<boolean> {
+    const ok = await runSnapshotRequest({ type: "command.execute", command, args }, `执行 ${label ?? command} 失败`);
+    if (ok) log("info", `已执行：${label ?? command}`);
+    return ok;
+  }
+
+  async function undo(): Promise<void> {
+    if (!state.snapshot?.history.canUndo) return;
+    if (await runSnapshotRequest({ type: "edit.undo" }, "撤销失败")) log("info", "已撤销");
+  }
+
+  async function redo(): Promise<void> {
+    if (!state.snapshot?.history.canRedo) return;
+    if (await runSnapshotRequest({ type: "edit.redo" }, "重做失败")) log("info", "已重做");
+  }
+
+  async function save(): Promise<void> {
+    if (await runSnapshotRequest({ type: "scene.save" }, "保存失败")) {
+      log("info", "场景已保存（宿主写盘）");
+    }
+  }
+
+  function setGizmoMode(mode: GizmoMode): void {
+    state.ui.gizmoMode = mode;
+    pushToViewer("set-gizmo-mode", { mode });
+  }
+
+  function setGizmoSpace(space: GizmoSpace): void {
+    state.ui.gizmoSpace = space;
+    pushToViewer("set-gizmo-space", { space });
+  }
+
+  function toggleSnap(): void {
+    state.ui.snapEnabled = !state.ui.snapEnabled;
+    pushToViewer("set-gizmo-snap", { snap: state.ui.snapEnabled ? state.ui.snapStep : null });
+    log("info", state.ui.snapEnabled ? `吸附开启（步长 ${state.ui.snapStep}）` : "吸附关闭");
+  }
+
+  function setSnapStep(step: number): void {
+    if (!Number.isFinite(step) || step <= 0) return;
+    state.ui.snapStep = step;
+    if (state.ui.snapEnabled) pushToViewer("set-gizmo-snap", { snap: step });
+  }
+
+  function togglePlay(): void {
+    state.ui.playMode = !state.ui.playMode;
+    state.ui.playPaused = false;
+    pushToViewer("set-play-mode", { playing: state.ui.playMode });
+    pushToViewer("set-paused", { paused: false });
+    log("info", state.ui.playMode ? "进入运行模式（PIE）" : "退出运行模式");
+  }
+
+  function togglePause(): void {
+    if (!state.ui.playMode) return;
+    state.ui.playPaused = !state.ui.playPaused;
+    pushToViewer("set-paused", { paused: state.ui.playPaused });
+    log("info", state.ui.playPaused ? "运行已暂停" : "运行继续");
+  }
+
+  function exitPlay(): void {
+    if (!state.ui.playMode && !state.ui.paletteOpen) return;
+    if (state.ui.paletteOpen) state.ui.paletteOpen = false;
+    if (!state.ui.playMode) return;
+    state.ui.playMode = false;
+    state.ui.playPaused = false;
+    pushToViewer("set-play-mode", { playing: false });
+    pushToViewer("set-paused", { paused: false });
+    log("info", "已退出运行模式");
+  }
+
+  function toggleMaximize(): void {
+    state.ui.viewportMaximized = !state.ui.viewportMaximized;
+  }
+
+  function setBottomTab(tab: BottomTabId): void {
+    state.ui.bottomTab = tab;
+  }
+
+  function togglePalette(open?: boolean): void {
+    state.ui.paletteOpen = open ?? !state.ui.paletteOpen;
+  }
+
+  function focusSelection(): void {
+    if (!state.snapshot?.selection) {
+      log("warn", "没有选中对象，无法聚焦");
+      return;
+    }
+    pushToViewer("focus-selection");
+    log("info", `聚焦：${state.snapshot.selection.nodeId}`);
+  }
+
+  function toggleVisibility(nodeId: string): void {
+    const hidden = state.ui.hiddenNodeIds.includes(nodeId);
+    if (hidden) {
+      state.ui.hiddenNodeIds = state.ui.hiddenNodeIds.filter((id) => id !== nodeId);
+    } else {
+      state.ui.hiddenNodeIds = [...state.ui.hiddenNodeIds, nodeId];
+    }
+    pushToViewer("set-node-visibility", { nodeId, visible: hidden });
+  }
+
+  function toggleLock(nodeId: string): void {
+    const locked = state.ui.lockedNodeIds.includes(nodeId);
+    state.ui.lockedNodeIds = locked
+      ? state.ui.lockedNodeIds.filter((id) => id !== nodeId)
+      : [...state.ui.lockedNodeIds, nodeId];
+    const node = state.snapshot?.selection?.nodeId === nodeId ? state.snapshot.selection : null;
+    log("info", `${locked ? "解锁" : "锁定"}：${node?.name ?? nodeId}`);
+  }
+
+  function isHidden(nodeId: string): boolean {
+    return state.ui.hiddenNodeIds.includes(nodeId);
+  }
+
+  function isLocked(nodeId: string): boolean {
+    return state.ui.lockedNodeIds.includes(nodeId);
+  }
+
+  async function addPrimitive(kind: PlaceActorKind): Promise<void> {
+    const descriptor = PLACE_ACTORS.find((item) => item.kind === kind);
+    if (!descriptor) return;
+    const snapshot = state.snapshot;
+    if (!snapshot) return;
+    const existing = collectNodeIds(snapshot.tree);
+    const id = nextNodeId(descriptor.idPrefix, existing);
+    const payload = buildPrimitiveNode(kind, id, null);
+    if (await execute("addNode", { node: payload.node, parentId: payload.parentId }, `放置 ${descriptor.label} (${id})`)) {
+      await select(id);
+    }
+  }
+
+  async function duplicateSelected(): Promise<void> {
+    const selection = state.snapshot?.selection;
+    if (!selection) {
+      log("warn", "没有选中对象可复制");
+      return;
+    }
+    if (selection.readOnly) {
+      log("warn", `节点 '${selection.nodeId}' 由代码生成，只读`);
+      return;
+    }
+    const existing = collectNodeIds(state.snapshot!.tree);
+    const newId = nextNodeId(`${selection.nodeId}-copy`, existing);
+    await execute("duplicateNode", { nodeId: selection.nodeId, newId }, `复制节点 ${selection.nodeId}`);
+  }
+
+  async function deleteSelected(): Promise<void> {
+    const selection = state.snapshot?.selection;
+    if (!selection) {
+      log("warn", "没有选中对象可删除");
+      return;
+    }
+    if (selection.readOnly) {
+      log("warn", `节点 '${selection.nodeId}' 由代码生成，只读`);
+      return;
+    }
+    await execute("deleteNode", { nodeId: selection.nodeId }, `删除节点 ${selection.nodeId}`);
+  }
+
+  async function updateNodeTransform(
+    nodeId: string,
+    transform: { translation: number[]; rotation: number[]; scale: number[] },
+  ): Promise<void> {
+    await execute("setNodeTransform", { nodeId, ...transform }, `修改变换 ${nodeId}`);
+  }
+
+  async function updateWorld(patch: Partial<WorldSettingsDto>): Promise<void> {
+    await execute("setEnvironment", patch as Record<string, unknown>, "修改环境设置");
+  }
+
+  function registerViewer(poster: ViewerPoster): void {
+    viewerPoster = poster;
+    syncViewer();
+  }
+
+  function unregisterViewer(): void {
+    viewerPoster = null;
+  }
+
+  function handleViewerMessage(message: unknown): void {
+    if (!isViewerMessage(message)) return;
+    switch (message.type) {
+      case "viewer-ready": {
+        state.ui.viewerReady = true;
+        state.ui.viewerError = null;
+        state.ui.backend = typeof message.backend === "string" ? message.backend : null;
+        log("info", `视口就绪（${state.ui.backend ?? "未知后端"}）`);
+        syncViewer();
+        break;
+      }
+      case "viewer-error": {
+        const code = typeof message.code === "string" ? message.code : "GLR1000";
+        const text = typeof message.message === "string" ? message.message : "视口初始化失败";
+        state.ui.viewerError = `${code}：${text}`;
+        log("error", `视口错误 ${code}：${text}`);
+        break;
+      }
+      case "stats": {
+        const stats = message.stats;
+        if (typeof stats === "object" && stats !== null) state.ui.viewerStats = stats as ViewerStats;
+        break;
+      }
+      case "node-pick": {
+        if (typeof message.nodeId === "string" && message.nodeId.length > 0) void select(message.nodeId);
+        break;
+      }
+      case "transform-commit": {
+        const commit = message.commit as
+          | { nodeId?: unknown; translation?: unknown; rotation?: unknown; scale?: unknown }
+          | undefined;
+        if (
+          commit &&
+          typeof commit.nodeId === "string" &&
+          Array.isArray(commit.translation) &&
+          Array.isArray(commit.rotation) &&
+          Array.isArray(commit.scale)
+        ) {
+          void updateNodeTransform(commit.nodeId, {
+            translation: commit.translation as number[],
+            rotation: commit.rotation as number[],
+            scale: commit.scale as number[],
+          });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function runShortcut(action: ShortcutAction): void {
+    switch (action) {
+      case "gizmo.select":
+        setGizmoMode("select");
+        break;
+      case "gizmo.move":
+        setGizmoMode("translate");
+        break;
+      case "gizmo.rotate":
+        setGizmoMode("rotate");
+        break;
+      case "gizmo.scale":
+        setGizmoMode("scale");
+        break;
+      case "focus":
+        focusSelection();
+        break;
+      case "palette.toggle":
+        togglePalette();
+        break;
+      case "edit.undo":
+        void undo();
+        break;
+      case "edit.redo":
+        void redo();
+        break;
+      case "edit.save":
+        void save();
+        break;
+      case "edit.duplicate":
+        void duplicateSelected();
+        break;
+      case "edit.delete":
+        void deleteSelected();
+        break;
+      case "play.toggle":
+        togglePlay();
+        break;
+      case "play.exit":
+        exitPlay();
+        break;
+      case "viewport.maximize":
+        toggleMaximize();
+        break;
+    }
+  }
+
+  function clearLogs(): void {
+    state.ui.logs.splice(0, state.ui.logs.length);
+  }
+
+  function dismissBanner(): void {
+    state.ui.banner = null;
+  }
+
+  function dispose(): void {
+    client.dispose();
+    viewerPoster = null;
+  }
+
+  return {
+    state,
+    connect,
+    refresh,
+    select,
+    execute,
+    undo,
+    redo,
+    save,
+    setGizmoMode,
+    setGizmoSpace,
+    toggleSnap,
+    setSnapStep,
+    togglePlay,
+    togglePause,
+    exitPlay,
+    toggleMaximize,
+    setBottomTab,
+    togglePalette,
+    focusSelection,
+    toggleVisibility,
+    toggleLock,
+    isHidden,
+    isLocked,
+    addPrimitive,
+    duplicateSelected,
+    deleteSelected,
+    updateNodeTransform,
+    updateWorld,
+    registerViewer,
+    unregisterViewer,
+    handleViewerMessage,
+    runShortcut,
+    log,
+    clearLogs,
+    dismissBanner,
+    dispose,
+  };
+}

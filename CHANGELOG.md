@@ -122,9 +122,14 @@
 - 新增 `package:release` / `validate:release` 与 release workflow；发布包 970 文件、SHA256SUMS 一致；ADR-050 与 M9-F 验收报告；SPDX 81 文件。
 - `GltfExporter` 支持 SharpGLTF 动画通道导出；无动画场景不写字段，默认 GLB 不变。
 - runtime 新增 `AnimationController`（play/pause/resume/seek/stop）与 `applyLightingToScene`/`Experience.applyLighting`；Desktop 预设后动态刷新光照；ADR-042 与 M8-B1 验收报告；SceneModel 248/248、Gltf 25/25、runtime 26/1 skip。
+- 新增 `apps/editor-workbench/`（Vue 3 + TS + Vite）M10 工作台前端骨架：菜单栏、主工具栏（保存/撤销/重做/QWER/坐标空间/吸附/运行组/聚焦/最大化）、World Outliner（搜索/可见性/锁定/代码生成标签）、Place Actors、视口宿主（iframe 承载 interior-viewer `embed=1`）、Details（对象/变换/几何/材质/灯光/相机 + World Settings 与灯光预设）、底部五页签（Content Drawer / Output Log / Timeline / Blender 作业 / Problems）、状态栏与 Ctrl+K 命令面板；支持 Q/W/E/R、F、Ctrl+K、Ctrl+Z/Y、Ctrl+S、Ctrl+D、Delete、Alt+P、Esc、Ctrl+Space。
+- 新增工作台消息桥协议 v1 与前端客户端：`WorkbenchClient`（id 关联、15s 超时、错误码）、WebView2 传输回退、内置 `DemoHost` 演示宿主；工作台 Vitest 5 文件 68/68（协议/快捷键/演示宿主/状态仓库/App 集成）。
+- 新增 `GloamingLegend.Editor.Workbench`：`WorkbenchBridge`（hello/snapshot/select/command.execute/undo/redo/save，GLW1xxx/GLW2xxx/GLW7xxx 错误码，快照投影与脏状态）与 `WorkbenchCommandFactory`（10 个既有命令的 JSON 参数解析）；Editor 测试新增 12 个（39/39）；ADR-052 与 M10 工作台契约 v0.1（M10-A 已完成，M10-B–E 待做）。
+- CI 新增 Editor workbench typecheck / test / build 步骤；SPDX allowlist 加入工作台与桥接 30 个文件。
 
 ### Fixed
 
+- `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
 - CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
 
