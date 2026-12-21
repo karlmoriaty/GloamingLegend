@@ -56,7 +56,17 @@ export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
   const driftMode = new URLSearchParams(window.location.search).has("drift");
-  const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1";
+  const embedMode = new URLSearchParams(window.location.search).get("embed") === "1";
+  const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1" || embedMode;
+  const postToHost = (payload: Record<string, unknown>) => {
+    if (embedMode) {
+      if (window.parent !== window) {
+        window.parent.postMessage({ source: "gloaming-viewer", ...payload }, parentOrigin());
+      }
+      return;
+    }
+    (window as GloamingWindow).chrome?.webview?.postMessage(payload);
+  };
   const [quality, setQuality] = useState<QualityTier>("high");
   const [cameraId, setCameraId] = useState("camera-main");
   const [reloadKey, setReloadKey] = useState(0);
@@ -90,9 +100,10 @@ export function App() {
       quality,
       cameraNodeId: cameraId,
       controls: !driftMode,
+      gizmo: toolsMode,
       ...(backendPreference ? { backend: backendPreference } : {}),
       onNodePick: (nodeId) => {
-        (window as GloamingWindow).chrome?.webview?.postMessage({ type: "node-pick", nodeId });
+        postToHost({ type: "node-pick", nodeId });
       },
       onReady: (instance) => {
         if (cancelled) return;
@@ -123,12 +134,24 @@ export function App() {
         setBackend(instance.backend);
         setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
+        postToHost({
+          type: "viewer-ready",
+          backend: instance.backend,
+          fallbackReason: instance.fallbackReason ?? null,
+          cameraNodeId: instance.cameraNodeId,
+          cameraId,
+        });
       },
       onError: (runtimeIssue) => {
         if (!cancelled) setRuntimeError({ code: runtimeIssue.code, message: runtimeIssue.message });
+        postToHost({ type: "viewer-error", code: runtimeIssue.code, message: runtimeIssue.message });
       },
       onMeasure: (result) => {
         if (!cancelled) setMeasureResult(result);
+        if (embedMode) postToHost({ type: "measure", result });
+      },
+      onTransformCommit: (commit) => {
+        postToHost({ type: "transform-commit", commit });
       },
     };
 
@@ -166,11 +189,72 @@ export function App() {
 
   useEffect(() => {
     if (!toolsMode) return;
-    (window as GloamingWindow).chrome?.webview?.postMessage({
+    postToHost({
       type: "viewport-state",
       state: { version: 1, bookmarks, section },
     });
   }, [bookmarks, section, toolsMode]);
+
+  useEffect(() => {
+    if (!embedMode) return;
+    const onHostMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
+      const data = event.data as ({ source?: unknown; command?: unknown } & Record<string, unknown>) | null;
+      if (!data || typeof data !== "object" || data.source !== "gloaming-workbench") return;
+      const command = typeof data.command === "string" ? data.command : "";
+      if (command === "set-quality") {
+        if (data.quality === "high" || data.quality === "medium" || data.quality === "low") setQuality(data.quality);
+        return;
+      }
+      if (command === "set-camera") {
+        if (typeof data.cameraId === "string" && data.cameraId.length > 0) setCameraId(data.cameraId);
+        return;
+      }
+      if (command === "load-state") {
+        (window as GloamingWindow).__gloamingViewport?.loadState(data.state);
+        return;
+      }
+      const instance = experience.current;
+      if (!instance) return;
+      switch (command) {
+        case "set-selection": {
+          const nodeIds = Array.isArray(data.nodeIds)
+            ? data.nodeIds.filter((value): value is string => typeof value === "string")
+            : [];
+          instance.setSelection(nodeIds);
+          break;
+        }
+        case "set-gizmo-mode":
+          instance.setGizmoMode(data.mode);
+          break;
+        case "set-gizmo-space":
+          instance.setGizmoSpace(data.space);
+          break;
+        case "set-gizmo-snap":
+          instance.setGizmoSnap(typeof data.snap === "number" && Number.isFinite(data.snap) ? data.snap : null);
+          break;
+        case "set-play-mode":
+          instance.setPlayMode(data.playing === true);
+          break;
+        case "set-paused":
+          instance.setPaused(data.paused === true);
+          break;
+        case "set-node-visibility":
+          if (typeof data.nodeId === "string") instance.setNodeVisibility(data.nodeId, data.visible !== false);
+          break;
+        case "toggle-node-visibility":
+          if (typeof data.nodeId === "string") instance.setNodeVisibility(data.nodeId, !instance.isNodeVisible(data.nodeId));
+          break;
+        case "focus-selection":
+          instance.focusSelection();
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("message", onHostMessage);
+    return () => window.removeEventListener("message", onHostMessage);
+  }, [embedMode]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -183,10 +267,13 @@ export function App() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (experience.current) setStats(experience.current.stats);
+      if (!experience.current) return;
+      const next = experience.current.stats;
+      setStats(next);
+      if (embedMode) postToHost({ type: "stats", stats: next });
     }, 750);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [embedMode]);
 
   const handleRetry = () => {
     void refetch();
@@ -197,7 +284,7 @@ export function App() {
   const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
 
   return (
-    <div className={`app-shell${driftMode ? " drift-mode" : ""}`}>
+    <div className={`app-shell${driftMode ? " drift-mode" : ""}${embedMode ? " embed-mode" : ""}`}>
       <aside className="inspector">
         <header className="masthead">
           <div className="mark" aria-hidden="true">
@@ -338,6 +425,14 @@ export function App() {
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
+}
+function parentOrigin(): string {
+  try {
+    if (document.referrer) return new URL(document.referrer).origin;
+  } catch {
+    // Fall back to the viewer origin when the referrer is not a valid URL.
+  }
+  return window.location.origin;
 }
 function parseViewportState(value: unknown): { bookmarks: CameraBookmark[]; section: SectionState } {
   const record = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
