@@ -47,7 +47,7 @@ const TOOL_SCHEMA_MUTATE = {
     backgroundColor: { type: "array", items: { type: "number" } },
     ambientColor: { type: "array", items: { type: "number" } },
     ambientIntensity: { type: "number" },
-    toneMapping: { type: "string", enum: ["linear", "aces", "reinhard"] },
+    toneMapping: { type: "string", enum: ["linear", "aces", "agx", "reinhard"] },
     exposure: { type: "number" },
     preset: { type: "string" },
   },
@@ -131,8 +131,25 @@ export const TOOLS = [
         maxTriangles: { type: "integer", minimum: 0 },
         maxTextureMib: { type: "number", minimum: 0 },
         maxFirstFrameMs: { type: "number", minimum: 0 },
+        profile: { type: "string", enum: ["interactive", "low", "cinematic"] },
       },
       required: ["glb"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "scene_migrate",
+    description:
+      "Migrate a legacy scene document to the current schema version in canonical JSON. expectedSha256 is mandatory.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scene: { type: "string", description: "Scene path relative to the project root." },
+        output: { type: "string", description: "Optional output path relative to the project root." },
+        inPlace: { type: "boolean", description: "Rewrite the scene in place and keep a .bak backup." },
+        expectedSha256: { type: "string", description: "SHA-256 of the scene before migrating." },
+      },
+      required: ["scene", "expectedSha256"],
       additionalProperties: false,
     },
   },
@@ -212,6 +229,8 @@ async function dispatch(context, name, args) {
       return sceneScreenshot(context, args);
     case "scene_budget":
       return sceneBudget(context, args);
+    case "scene_migrate":
+      return sceneMigrate(context, args);
     default:
       throw new McpError("GLMCP0004", `unknown tool '${name}'.`);
   }
@@ -370,6 +389,12 @@ async function sceneBudget(context, args) {
   const temporary = temporaryPath(context, "budget", ".json");
   try {
     const command = ["budget", glb, "--output", temporary];
+    if (args?.profile !== undefined) {
+      if (!["interactive", "low", "cinematic"].includes(args.profile)) {
+        throw new McpError("GLMCP0004", "profile must be interactive, low or cinematic.");
+      }
+      command.push("--profile", args.profile);
+    }
     for (const [key, option] of [
       ["maxDrawCalls", "--max-draw-calls"],
       ["maxTriangles", "--max-triangles"],
@@ -395,6 +420,41 @@ async function sceneBudget(context, args) {
   } finally {
     rmSync(temporary, { force: true });
   }
+}
+
+async function sceneMigrate(context, args) {
+  const scene = resolveInput(context, args?.scene, "scene");
+  ensureFile(scene, "scene");
+  const sourceSha256 = sha256File(scene);
+  if (typeof args?.expectedSha256 !== "string" || args.expectedSha256.toLowerCase() !== sourceSha256) {
+    throw new McpError("GLMCP0004", "expectedSha256 does not match the current scene SHA-256.");
+  }
+  const inPlace = args?.inPlace === true;
+  if (inPlace && args?.output !== undefined) {
+    throw new McpError("GLMCP0004", "inPlace and output are mutually exclusive.");
+  }
+  const output = inPlace
+    ? scene
+    : args?.output !== undefined
+      ? resolveInput(context, args.output, "output")
+      : resolve(dirname(scene), `${relativePath(context, scene).slice(relativePath(context, scene).lastIndexOf("/") + 1).replace(/\.json$/i, "")}.migrated.json`);
+  const command = ["migrate", scene, "--json"];
+  if (inPlace) command.push("--in-place", "--force-backup");
+  else command.push("--output", output, "--force");
+  const { code, stdout, stderr } = await runCli(context, command, { allowNonZero: true });
+  if (code !== 0) {
+    throw new McpError("GLMCP0005", stdout.trim() || stderr.trim() || `gloaming migrate exited with code ${code}.`);
+  }
+  const result = JSON.parse(stdout.trim());
+  return {
+    scene: relativePath(context, scene),
+    sourceSha256,
+    output: relativePath(context, result.output ?? output),
+    backup: result.backup ? relativePath(context, result.backup) : null,
+    fromVersion: result.fromVersion,
+    toVersion: result.toVersion,
+    changed: result.changed,
+  };
 }
 
 async function capturePng(context, glb) {
