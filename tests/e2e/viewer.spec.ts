@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 test("renders the deterministic interior GLB through WebGL2", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -73,5 +73,17 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     return rect.height > 0 && rect.width / rect.height > 1;
   });
   await expect(page.getByTestId("viewport-shell")).toHaveAttribute("data-aspect", "auto");
+
+  // Director capture: downloads a real PNG of the current frame.
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByTestId("capture-frame").click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^gloaming-\d+\.png$/);
+  const capturePath = await download.path();
+  expect(capturePath).toBeTruthy();
+  const png = readFileSync(capturePath as string);
+  expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
+  expect(png.length).toBeGreaterThan(1000);
+  await expect(page.getByTestId("capture-note")).toContainText("SAVED");
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

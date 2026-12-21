@@ -128,6 +128,8 @@ export interface Experience {
   setNodeVisibility(nodeId: string, visible: boolean): boolean;
   isNodeVisible(nodeId: string): boolean;
   focusSelection(): boolean;
+  /** Renders the current frame synchronously and returns it as a PNG data URL (null when unavailable). */
+  captureFrame(): string | null;
   dispose(): void;
 }
 
@@ -1320,6 +1322,16 @@ export async function createExperience(options: CreateExperienceOptions): Promis
           camera.lookAt(target);
         }
         return true;
+      },
+      captureFrame() {
+        if (disposed) return null;
+        try {
+          // Render synchronously so the drawing buffer is still valid for toDataURL in the same task.
+          renderFrame(0);
+          return renderer.domElement.toDataURL("image/png");
+        } catch {
+          return null;
+        }
       },
       setQuality(next: QualityTier) {
         if (disposed) return;
