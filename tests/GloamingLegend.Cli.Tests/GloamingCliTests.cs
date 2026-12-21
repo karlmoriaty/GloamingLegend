@@ -133,6 +133,16 @@ public sealed class GloamingCliTests
                 "--max-draw-calls", "2");
             Assert.Equal(3, warned.Exit);
             Assert.Contains("GLB2001", warned.Stderr, StringComparison.Ordinal);
+
+            var lowReport = Path.Combine(directory, "low.json");
+            var low = RunCli("budget", glb, "--output", lowReport, "--profile", "low");
+            Assert.Equal(0, low.Exit);
+            Assert.Contains("Profile: low", low.Stdout, StringComparison.Ordinal);
+            Assert.Equal("low", JsonNode.Parse(File.ReadAllText(lowReport))!["profile"]!.GetValue<string>());
+
+            var badProfile = RunCli("budget", glb, "--output", Path.Combine(directory, "bad.json"), "--profile", "ultra");
+            Assert.NotEqual(0, badProfile.Exit);
+            Assert.Contains("Unknown budget profile", badProfile.Stderr, StringComparison.Ordinal);
         }
         finally
         {

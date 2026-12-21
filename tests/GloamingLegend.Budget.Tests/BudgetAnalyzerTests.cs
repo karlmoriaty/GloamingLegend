@@ -116,6 +116,54 @@ public sealed class BudgetAnalyzerTests
     }
 
     [Fact]
+    public void BudgetProfilesExposeDocumentedThresholds()
+    {
+        var interactive = BudgetProfiles.For(BudgetProfile.Interactive);
+        Assert.Equal(BudgetProfile.Interactive, interactive.Profile);
+        Assert.Equal(1500, interactive.MaxDrawCalls);
+        Assert.Equal(1_500_000, interactive.MaxTriangles);
+        Assert.Equal(256, interactive.MaxTextureMib);
+        Assert.Equal(3_000, interactive.MaxFirstFrameMs);
+
+        var low = BudgetProfiles.For(BudgetProfile.Low);
+        Assert.Equal(BudgetProfile.Low, low.Profile);
+        Assert.Equal(300, low.MaxDrawCalls);
+        Assert.Equal(300_000, low.MaxTriangles);
+        Assert.Equal(64, low.MaxTextureMib);
+
+        var cinematic = BudgetProfiles.For(BudgetProfile.Cinematic);
+        Assert.Equal(BudgetProfile.Cinematic, cinematic.Profile);
+        Assert.Equal(4_000, cinematic.MaxDrawCalls);
+        Assert.Equal(4_000_000, cinematic.MaxTriangles);
+        Assert.Equal(512, cinematic.MaxTextureMib);
+        Assert.Equal(5_000, cinematic.MaxFirstFrameMs);
+
+        Assert.Equal(BudgetProfile.Interactive, BudgetProfiles.Parse("interactive"));
+        Assert.Equal(BudgetProfile.Low, BudgetProfiles.Parse(" LOW "));
+        Assert.Equal(BudgetProfile.Cinematic, BudgetProfiles.Parse("Cinematic"));
+        Assert.Throws<ArgumentException>(() => BudgetProfiles.Parse("ultra"));
+        Assert.Equal("interactive", BudgetProfiles.Name(BudgetProfile.Interactive));
+        Assert.Equal("low", BudgetProfiles.Name(BudgetProfile.Low));
+        Assert.Equal("cinematic", BudgetProfiles.Name(BudgetProfile.Cinematic));
+    }
+
+    [Fact]
+    public void ReportCarriesTheSelectedProfileAndRespectsItsLimits()
+    {
+        var report = GlbBudgetAnalyzer.Analyze(InteriorGlb(), BudgetProfiles.For(BudgetProfile.Low), sourceName: "interior.glb");
+        Assert.Equal("low", report.Profile);
+        Assert.Empty(report.Warnings);
+        var root = JsonNode.Parse(BudgetJsonWriter.Write(report))!.AsObject();
+        Assert.Equal("low", root["profile"]!.GetValue<string>());
+        Assert.Equal(1500, new BudgetThresholds().MaxDrawCalls);
+
+        var strict = BudgetProfiles.For(BudgetProfile.Low) with { MaxDrawCalls = 2 };
+        var warned = GlbBudgetAnalyzer.Analyze(InteriorGlb(), strict);
+        Assert.Contains(warned.Warnings, item => item.Code == "GLB2001");
+        Assert.Equal("low", warned.Profile);
+    }
+
+    [Fact]
     public void InvalidGlbIsRejected()
     {
         var exception = Assert.Throws<BudgetException>(() =>
