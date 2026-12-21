@@ -19,7 +19,7 @@ M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、ru
 | M11-B | runtime v2 环境解析、AgX、IBL 策略与 HDRI 加载、材质升级 `MeshPhysicalMaterial`、贴图槽加载与缓存 | 完成 |
 | M11-C | WebGL2 后处理链 + `resolvePostSettings` 质量裁剪 + resize/DPR/质量重建 | 完成 |
 | M11-D | 预算画像 `interactive` / `low` / `cinematic`、`budget --profile`、报告 `profile`、M1-E 契约同步 | 完成 |
-| M11-E | 编辑器命令 / 桥接快照 / DetailsPanel / World Settings v2 字段编辑（贴图槽只读） | 完成 |
+| M11-E | 编辑器命令 / 桥接快照 / DetailsPanel / World Settings v2 字段与后处理参数编辑（贴图槽只读） | 完成 |
 | M11-F | 京都窄巷 v2 样例、7 族程序化 PBR 贴图 + `.hdr` 天空、viewer 资产解析、`tools/gate0-check.mjs`、CI 步骤 | 自动项通过 |
 
 ## 3. 验收证据（2026-12-22 实测）

@@ -12,7 +12,7 @@
 | M11-B | runtime 消费 v2：材质升级 `MeshPhysicalMaterial`（clearcoat）、`emissiveIntensity`、贴图槽加载（`colorSpace` / `channel` 按槽位与 `uvSet`，按资产+槽位缓存复用）；IBL 策略（HDRI → `RGBELoader` + `PMREMGenerator`，无 HDRI 回落 `RoomEnvironment`；旧 custom+linear 无 post 场景保持原样以稳定旧基线）；`scene.environmentIntensity` / `environmentRotation.y`；AgX 映射 | 完成 |
 | M11-C | WebGL2 后处理链：`RenderPass → SSAO → Bokeh(DOF) → UnrealBloom → Vignette/Grain → SMAA → OutputPass`；`resolvePostSettings(environment, quality)`（low 关闭；medium 去掉 AO/DOF；high 按配置启用）；resize / DPR / 质量切换重建与 `renderer.info` 重置；WebGPU 保持直接渲染路径 | 完成 |
 | M11-D | 预算画像（D28）：`interactive` 默认 1500 draw calls / 1.5M tris / 256 MiB / 3000ms；`low` 300 / 300k / 64 MiB；`cinematic` 4000 / 4M / 512 MiB / 5000ms；`gloaming budget --profile`，单项阈值覆盖优先；报告与 JSON 携带 `profile`；M1-E 预算契约同步 | 完成 |
-| M11-E | 编辑器与工作台可编辑 / 展示 v2：材质 `emissiveStrength` / `clearcoat` / `clearcoatRoughness` 命令与 Details 输入；World Settings 支持 AgX、HDRI 资产 ID、`environmentIntensity`、`rotationY`；贴图槽只读摘要 | 完成 |
+| M11-E | 编辑器与工作台可编辑 / 展示 v2：材质 `emissiveStrength` / `clearcoat` / `clearcoatRoughness` 命令与 Details 输入；World Settings 支持 AgX、HDRI 资产 ID、`environmentIntensity`、`rotationY`、后处理启用/清除与 Bloom/AO/SMAA/Vignette/Grain 参数编辑；贴图槽只读摘要 | 完成 |
 | M11-F | Gate 0 京都窄巷 v2 样例：`samples/KyotoLaneV2/kyoto-v2.scene.json`（152 节点、149 主体网格、28 材质）；`tools/generate-gate0-assets.mjs` 生成 7 族 × albedo/normal/ORM 贴图与 equirect `.hdr`；viewer `resolveAssetUrl` 解析资产；`tools/gate0-check.mjs` 自动验收（贴图覆盖率、资产文件、确定性 GLB、预算、浏览器渲染统计、截图、控制台零错误）；CI 步骤接入 | 自动项通过；人工评审 / 真实 GPU 60 FPS 未签收 |
 
 ## 2. 关键决策
