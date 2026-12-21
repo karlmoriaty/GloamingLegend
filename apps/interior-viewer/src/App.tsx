@@ -235,6 +235,11 @@ export function App() {
         if (typeof data.cameraId === "string" && data.cameraId.length > 0) setCameraId(data.cameraId);
         return;
       }
+      if (command === "set-aspect") {
+        const next = data.aspect;
+        if (next === "auto" || next === "16:9" || next === "9:16" || next === "2.39:1") setAspect(next);
+        return;
+      }
       if (command === "load-state") {
         (window as GloamingWindow).__gloamingViewport?.loadState(data.state);
         return;

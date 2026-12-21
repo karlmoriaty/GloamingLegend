@@ -126,6 +126,18 @@ test.describe("workbench interaction checklist (demo host)", () => {
     await expect(page.locator('[data-testid^="snapshot-row-"]')).toHaveCount(2);
   });
 
+  test("selects a director aspect frame in the viewport tab bar", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("status-host")).toContainText("演示宿主");
+    const portrait = page.getByTestId("workbench-aspect-9:16");
+    await expect(page.getByTestId("workbench-aspect-auto")).toHaveAttribute("aria-pressed", "true");
+    await portrait.click();
+    await expect(portrait).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("workbench-aspect-auto")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("workbench-aspect-auto").click();
+    await expect(page.getByTestId("workbench-aspect-auto")).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("runs menu commands from the menu bar", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("status-host")).toContainText("演示宿主");

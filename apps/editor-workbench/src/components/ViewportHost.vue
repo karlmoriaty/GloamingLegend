@@ -5,8 +5,21 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { isViewerMessage } from "../bridge/protocol";
 import { useWorkbench } from "../state/injection";
 
+const ASPECT_OPTIONS = [
+  { value: "auto", label: "AUTO" },
+  { value: "16:9", label: "16:9" },
+  { value: "9:16", label: "9:16" },
+  { value: "2.39:1", label: "2.39:1" },
+] as const;
+type AspectOption = (typeof ASPECT_OPTIONS)[number]["value"];
+
 const store = useWorkbench();
 const frame = ref<HTMLIFrameElement | null>(null);
+const aspect = ref<AspectOption>("auto");
+function setAspect(next: AspectOption): void {
+  aspect.value = next;
+  frame.value?.contentWindow?.postMessage({ source: "gloaming-workbench", command: "set-aspect", aspect: next }, "*");
+}
 const demo = computed(() => store.state.ui.demo);
 const ui = computed(() => store.state.ui);
 const viewerUrl = new URLSearchParams(window.location.search).get("viewer") ?? "../interior-viewer/index.html?embed=1";
@@ -45,6 +58,20 @@ onBeforeUnmount(() => {
         <span class="viewport-scene">{{ sceneName }}</span>
       </div>
       <div class="viewport-tab-meta">
+        <div class="viewport-aspect" role="group" aria-label="画幅取景" data-testid="viewport-aspect">
+          <button
+            v-for="option in ASPECT_OPTIONS"
+            :key="option.value"
+            type="button"
+            class="aspect-chip"
+            :class="{ 'is-active': aspect === option.value }"
+            :aria-pressed="aspect === option.value"
+            :data-testid="`workbench-aspect-${option.value}`"
+            @click="setAspect(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
         <span class="meta-chip" data-testid="viewport-backend">{{ ui.backend ?? (demo ? "DEMO" : "待连接") }}</span>
         <span v-if="ui.playMode" class="meta-chip is-play" data-testid="viewport-play-state">{{ ui.playPaused ? "已暂停" : "运行中" }}</span>
       </div>
