@@ -236,6 +236,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
       {
         id: "mat-wall",
@@ -247,6 +251,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
       {
         id: "mat-wood",
@@ -258,6 +266,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
     ],
     world: {
@@ -267,6 +279,9 @@ function createInitialDocument(): DemoDocument {
       toneMapping: "linear",
       exposure: 1,
       preset: "custom",
+      hdri: null,
+      environmentIntensity: 1,
+      rotationY: 0,
     },
     animations: [
       {
@@ -610,9 +625,12 @@ export class DemoHost {
         if (args.ambientIntensity !== undefined) next.ambientIntensity = requireNumber(args.ambientIntensity, "ambientIntensity");
         if (args.exposure !== undefined) next.exposure = requireNumber(args.exposure, "exposure");
         if (args.toneMapping !== undefined) {
-          next.toneMapping = pick<ToneMappingKind>(args.toneMapping, ["linear", "aces", "reinhard"], "toneMapping");
+          next.toneMapping = pick<ToneMappingKind>(args.toneMapping, ["linear", "aces", "agx", "reinhard"], "toneMapping");
         }
         if (args.preset !== undefined) next.preset = requireString(args.preset, "preset");
+        if (args.hdri !== undefined) next.hdri = args.hdri === null ? null : requireString(args.hdri, "hdri");
+        if (args.environmentIntensity !== undefined) next.environmentIntensity = requireNumber(args.environmentIntensity, "environmentIntensity");
+        if (args.rotationY !== undefined) next.rotationY = requireNumber(args.rotationY, "rotationY");
         this.document.world = next;
         return;
       }
@@ -620,7 +638,12 @@ export class DemoHost {
         const preset = requireString(args.preset, "preset").toLowerCase();
         const next = PRESET_WORLDS[preset];
         if (!next) throw new HostError(ErrorCodes.commandFailed, `未知灯光预设 '${preset}'`);
-        this.document.world = clone(next);
+        this.document.world = {
+          ...clone(next),
+          hdri: this.document.world.hdri,
+          environmentIntensity: this.document.world.environmentIntensity,
+          rotationY: this.document.world.rotationY,
+        };
         return;
       }
       case "addNode": {
@@ -903,7 +926,7 @@ function applyProperty(
     target.alphaMode = pick<AlphaMode>(value, rules.alphaMode, "alphaMode");
     return;
   }
-  if (["metallic", "roughness", "intensity"].includes(property)) {
+  if (["metallic", "roughness", "intensity", "emissiveStrength", "clearcoat", "clearcoatRoughness"].includes(property)) {
     target[property] = requireNumber(value, property);
     return;
   }

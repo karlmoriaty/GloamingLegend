@@ -123,6 +123,50 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-preset"]').text()).toBe("sunset");
   });
 
+  it("edits schema v2 material and world settings fields", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    const tone = wrapper.find('[data-testid="world-tone"]');
+    await tone.setValue("agx");
+    await tone.trigger("change");
+    const envIntensity = wrapper.find('[data-testid="world-environment-intensity"]');
+    await envIntensity.setValue("1.4");
+    await envIntensity.trigger("change");
+    const rotation = wrapper.find('[data-testid="world-rotation-y"]');
+    await rotation.setValue("0.5");
+    await rotation.trigger("change");
+    const hdri = wrapper.find('[data-testid="world-hdri"]');
+    await hdri.setValue("studio-hdri");
+    await hdri.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.world).toMatchObject({
+      toneMapping: "agx",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+      hdri: "studio-hdri",
+    });
+
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    const clearcoat = wrapper.find('[data-testid="material-clearcoat"]');
+    await clearcoat.setValue("0.6");
+    await clearcoat.trigger("change");
+    await settle();
+    const clearcoatRoughness = wrapper.find('[data-testid="material-clearcoatRoughness"]');
+    await clearcoatRoughness.setValue("0.25");
+    await clearcoatRoughness.trigger("change");
+    await settle();
+    const emissiveStrength = wrapper.find('[data-testid="material-emissiveStrength"]');
+    await emissiveStrength.setValue("3");
+    await emissiveStrength.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.selection?.material).toMatchObject({
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.25,
+      emissiveStrength: 3,
+    });
+    expect(wrapper.find('[data-testid="material-textures"]').text()).toContain("无");
+  });
+
   it("supports play, pause and stop in the main toolbar", async () => {
     const { wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();

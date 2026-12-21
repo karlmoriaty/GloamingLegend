@@ -449,6 +449,16 @@ public sealed class WorkbenchBridge
 
     private static WorkbenchMaterialDto ToMaterialDto(Material material)
     {
+        var textures = material.Textures is { } slots
+            && (slots.BaseColor is not null || slots.Normal is not null || slots.MetallicRoughness is not null
+                || slots.Occlusion is not null || slots.Emissive is not null)
+            ? new WorkbenchTexturesDto(
+                slots.BaseColor?.AssetId,
+                slots.Normal?.AssetId,
+                slots.MetallicRoughness?.AssetId,
+                slots.Occlusion?.AssetId,
+                slots.Emissive?.AssetId)
+            : null;
         return new WorkbenchMaterialDto(
             material.Id,
             material.Name,
@@ -458,7 +468,11 @@ public sealed class WorkbenchBridge
             material.Emissive.ToArray(),
             material.DoubleSided,
             KindText(material.AlphaMode),
-            material.AlphaCutoff);
+            material.AlphaCutoff,
+            material.EmissiveStrength,
+            material.Clearcoat,
+            material.ClearcoatRoughness,
+            textures);
     }
 
     private static WorkbenchWorldDto ToWorldDto(EnvironmentSettings environment)
@@ -469,7 +483,10 @@ public sealed class WorkbenchBridge
             environment.AmbientIntensity,
             KindText(environment.ToneMapping),
             environment.Exposure,
-            environment.Preset);
+            environment.Preset,
+            environment.Hdri,
+            environment.EnvironmentIntensity,
+            environment.RotationY);
     }
 
     private static string KindText<TEnum>(TEnum value)

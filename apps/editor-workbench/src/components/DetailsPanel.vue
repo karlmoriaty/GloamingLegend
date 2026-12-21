@@ -17,6 +17,7 @@ const readOnly = computed(() => {
 const toneOptions: Array<{ value: ToneMappingKind; label: string }> = [
   { value: "linear", label: "Linear" },
   { value: "aces", label: "ACES" },
+  { value: "agx", label: "AgX" },
   { value: "reinhard", label: "Reinhard" },
 ];
 const lightKinds: LightKind[] = ["directional", "point", "spot"];
@@ -60,11 +61,23 @@ const materialDraft = reactive({
   doubleSided: false,
   alphaMode: "opaque" as AlphaMode,
   alphaCutoff: null as number | null,
+  emissiveStrength: 1,
+  clearcoat: 0,
+  clearcoatRoughness: 0,
 });
 const worldDraft = reactive({
   ambientIntensity: 0.2,
   exposure: 1,
   toneMapping: "linear" as ToneMappingKind,
+  hdri: "",
+  environmentIntensity: 1,
+  rotationY: 0,
+});
+const textureSummary = computed(() => {
+  const textures = selection.value?.material?.textures;
+  if (!textures) return "无（贴图槽只读，资产解析在 M12 资产库接入）";
+  const entries = Object.entries(textures).filter(([, value]) => typeof value === "string" && value.length > 0);
+  return entries.length > 0 ? entries.map(([slot, assetId]) => `${slot}=${assetId}`).join(" · ") : "无（贴图槽只读，资产解析在 M12 资产库接入）";
 });
 
 watch(
@@ -101,6 +114,9 @@ watch(
       materialDraft.doubleSided = next.material.doubleSided;
       materialDraft.alphaMode = next.material.alphaMode;
       materialDraft.alphaCutoff = next.material.alphaCutoff;
+      materialDraft.emissiveStrength = next.material.emissiveStrength;
+      materialDraft.clearcoat = next.material.clearcoat;
+      materialDraft.clearcoatRoughness = next.material.clearcoatRoughness;
     }
   },
   { immediate: true, deep: true },
@@ -113,6 +129,9 @@ watch(
     worldDraft.ambientIntensity = next.ambientIntensity;
     worldDraft.exposure = next.exposure;
     worldDraft.toneMapping = next.toneMapping;
+    worldDraft.hdri = next.hdri ?? "";
+    worldDraft.environmentIntensity = next.environmentIntensity;
+    worldDraft.rotationY = next.rotationY;
   },
   { immediate: true, deep: true },
 );
@@ -165,10 +184,14 @@ function commitMaterial(property: string, value: unknown): void {
 }
 
 function commitWorld(): void {
+  const hdri = worldDraft.hdri.trim();
   void store.updateWorld({
     ambientIntensity: worldDraft.ambientIntensity,
     exposure: worldDraft.exposure,
     toneMapping: worldDraft.toneMapping,
+    hdri: hdri.length > 0 ? hdri : null,
+    environmentIntensity: Number(worldDraft.environmentIntensity),
+    rotationY: Number(worldDraft.rotationY),
   });
 }
 
@@ -205,6 +228,18 @@ function applyPreset(preset: string): void {
         <div class="field-row">
           <label>背景色</label>
           <span class="readonly-value">{{ world?.backgroundColor.join(", ") ?? "—" }}</span>
+        </div>
+        <div class="field-row">
+          <label for="world-env-intensity">环境贴图强度</label>
+          <input id="world-env-intensity" v-model.number="worldDraft.environmentIntensity" type="number" step="0.05" min="0" data-testid="world-environment-intensity" @change="commitWorld()" />
+        </div>
+        <div class="field-row">
+          <label for="world-rotation">环境旋转 (rad)</label>
+          <input id="world-rotation" v-model.number="worldDraft.rotationY" type="number" step="0.05" data-testid="world-rotation-y" @change="commitWorld()" />
+        </div>
+        <div class="field-row">
+          <label for="world-hdri">HDRI 资产 ID</label>
+          <input id="world-hdri" v-model="worldDraft.hdri" type="text" placeholder="留空表示无 HDRI" data-testid="world-hdri" @change="commitWorld()" />
         </div>
         <div class="field-row">
           <label>当前预设</label>
@@ -362,6 +397,48 @@ function applyPreset(preset: string): void {
             data-testid="material-roughness"
             @change="commitMaterial('roughness', Number(materialDraft.roughness))"
           />
+        </div>
+        <div class="field-row">
+          <label>自发光强度</label>
+          <input
+            v-model.number="materialDraft.emissiveStrength"
+            type="number"
+            step="0.1"
+            min="0"
+            :disabled="readOnly"
+            data-testid="material-emissiveStrength"
+            @change="commitMaterial('emissiveStrength', Number(materialDraft.emissiveStrength))"
+          />
+        </div>
+        <div class="field-row">
+          <label>清漆 Clearcoat</label>
+          <input
+            v-model.number="materialDraft.clearcoat"
+            type="number"
+            step="0.05"
+            min="0"
+            max="1"
+            :disabled="readOnly"
+            data-testid="material-clearcoat"
+            @change="commitMaterial('clearcoat', Number(materialDraft.clearcoat))"
+          />
+        </div>
+        <div class="field-row">
+          <label>清漆粗糙度</label>
+          <input
+            v-model.number="materialDraft.clearcoatRoughness"
+            type="number"
+            step="0.05"
+            min="0"
+            max="1"
+            :disabled="readOnly"
+            data-testid="material-clearcoatRoughness"
+            @change="commitMaterial('clearcoatRoughness', Number(materialDraft.clearcoatRoughness))"
+          />
+        </div>
+        <div class="field-row">
+          <label>贴图槽（只读）</label>
+          <span class="readonly-value mono" data-testid="material-textures">{{ textureSummary }}</span>
         </div>
         <div class="field-row">
           <label>透明模式</label>

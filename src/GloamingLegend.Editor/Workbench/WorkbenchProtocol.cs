@@ -43,6 +43,13 @@ public sealed record WorkbenchSceneDto(string Id, string Name, int SchemaVersion
 
 public sealed record WorkbenchTreeNodeDto(string Id, string Name, string Kind, bool Opaque, IReadOnlyList<WorkbenchTreeNodeDto> Children);
 
+public sealed record WorkbenchTexturesDto(
+    string? BaseColor,
+    string? Normal,
+    string? MetallicRoughness,
+    string? Occlusion,
+    string? Emissive);
+
 public sealed record WorkbenchMaterialDto(
     string Id,
     string Name,
@@ -52,7 +59,11 @@ public sealed record WorkbenchMaterialDto(
     IReadOnlyList<double> Emissive,
     bool DoubleSided,
     string AlphaMode,
-    double? AlphaCutoff);
+    double? AlphaCutoff,
+    double EmissiveStrength,
+    double Clearcoat,
+    double ClearcoatRoughness,
+    WorkbenchTexturesDto? Textures);
 
 public sealed record WorkbenchGeometryDto(
     string Kind,
@@ -108,7 +119,10 @@ public sealed record WorkbenchWorldDto(
     double AmbientIntensity,
     string ToneMapping,
     double Exposure,
-    string Preset);
+    string Preset,
+    string? Hdri,
+    double EnvironmentIntensity,
+    double RotationY);
 
 public sealed record WorkbenchHistoryDto(int UndoCount, int RedoCount, int Capacity, bool Dirty, bool CanUndo, bool CanRedo);
 

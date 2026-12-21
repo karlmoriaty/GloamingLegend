@@ -58,6 +58,8 @@ internal static class WorkbenchCommandFactory
             MaterialProperty.DoubleSided => RequireBool(value, "value"),
             MaterialProperty.AlphaMode => ParseEnum<AlphaMode>(RequireText(value, "value"), "value"),
             MaterialProperty.AlphaCutoff => value.ValueKind == JsonValueKind.Null ? null : RequireDouble(value, "value"),
+            MaterialProperty.EmissiveStrength or MaterialProperty.Clearcoat or MaterialProperty.ClearcoatRoughness =>
+                RequireDouble(value, "value"),
             _ => throw Invalid($"不支持的材质属性 '{property}'。"),
         };
         return new SetMaterialPropertyCommand(materialId, property, parsed);
@@ -121,6 +123,18 @@ internal static class WorkbenchCommandFactory
         if (args.TryGetProperty("preset", out var preset))
         {
             next.Preset = RequireString(args, "preset");
+        }
+        if (args.TryGetProperty("hdri", out var hdri))
+        {
+            next.Hdri = hdri.ValueKind == JsonValueKind.Null ? null : RequireText(hdri, "hdri");
+        }
+        if (args.TryGetProperty("environmentIntensity", out var environmentIntensity))
+        {
+            next.EnvironmentIntensity = RequireDouble(environmentIntensity, "environmentIntensity");
+        }
+        if (args.TryGetProperty("rotationY", out var rotationY))
+        {
+            next.RotationY = RequireDouble(rotationY, "rotationY");
         }
         return new SetEnvironmentCommand(next);
     }

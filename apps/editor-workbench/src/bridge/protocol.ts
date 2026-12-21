@@ -10,7 +10,7 @@ export type GeometryKind = "box" | "plane" | "sphere" | "external";
 export type LightKind = "directional" | "point" | "spot";
 export type CameraKind = "perspective" | "orthographic";
 export type AlphaMode = "opaque" | "mask" | "blend";
-export type ToneMappingKind = "linear" | "aces" | "reinhard";
+export type ToneMappingKind = "linear" | "aces" | "agx" | "reinhard";
 export type GizmoMode = "select" | "translate" | "rotate" | "scale";
 export type GizmoSpace = "local" | "world";
 
@@ -33,6 +33,14 @@ export interface WorkbenchTreeNode {
   children: WorkbenchTreeNode[];
 }
 
+export interface MaterialTexturesDto {
+  baseColor: string | null;
+  normal: string | null;
+  metallicRoughness: string | null;
+  occlusion: string | null;
+  emissive: string | null;
+}
+
 export interface MaterialDto {
   id: string;
   name: string;
@@ -43,6 +51,10 @@ export interface MaterialDto {
   doubleSided: boolean;
   alphaMode: AlphaMode;
   alphaCutoff: number | null;
+  emissiveStrength: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  textures: MaterialTexturesDto | null;
 }
 
 export interface GeometryDto {
@@ -116,6 +128,9 @@ export interface WorldSettingsDto {
   toneMapping: ToneMappingKind;
   exposure: number;
   preset: string;
+  hdri: string | null;
+  environmentIntensity: number;
+  rotationY: number;
 }
 
 export interface HistoryDto {

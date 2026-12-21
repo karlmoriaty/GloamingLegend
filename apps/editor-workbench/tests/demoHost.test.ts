@@ -229,6 +229,53 @@ describe("DemoHost", () => {
     expect(host.handle({ id: 5, type: "audit.list", limit: 0 }).error?.code).toBe(ErrorCodes.invalidArguments);
   });
 
+  it("edits schema v2 material and environment fields", () => {
+    const host = new DemoHost();
+    const material = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "emissiveStrength", value: 3 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(material?.emissiveStrength).toBe(3);
+    const coated = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "clearcoat", value: 0.6 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(coated?.clearcoat).toBe(0.6);
+    const roughCoat = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "clearcoatRoughness", value: 0.25 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(roughCoat?.clearcoatRoughness).toBe(0.25);
+
+    const world = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { hdri: "studio-hdri", environmentIntensity: 1.4, rotationY: 0.5, toneMapping: "agx" },
+    }).world;
+    expect(world).toMatchObject({
+      hdri: "studio-hdri",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+      toneMapping: "agx",
+    });
+
+    const preset = okSnapshot(host, {
+      type: "command.execute",
+      command: "applyLightingPreset",
+      args: { preset: "studio" },
+    }).world;
+    expect(preset).toMatchObject({
+      preset: "studio",
+      toneMapping: "aces",
+      hdri: "studio-hdri",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+    });
+  });
+
   it("moves animation keyframes and trims clip ranges", () => {
     const host = new DemoHost();
     const moved = okSnapshot(host, {

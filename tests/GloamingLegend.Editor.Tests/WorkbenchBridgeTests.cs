@@ -466,6 +466,43 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void SchemaV2MaterialAndWorldPropertiesRoundTrip()
+    {
+        var (_, _, bridge) = Create();
+        var material = Ok(bridge, Command(1, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"emissiveStrength\",\"value\":4}")).GetProperty("materials")[0];
+        Assert.Equal(4, material.GetProperty("emissiveStrength").GetDouble());
+        material = Ok(bridge, Command(2, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoat\",\"value\":0.6}")).GetProperty("materials")[0];
+        material = Ok(bridge, Command(3, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoatRoughness\",\"value\":0.2}")).GetProperty("materials")[0];
+        Assert.Equal(0.6, material.GetProperty("clearcoat").GetDouble());
+        Assert.Equal(0.2, material.GetProperty("clearcoatRoughness").GetDouble());
+        Assert.Equal(JsonValueKind.Null, material.GetProperty("textures").ValueKind);
+
+        var world = Ok(bridge, Command(4, "setEnvironment",
+            "{\"hdri\":\"studio-hdri\",\"environmentIntensity\":1.4,\"rotationY\":0.5,\"toneMapping\":\"agx\"}")).GetProperty("world");
+        Assert.Equal("studio-hdri", world.GetProperty("hdri").GetString());
+        Assert.Equal(1.4, world.GetProperty("environmentIntensity").GetDouble());
+        Assert.Equal(0.5, world.GetProperty("rotationY").GetDouble());
+        Assert.Equal("agx", world.GetProperty("toneMapping").GetString());
+
+        var cleared = Ok(bridge, Command(5, "setEnvironment", "{\"hdri\":null}")).GetProperty("world");
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("hdri").ValueKind);
+        Ok(bridge, Command(6, "setEnvironment", "{\"hdri\":\"studio-hdri\"}"));
+
+        var badHdri = Error(bridge, Command(7, "setEnvironment", "{\"hdri\":\"Bad HDRI\"}"));
+        Assert.Equal("GLW2001", badHdri.GetProperty("code").GetString());
+        var badClearcoat = Error(bridge, Command(8, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoat\",\"value\":1.5}"));
+        Assert.Equal("GLW2001", badClearcoat.GetProperty("code").GetString());
+        var unchanged = Ok(bridge, "{\"id\":9,\"type\":\"scene.snapshot\"}");
+        Assert.Equal("studio-hdri", unchanged.GetProperty("world").GetProperty("hdri").GetString());
+        Assert.Equal(0.6, unchanged.GetProperty("materials")[0].GetProperty("clearcoat").GetDouble());
+        Assert.Equal(6, unchanged.GetProperty("history").GetProperty("undoCount").GetInt32());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();
