@@ -209,6 +209,15 @@ describe("AnimationController", () => {
     const controller = new AnimationController(new THREE.Group(), []);
     expect(controller.playClip("missing")).toBe(false);
   });
+
+  it("lists the names of every loaded clip", () => {
+    const controller = new AnimationController(new THREE.Group(), [
+      new THREE.AnimationClip("idle", 1, []),
+      new THREE.AnimationClip("walk", 2, []),
+    ]);
+    expect(controller.clipNames).toEqual(["idle", "walk"]);
+    expect(new AnimationController(new THREE.Group(), []).clipNames).toEqual([]);
+  });
 });
 
 describe("applyLightingToScene", () => {

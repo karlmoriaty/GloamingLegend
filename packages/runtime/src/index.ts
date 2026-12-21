@@ -4,12 +4,24 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   createViewportController,
   type MeasureResult,
   type ViewportController,
 } from "./viewport.js";
+import {
+  frameSelection,
+  normalizeGizmoMode,
+  normalizeGizmoSnap,
+  normalizeGizmoSpace,
+  resolveGizmoSnap,
+  type GizmoMode,
+  type GizmoSpace,
+  type TransformCommit,
+} from "./gizmo.js";
+import { applyLookAngles, applyLookDelta, anglesFromCamera, type LookAngles } from "./play.js";
 
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
@@ -72,6 +84,8 @@ export interface CreateExperienceOptions {
   onNodePick?: (nodeId: string) => void;
   onError?: (error: RuntimeError) => void;
   onMeasure?: (result: MeasureResult) => void;
+  gizmo?: boolean;
+  onTransformCommit?: (commit: TransformCommit) => void;
 }
 
 export interface Experience {
@@ -84,9 +98,23 @@ export interface Experience {
   readonly cameraNodeId: string;
   readonly backend: RenderBackend;
   readonly fallbackReason: string | undefined;
+  readonly gizmoMode: GizmoMode;
+  readonly gizmoSpace: GizmoSpace;
+  readonly gizmoSnap: number | null;
+  readonly playing: boolean;
+  readonly paused: boolean;
   setSelection(nodeIds: readonly string[]): void;
   setQuality(quality: QualityTier): void;
   applyLighting(update: LightingUpdate): void;
+  setGizmoMode(mode: unknown): GizmoMode;
+  setGizmoSpace(space: unknown): GizmoSpace;
+  setGizmoSnap(snap: number | null): number | null;
+  setTransformListener(listener: ((commit: TransformCommit) => void) | null): void;
+  setPlayMode(playing: boolean): void;
+  setPaused(paused: boolean): void;
+  setNodeVisibility(nodeId: string, visible: boolean): boolean;
+  isNodeVisible(nodeId: string): boolean;
+  focusSelection(): boolean;
   dispose(): void;
 }
 
@@ -306,6 +334,10 @@ export class AnimationController {
   get currentClip(): string | null {
     return this.action?.getClip().name ?? null;
   }
+
+  get clipNames(): string[] {
+    return [...this.clips.keys()];
+  }
 }
 
 export interface LightingLightUpdate {
@@ -480,15 +512,93 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       ...(options.onMeasure ? { onMeasure: options.onMeasure } : {}),
     });
 
-    const selectionHelpers: THREE.BoxHelper[] = [];
+    let gizmoMode: GizmoMode = "translate";
+    let gizmoSpace: GizmoSpace = "world";
+    let gizmoSnap: number | null = null;
+    let playing = false;
+    let paused = false;
+    let transformControls: TransformControls | null = null;
+    let transformListener: ((commit: TransformCommit) => void) | null = options.onTransformCommit ?? null;
+    let dragSnapshot: {
+      nodeId: string;
+      position: THREE.Vector3;
+      quaternion: THREE.Quaternion;
+      scale: THREE.Vector3;
+    } | null = null;
+    let lookState: LookAngles | null = null;
+    let lookPointerId: number | null = null;
+    let lastLookX = 0;
+    let lastLookY = 0;
+
+    const selectionHelpers: Array<{ nodeId: string; helper: THREE.BoxHelper }> = [];
+    const selectedIds = new Set<string>();
     const clearSelection = () => {
-      for (const helper of selectionHelpers) {
-        helper.removeFromParent();
-        helper.geometry.dispose();
-        helper.material.dispose();
+      for (const entry of selectionHelpers) {
+        entry.helper.removeFromParent();
+        entry.helper.geometry.dispose();
+        entry.helper.material.dispose();
       }
       selectionHelpers.length = 0;
+      selectedIds.clear();
     };
+    const syncGizmoAttachment = () => {
+      if (!transformControls) return;
+      if (gizmoMode === "select" || playing || selectedIds.size !== 1) {
+        transformControls.detach();
+        return;
+      }
+      const [nodeId] = selectedIds;
+      const object = nodeId ? selectableNodes.get(nodeId) : undefined;
+      if (!object || !object.visible || object instanceof THREE.Camera) {
+        transformControls.detach();
+        return;
+      }
+      if (transformControls.object !== object) transformControls.attach(object);
+    };
+    if (options.gizmo) {
+      transformControls = new TransformControls(camera, canvas);
+      transformControls.setSpace(gizmoSpace);
+      const initialSnap = resolveGizmoSnap(gizmoSnap);
+      transformControls.setTranslationSnap(initialSnap.translation);
+      transformControls.setRotationSnap(initialSnap.rotation);
+      transformControls.setScaleSnap(initialSnap.scale);
+      transformControls.detach();
+      transformControls.addEventListener("mouseDown", () => {
+        if (controls) controls.enabled = false;
+        const object = transformControls?.object;
+        const nodeId = object ? readGloamingId(object) : undefined;
+        dragSnapshot =
+          object && nodeId
+            ? {
+                nodeId,
+                position: object.position.clone(),
+                quaternion: object.quaternion.clone(),
+                scale: object.scale.clone(),
+              }
+            : null;
+      });
+      transformControls.addEventListener("mouseUp", () => {
+        if (controls) controls.enabled = !playing;
+        const object = transformControls?.object;
+        const snapshot = dragSnapshot;
+        dragSnapshot = null;
+        if (!object || !snapshot) return;
+        const nodeId = readGloamingId(object);
+        if (!nodeId) return;
+        const moved =
+          !object.position.equals(snapshot.position) ||
+          !object.quaternion.equals(snapshot.quaternion) ||
+          !object.scale.equals(snapshot.scale);
+        if (!moved) return;
+        transformListener?.({
+          nodeId,
+          translation: [object.position.x, object.position.y, object.position.z],
+          rotation: [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w],
+          scale: [object.scale.x, object.scale.y, object.scale.z],
+        });
+      });
+      scene.add(transformControls.getHelper());
+    }
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDown = false;
@@ -500,6 +610,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       pointerStartY = event.clientY;
     };
     const onPointerUp = (event: PointerEvent) => {
+      if (playing) return;
       if (viewport.measuring) return;
       if (!pointerDown) return;
       pointerDown = false;
@@ -526,8 +637,41 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         }
       }
     };
+    const onLookDown = (event: PointerEvent) => {
+      if (!playing || event.button !== 2) return;
+      lookPointerId = event.pointerId;
+      lastLookX = event.clientX;
+      lastLookY = event.clientY;
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best-effort; look tracking still works without it.
+      }
+    };
+    const onLookMove = (event: PointerEvent) => {
+      if (!playing || lookPointerId !== event.pointerId || !lookState) return;
+      const dx = event.movementX || event.clientX - lastLookX;
+      const dy = event.movementY || event.clientY - lastLookY;
+      lastLookX = event.clientX;
+      lastLookY = event.clientY;
+      lookState = applyLookDelta(lookState, dx, dy);
+      applyLookAngles(camera, lookState);
+    };
+    const endLook = (event: PointerEvent) => {
+      if (lookPointerId !== event.pointerId) return;
+      lookPointerId = null;
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    };
+    const preventContextMenu = (event: Event) => {
+      if (playing) event.preventDefault();
+    };
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointerdown", onLookDown);
+    canvas.addEventListener("pointermove", onLookMove);
+    canvas.addEventListener("pointerup", endLook);
+    canvas.addEventListener("pointercancel", endLook);
+    canvas.addEventListener("contextmenu", preventContextMenu);
 
     const contextLost = (event: Event) => {
       event.preventDefault();
@@ -559,9 +703,11 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         frameTimes.push(now - lastTime);
         if (frameTimes.length > 120) frameTimes.shift();
       }
-      animation.update(lastTime > 0 ? (now - lastTime) / 1000 : 0);
+      const deltaSeconds = lastTime > 0 ? (now - lastTime) / 1000 : 0;
+      if (!paused) animation.update(deltaSeconds);
       lastTime = now;
-      controls?.update();
+      if (!playing) controls?.update();
+      for (const entry of selectionHelpers) entry.helper.update();
       renderer.render(scene, camera);
     };
     renderer.setAnimationLoop(renderLoop);
@@ -606,13 +752,123 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         for (const id of nodeIds) {
           const object = selectableNodes.get(id);
           if (!object) continue;
+          selectedIds.add(id);
           const helper = new THREE.BoxHelper(object, 0xe8a34a);
           helper.material.depthTest = false;
           helper.material.transparent = true;
           helper.renderOrder = 999;
+          helper.visible = object.visible;
           scene.add(helper);
-          selectionHelpers.push(helper);
+          selectionHelpers.push({ nodeId: id, helper });
         }
+        syncGizmoAttachment();
+      },
+      get gizmoMode() {
+        return gizmoMode;
+      },
+      get gizmoSpace() {
+        return gizmoSpace;
+      },
+      get gizmoSnap() {
+        return gizmoSnap;
+      },
+      get playing() {
+        return playing;
+      },
+      get paused() {
+        return paused;
+      },
+      setGizmoMode(mode) {
+        if (disposed) return gizmoMode;
+        gizmoMode = normalizeGizmoMode(mode);
+        if (transformControls) {
+          if (gizmoMode === "select") {
+            transformControls.detach();
+          } else {
+            transformControls.setMode(gizmoMode);
+          }
+        }
+        syncGizmoAttachment();
+        return gizmoMode;
+      },
+      setGizmoSpace(space) {
+        gizmoSpace = normalizeGizmoSpace(space);
+        transformControls?.setSpace(gizmoSpace);
+        return gizmoSpace;
+      },
+      setGizmoSnap(snap) {
+        gizmoSnap = normalizeGizmoSnap(snap);
+        const resolved = resolveGizmoSnap(gizmoSnap);
+        transformControls?.setTranslationSnap(resolved.translation);
+        transformControls?.setRotationSnap(resolved.rotation);
+        transformControls?.setScaleSnap(resolved.scale);
+        return gizmoSnap;
+      },
+      setTransformListener(listener) {
+        transformListener = listener;
+      },
+      setPlayMode(next) {
+        if (disposed) return;
+        if (next === playing) {
+          if (next) paused = false;
+          return;
+        }
+        playing = next;
+        paused = false;
+        if (playing) {
+          transformControls?.detach();
+          if (controls) controls.enabled = false;
+          lookState = anglesFromCamera(camera);
+          lookPointerId = null;
+        } else {
+          lookState = null;
+          lookPointerId = null;
+          if (controls) {
+            controls.enabled = true;
+            controls.update();
+          }
+          syncGizmoAttachment();
+        }
+      },
+      setPaused(next) {
+        if (disposed || !playing) return;
+        paused = next;
+      },
+      setNodeVisibility(nodeId, visible) {
+        if (disposed) return false;
+        const object = selectableNodes.get(nodeId);
+        if (!object) return false;
+        object.visible = visible;
+        for (const entry of selectionHelpers) {
+          if (entry.nodeId === nodeId) entry.helper.visible = visible;
+        }
+        syncGizmoAttachment();
+        return true;
+      },
+      isNodeVisible(nodeId) {
+        return selectableNodes.get(nodeId)?.visible ?? false;
+      },
+      focusSelection() {
+        if (disposed) return false;
+        const box = new THREE.Box3();
+        let hasBounds = false;
+        for (const id of selectedIds) {
+          const object = selectableNodes.get(id);
+          if (!object) continue;
+          box.expandByObject(object);
+          hasBounds = true;
+        }
+        if (!hasBounds || box.isEmpty()) return false;
+        const view = frameSelection(camera, box);
+        camera.position.set(...view.position);
+        const target = new THREE.Vector3(...view.target);
+        if (controls) {
+          controls.target.copy(target);
+          controls.update();
+        } else {
+          camera.lookAt(target);
+        }
+        return true;
       },
       setQuality(next: QualityTier) {
         if (disposed) return;
@@ -646,9 +902,20 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         resizeObserver = null;
         controls?.dispose();
         controls = null;
+        if (transformControls) {
+          transformControls.detach();
+          transformControls.dispose();
+          transformControls.getHelper().removeFromParent();
+          transformControls = null;
+        }
         clearSelection();
         canvas.removeEventListener("pointerdown", onPointerDown);
         canvas.removeEventListener("pointerup", onPointerUp);
+        canvas.removeEventListener("pointerdown", onLookDown);
+        canvas.removeEventListener("pointermove", onLookMove);
+        canvas.removeEventListener("pointerup", endLook);
+        canvas.removeEventListener("pointercancel", endLook);
+        canvas.removeEventListener("contextmenu", preventContextMenu);
         canvas.removeEventListener("webglcontextlost", contextLost);
         disposeScene(scene);
         renderer.dispose();
@@ -759,4 +1026,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export * from "./viewport.js";
+export * from "./gizmo.js";
+export * from "./play.js";
 export * from "three";
