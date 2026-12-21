@@ -399,6 +399,26 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void ReloadRequiresHostPortAndRefreshesSnapshot()
+    {
+        var (store, _, bridge) = Create();
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":1,\"type\":\"scene.reload\"}").GetProperty("code").GetString());
+
+        var failing = new WorkbenchBridge(store, null, null, null, null, null, null, () => false);
+        Assert.Equal("GLW2001", Error(failing, "{\"id\":2,\"type\":\"scene.reload\"}").GetProperty("code").GetString());
+
+        var calls = 0;
+        var reloading = new WorkbenchBridge(store, null, null, null, null, null, null, () => { calls++; return true; });
+        Ok(reloading, Command(3, "renameNode", "{\"nodeId\":\"room\",\"name\":\"Den\"}"));
+        Assert.True(reloading.IsDirty);
+        var snapshot = Ok(reloading, "{\"id\":4,\"type\":\"scene.reload\"}");
+        Assert.Equal(1, calls);
+        Assert.Equal("Den", snapshot.GetProperty("tree")[0].GetProperty("children")[0].GetProperty("name").GetString());
+        Assert.False(snapshot.GetProperty("history").GetProperty("dirty").GetBoolean());
+        Assert.False(reloading.IsDirty);
+    }
+
+    [Fact]
     public void SnapshotAndAuditReportCapabilityUnavailableWithoutHostPorts()
     {
         var (_, _, bridge) = Create();

@@ -404,7 +404,8 @@ public partial class MainWindow : Window
             ListWorkbenchSnapshots,
             CreateWorkbenchSnapshot,
             RestoreWorkbenchSnapshot,
-            ListWorkbenchAudit);
+            ListWorkbenchAudit,
+            ReloadWorkbenchScene);
         var viewerUrl = Uri.EscapeDataString($"https://{WorkbenchViewerHost}/index.html?embed=1");
         core.Navigate($"https://{WorkbenchHost}/index.html?viewer={viewerUrl}");
     }
@@ -453,6 +454,13 @@ public partial class MainWindow : Window
             });
             return false;
         }
+    }
+
+    private bool ReloadWorkbenchScene()
+    {
+        if (!File.Exists(_options.ModelOutputPath)) return false;
+        LoadModel();
+        return _modelLoaded;
     }
 
     private IReadOnlyList<WorkbenchSnapshotInfoDto> ListWorkbenchSnapshots()

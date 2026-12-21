@@ -19,7 +19,7 @@ const input = ref<HTMLInputElement | null>(null);
 
 const commands = computed<PaletteCommand[]>(() => [
   { id: "save", title: "保存场景", group: "文件", hint: "Ctrl+S", run: () => void store.save() },
-  { id: "reload", title: "重新加载快照", group: "文件", run: () => void store.refresh() },
+  { id: "reload", title: "重新加载场景模型", group: "文件", run: () => void store.reloadScene() },
   {
     id: "create-snapshot",
     title: "创建手动快照",

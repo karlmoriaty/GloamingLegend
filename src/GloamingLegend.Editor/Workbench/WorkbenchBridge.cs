@@ -19,6 +19,7 @@ public sealed class WorkbenchBridge
     private readonly Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? _snapshotCreate;
     private readonly Func<string, WorkbenchSnapshotRestoreDto>? _snapshotRestore;
     private readonly Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? _auditList;
+    private readonly Func<bool>? _reloadHandler;
     private string? _selectedNodeId;
     private string? _savedJson;
 
@@ -29,7 +30,8 @@ public sealed class WorkbenchBridge
         Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? snapshotList = null,
         Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? snapshotCreate = null,
         Func<string, WorkbenchSnapshotRestoreDto>? snapshotRestore = null,
-        Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null)
+        Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null,
+        Func<bool>? reloadHandler = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _bus = bus ?? new EditorCommandBus(store);
@@ -38,6 +40,7 @@ public sealed class WorkbenchBridge
         _snapshotCreate = snapshotCreate;
         _snapshotRestore = snapshotRestore;
         _auditList = auditList;
+        _reloadHandler = reloadHandler;
         _savedJson = ComputeDocumentJson();
     }
 
@@ -147,6 +150,8 @@ public sealed class WorkbenchBridge
                 return BuildSnapshot();
             case "scene.save":
                 return HandleSave();
+            case "scene.reload":
+                return HandleReload();
             case "snapshot.list":
                 return HandleSnapshotList();
             case "snapshot.create":
@@ -236,6 +241,20 @@ public sealed class WorkbenchBridge
         if (!saved)
         {
             throw new WorkbenchBridgeException(WorkbenchErrorCodes.CommandFailed, "保存回调返回失败。");
+        }
+        _savedJson = ComputeDocumentJson();
+        return BuildSnapshot();
+    }
+
+    private object HandleReload()
+    {
+        if (_reloadHandler is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入模型重新加载。");
+        }
+        if (!_reloadHandler())
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CommandFailed, "重新加载失败：宿主未能读取已构建模型。");
         }
         _savedJson = ComputeDocumentJson();
         return BuildSnapshot();

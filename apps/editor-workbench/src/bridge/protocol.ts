@@ -230,6 +230,7 @@ export type WorkbenchRequestPayload =
   | { type: "edit.undo" }
   | { type: "edit.redo" }
   | { type: "scene.save" }
+  | { type: "scene.reload" }
   | { type: "snapshot.list" }
   | { type: "snapshot.create" }
   | { type: "snapshot.restore"; snapshotId: string }

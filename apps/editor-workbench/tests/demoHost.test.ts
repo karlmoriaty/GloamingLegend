@@ -272,6 +272,7 @@ describe("DemoHost", () => {
     okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });
     expect(okSnapshot(host, { type: "scene.save" }).history.dirty).toBe(false);
 
+    expect(okSnapshot(host, { type: "scene.reload" }).history.dirty).toBe(false);
     expect(host.handle({ id: 1, type: "nope" }).error?.code).toBe(ErrorCodes.unknownRequest);
     expect(host.handle({ id: 1, type: "command.execute", command: "explode", args: {} }).error?.code).toBe(ErrorCodes.unknownCommand);
     expect(host.handle({ id: 1, type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "" } }).error?.code).toBe(

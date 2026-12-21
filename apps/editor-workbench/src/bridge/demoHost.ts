@@ -504,6 +504,10 @@ export class DemoHost {
       this.dirty = false;
       return this.snapshot();
     }
+    if (type === "scene.reload") {
+      this.ensureSelection();
+      return this.snapshot();
+    }
     if (type === "command.execute") {
       const command = requireString(request.command, "command");
       const before = JSON.stringify(this.document);

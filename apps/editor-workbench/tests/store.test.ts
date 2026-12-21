@@ -281,6 +281,16 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("reloads the built scene model and bumps the viewer reload key", async () => {
+    const store = await connectedStore();
+    await store.execute("renameNode", { nodeId: "table", name: "desk" }, "重命名");
+    await store.reloadScene();
+    expect(store.state.ui.viewerReloadKey).toBe(1);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("场景模型已重新加载"))).toBe(true);
+    expect(store.state.snapshot?.nodeCount).toBe(8);
+    store.dispose();
+  });
+
   it("updates world settings and node transforms", async () => {
     const store = await connectedStore();
     await store.updateWorld({ exposure: 1.25, toneMapping: "aces" });

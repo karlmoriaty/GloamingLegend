@@ -81,6 +81,7 @@ export interface WorkbenchStore {
   undo(): Promise<void>;
   redo(): Promise<void>;
   save(): Promise<void>;
+  reloadScene(): Promise<void>;
   setGizmoMode(mode: GizmoMode): void;
   setGizmoSpace(space: GizmoSpace): void;
   toggleSnap(): void;
@@ -362,6 +363,22 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
   async function save(): Promise<void> {
     if (await runSnapshotRequest({ type: "scene.save" }, "保存失败")) {
       log("info", "场景已保存（宿主写盘）");
+    }
+  }
+
+  async function reloadScene(): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    try {
+      const snapshot = await client.request<WorkbenchSnapshot>({ type: "scene.reload" });
+      applySnapshot(snapshot);
+      state.ui.viewerReloadKey += 1;
+      state.ui.banner = null;
+      log("info", "场景模型已重新加载");
+    } catch (error) {
+      handleError(error, "重新加载场景失败");
+    } finally {
+      state.ui.busy = false;
     }
   }
 
@@ -648,6 +665,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     undo,
     redo,
     save,
+    reloadScene,
     setGizmoMode,
     setGizmoSpace,
     toggleSnap,
