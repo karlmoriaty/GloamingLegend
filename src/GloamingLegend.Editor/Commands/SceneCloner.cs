@@ -100,7 +100,7 @@ internal static class SceneCloner
         };
     }
 
-    private static PostSettings? ClonePost(PostSettings? source)
+    internal static PostSettings? ClonePost(PostSettings? source)
     {
         if (source is null) return null;
         return new PostSettings

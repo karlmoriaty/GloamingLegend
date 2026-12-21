@@ -136,7 +136,62 @@ internal static class WorkbenchCommandFactory
         {
             next.RotationY = RequireDouble(rotationY, "rotationY");
         }
+        if (args.TryGetProperty("post", out var postElement))
+        {
+            next.Post = ApplyPostPatch(SceneCloner.ClonePost(next.Post), postElement);
+        }
         return new SetEnvironmentCommand(next);
+    }
+
+    private static PostSettings? ApplyPostPatch(PostSettings? current, JsonElement patch)
+    {
+        if (patch.ValueKind == JsonValueKind.Null) return null;
+        if (patch.ValueKind != JsonValueKind.Object) throw Invalid("字段 'post' 必须是对象或 null。");
+        var post = current ?? new PostSettings();
+        if (patch.TryGetProperty("bloom", out var bloom))
+        {
+            if (bloom.ValueKind == JsonValueKind.Null) post.Bloom = null;
+            else if (bloom.ValueKind == JsonValueKind.Object)
+            {
+                var next = post.Bloom ?? new BloomSettings();
+                if (bloom.TryGetProperty("threshold", out var threshold)) next.Threshold = RequireDouble(threshold, "post.bloom.threshold");
+                if (bloom.TryGetProperty("strength", out var strength)) next.Strength = RequireDouble(strength, "post.bloom.strength");
+                if (bloom.TryGetProperty("radius", out var radius)) next.Radius = RequireDouble(radius, "post.bloom.radius");
+                post.Bloom = next;
+            }
+            else throw Invalid("字段 'post.bloom' 必须是对象或 null。");
+        }
+        if (patch.TryGetProperty("ao", out var ao))
+        {
+            if (ao.ValueKind == JsonValueKind.Null) post.Ao = null;
+            else if (ao.ValueKind == JsonValueKind.Object)
+            {
+                var next = post.Ao ?? new AmbientOcclusionSettings();
+                if (ao.TryGetProperty("enabled", out var enabled)) next.Enabled = RequireBool(enabled, "post.ao.enabled");
+                if (ao.TryGetProperty("radius", out var radius)) next.Radius = RequireDouble(radius, "post.ao.radius");
+                if (ao.TryGetProperty("intensity", out var intensity)) next.Intensity = RequireDouble(intensity, "post.ao.intensity");
+                post.Ao = next;
+            }
+            else throw Invalid("字段 'post.ao' 必须是对象或 null。");
+        }
+        if (patch.TryGetProperty("dof", out var dof))
+        {
+            if (dof.ValueKind == JsonValueKind.Null) post.Dof = null;
+            else if (dof.ValueKind == JsonValueKind.Object)
+            {
+                var next = post.Dof ?? new DepthOfFieldSettings();
+                if (dof.TryGetProperty("enabled", out var enabled)) next.Enabled = RequireBool(enabled, "post.dof.enabled");
+                if (dof.TryGetProperty("focusDistance", out var focusDistance)) next.FocusDistance = RequireDouble(focusDistance, "post.dof.focusDistance");
+                if (dof.TryGetProperty("aperture", out var aperture)) next.Aperture = RequireDouble(aperture, "post.dof.aperture");
+                if (dof.TryGetProperty("focalLength", out var focalLength)) next.FocalLength = RequireDouble(focalLength, "post.dof.focalLength");
+                post.Dof = next;
+            }
+            else throw Invalid("字段 'post.dof' 必须是对象或 null。");
+        }
+        if (patch.TryGetProperty("smaa", out var smaa)) post.Smaa = RequireBool(smaa, "post.smaa");
+        if (patch.TryGetProperty("vignette", out var vignette)) post.Vignette = RequireDouble(vignette, "post.vignette");
+        if (patch.TryGetProperty("grain", out var grain)) post.Grain = RequireDouble(grain, "post.grain");
+        return post;
     }
 
     private static IEditorCommand CreateAddNode(JsonElement args)

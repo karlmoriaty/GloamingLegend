@@ -2,7 +2,7 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, watch } from "vue";
-import type { AlphaMode, CameraKind, LightKind, ToneMappingKind } from "../bridge/protocol";
+import type { AlphaMode, CameraKind, LightKind, PostSettingsDto, ToneMappingKind } from "../bridge/protocol";
 import { useWorkbench } from "../state/injection";
 
 const store = useWorkbench();
@@ -73,6 +73,20 @@ const worldDraft = reactive({
   environmentIntensity: 1,
   rotationY: 0,
 });
+const postDraft = reactive({
+  enabled: false,
+  bloomEnabled: false,
+  bloomThreshold: 0.8,
+  bloomStrength: 0.35,
+  bloomRadius: 0.4,
+  aoEnabled: false,
+  aoRadius: 0.25,
+  aoIntensity: 1,
+  dofEnabled: false,
+  smaa: true,
+  vignette: 0,
+  grain: 0,
+});
 const textureSummary = computed(() => {
   const textures = selection.value?.material?.textures;
   if (!textures) return "无（贴图槽只读，资产解析在 M12 资产库接入）";
@@ -132,6 +146,25 @@ watch(
     worldDraft.hdri = next.hdri ?? "";
     worldDraft.environmentIntensity = next.environmentIntensity;
     worldDraft.rotationY = next.rotationY;
+    const post = next.post;
+    postDraft.enabled = post !== null;
+    postDraft.bloomEnabled = post?.bloom !== null && post?.bloom !== undefined;
+    if (post?.bloom) {
+      postDraft.bloomThreshold = post.bloom.threshold;
+      postDraft.bloomStrength = post.bloom.strength;
+      postDraft.bloomRadius = post.bloom.radius;
+    }
+    postDraft.aoEnabled = post?.ao !== null && post?.ao !== undefined;
+    if (post?.ao) {
+      postDraft.aoRadius = post.ao.radius;
+      postDraft.aoIntensity = post.ao.intensity;
+    }
+    postDraft.dofEnabled = post?.dof?.enabled === true;
+    if (post?.smaa !== undefined) postDraft.smaa = post.smaa;
+    if (post) {
+      postDraft.vignette = post.vignette;
+      postDraft.grain = post.grain;
+    }
   },
   { immediate: true, deep: true },
 );
@@ -195,6 +228,52 @@ function commitWorld(): void {
   });
 }
 
+function postPayload(): PostSettingsDto | null {
+  if (!postDraft.enabled) return null;
+  return {
+    bloom: postDraft.bloomEnabled
+      ? {
+          threshold: Number(postDraft.bloomThreshold),
+          strength: Number(postDraft.bloomStrength),
+          radius: Number(postDraft.bloomRadius),
+        }
+      : null,
+    ao: postDraft.aoEnabled
+      ? { enabled: true, radius: Number(postDraft.aoRadius), intensity: Number(postDraft.aoIntensity) }
+      : null,
+    dof: postDraft.dofEnabled
+      ? { enabled: true, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 }
+      : null,
+    smaa: postDraft.smaa,
+    vignette: Number(postDraft.vignette),
+    grain: Number(postDraft.grain),
+  };
+}
+
+function commitPost(): void {
+  void store.updateWorld({ post: postPayload() });
+}
+
+function togglePost(): void {
+  if (postDraft.enabled) {
+    postDraft.enabled = false;
+  } else {
+    postDraft.enabled = true;
+    postDraft.bloomEnabled = true;
+    postDraft.bloomThreshold = 0.8;
+    postDraft.bloomStrength = 0.35;
+    postDraft.bloomRadius = 0.4;
+    postDraft.aoEnabled = true;
+    postDraft.aoRadius = 0.25;
+    postDraft.aoIntensity = 1;
+    postDraft.dofEnabled = false;
+    postDraft.smaa = true;
+    postDraft.vignette = 0.08;
+    postDraft.grain = 0.02;
+  }
+  commitPost();
+}
+
 function applyPreset(preset: string): void {
   void store.execute("applyLightingPreset", { preset }, `灯光预设 ${preset}`);
 }
@@ -245,6 +324,54 @@ function applyPreset(preset: string): void {
           <label>当前预设</label>
           <span class="readonly-value" data-testid="world-preset">{{ world?.preset ?? "—" }}</span>
         </div>
+      </section>
+      <section class="details-block" data-testid="world-post">
+        <h3>后处理 · Post</h3>
+        <div class="field-row">
+          <label>{{ postDraft.enabled ? "后处理已启用" : "后处理未启用" }}</label>
+          <button type="button" class="tool-button" data-testid="world-post-toggle" @click="togglePost()">
+            {{ postDraft.enabled ? "清除后处理" : "启用后处理（默认）" }}
+          </button>
+        </div>
+        <template v-if="postDraft.enabled">
+          <div class="field-row">
+            <label>Bloom</label>
+            <input v-model="postDraft.bloomEnabled" type="checkbox" data-testid="world-bloom-enabled" @change="commitPost()" />
+          </div>
+          <template v-if="postDraft.bloomEnabled">
+            <div class="field-row">
+              <label for="world-bloom-strength">Bloom 强度</label>
+              <input id="world-bloom-strength" v-model.number="postDraft.bloomStrength" type="number" step="0.05" min="0" data-testid="world-bloom-strength" @change="commitPost()" />
+            </div>
+            <div class="field-row">
+              <label for="world-bloom-threshold">Bloom 阈值</label>
+              <input id="world-bloom-threshold" v-model.number="postDraft.bloomThreshold" type="number" step="0.05" min="0" data-testid="world-bloom-threshold" @change="commitPost()" />
+            </div>
+          </template>
+          <div class="field-row">
+            <label>AO 环境光遮蔽</label>
+            <input v-model="postDraft.aoEnabled" type="checkbox" data-testid="world-ao-enabled" @change="commitPost()" />
+          </div>
+          <template v-if="postDraft.aoEnabled">
+            <div class="field-row">
+              <label for="world-ao-intensity">AO 强度</label>
+              <input id="world-ao-intensity" v-model.number="postDraft.aoIntensity" type="number" step="0.05" min="0" data-testid="world-ao-intensity" @change="commitPost()" />
+            </div>
+          </template>
+          <div class="field-row">
+            <label>SMAA 抗锯齿</label>
+            <input v-model="postDraft.smaa" type="checkbox" data-testid="world-smaa" @change="commitPost()" />
+          </div>
+          <div class="field-row">
+            <label for="world-vignette">暗角 Vignette</label>
+            <input id="world-vignette" v-model.number="postDraft.vignette" type="number" step="0.02" min="0" max="1" data-testid="world-vignette" @change="commitPost()" />
+          </div>
+          <div class="field-row">
+            <label for="world-grain">颗粒 Grain</label>
+            <input id="world-grain" v-model.number="postDraft.grain" type="number" step="0.01" min="0" max="1" data-testid="world-grain" @change="commitPost()" />
+          </div>
+        </template>
+        <p class="hint-text">后处理在 WebGL2 视口生效：low 档关闭整条链，medium 档保留 Bloom/SMAA/暗角/颗粒并跳过 AO/DOF。</p>
       </section>
       <section class="details-block">
         <h3>灯光预设</h3>

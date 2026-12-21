@@ -503,6 +503,43 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void EnvironmentPostPatchMergesValidatesAndClears()
+    {
+        var (_, _, bridge) = Create();
+        var patched = Ok(bridge, Command(1, "setEnvironment",
+            "{\"post\":{\"bloom\":{\"strength\":0.6},\"ao\":{\"enabled\":false},\"smaa\":false,\"vignette\":0.2,\"grain\":0.05}}"))
+            .GetProperty("world").GetProperty("post");
+        Assert.Equal(0.8, patched.GetProperty("bloom").GetProperty("threshold").GetDouble());
+        Assert.Equal(0.6, patched.GetProperty("bloom").GetProperty("strength").GetDouble());
+        Assert.False(patched.GetProperty("ao").GetProperty("enabled").GetBoolean());
+        Assert.Equal(0.25, patched.GetProperty("ao").GetProperty("radius").GetDouble());
+        Assert.Equal(JsonValueKind.Null, patched.GetProperty("dof").ValueKind);
+        Assert.False(patched.GetProperty("smaa").GetBoolean());
+        Assert.Equal(0.2, patched.GetProperty("vignette").GetDouble());
+        Assert.Equal(0.05, patched.GetProperty("grain").GetDouble());
+
+        var merged = Ok(bridge, Command(2, "setEnvironment", "{\"post\":{\"dof\":{\"enabled\":true,\"aperture\":0.0002}}}"))
+            .GetProperty("world").GetProperty("post");
+        Assert.True(merged.GetProperty("dof").GetProperty("enabled").GetBoolean());
+        Assert.Equal(0.0002, merged.GetProperty("dof").GetProperty("aperture").GetDouble());
+        Assert.Equal(50, merged.GetProperty("dof").GetProperty("focalLength").GetDouble());
+        Assert.Equal(0.6, merged.GetProperty("bloom").GetProperty("strength").GetDouble());
+
+        var invalidValue = Error(bridge, Command(3, "setEnvironment", "{\"post\":{\"bloom\":{\"strength\":-1}}}"));
+        Assert.Equal("GLW2001", invalidValue.GetProperty("code").GetString());
+        var invalidShape = Error(bridge, Command(4, "setEnvironment", "{\"post\":{\"smaa\":\"yes\"}}"));
+        Assert.Equal("GLW1004", invalidShape.GetProperty("code").GetString());
+        var invalidType = Error(bridge, Command(5, "setEnvironment", "{\"post\":[]}"));
+        Assert.Equal("GLW1004", invalidType.GetProperty("code").GetString());
+
+        var cleared = Ok(bridge, Command(6, "setEnvironment", "{\"post\":null}")).GetProperty("world");
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("post").ValueKind);
+        var afterFailure = Ok(bridge, "{\"id\":7,\"type\":\"scene.snapshot\"}").GetProperty("world");
+        Assert.Equal(JsonValueKind.Null, afterFailure.GetProperty("post").ValueKind);
+        Assert.Equal(3, Ok(bridge, "{\"id\":8,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

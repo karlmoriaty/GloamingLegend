@@ -276,6 +276,38 @@ describe("DemoHost", () => {
     });
   });
 
+  it("patches, merges and clears post-processing settings", () => {
+    const host = new DemoHost();
+    const patched = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { post: { bloom: { strength: 0.6 }, ao: { enabled: false }, smaa: false, vignette: 0.2, grain: 0.05 } },
+    }).world.post;
+    expect(patched).toMatchObject({
+      bloom: { threshold: 0.8, strength: 0.6, radius: 0.4 },
+      ao: { enabled: false, radius: 0.25, intensity: 1 },
+      smaa: false,
+      vignette: 0.2,
+      grain: 0.05,
+    });
+    const merged = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { post: { dof: { enabled: true, aperture: 0.0002 } } },
+    }).world.post;
+    expect(merged?.dof).toEqual({ enabled: true, focusDistance: 0.02, aperture: 0.0002, focalLength: 50 });
+    expect(merged?.bloom?.strength).toBe(0.6);
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { post: null },
+    }).world.post;
+    expect(cleared).toBeNull();
+    expect(host.handle({ id: 1, type: "command.execute", command: "setEnvironment", args: { post: { smaa: "yes" } } }).error?.code).toBe(
+      ErrorCodes.invalidArguments,
+    );
+  });
+
   it("moves animation keyframes and trims clip ranges", () => {
     const host = new DemoHost();
     const moved = okSnapshot(host, {

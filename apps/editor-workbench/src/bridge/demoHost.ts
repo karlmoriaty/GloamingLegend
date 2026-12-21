@@ -17,6 +17,7 @@ import {
   type LightKind,
   type MaterialDto,
   type NodeKind,
+  type PostSettingsDto,
   type SceneSnapshotInfoDto,
   type SceneSnapshotListDto,
   type SceneSnapshotRestoreDto,
@@ -282,6 +283,14 @@ function createInitialDocument(): DemoDocument {
       hdri: null,
       environmentIntensity: 1,
       rotationY: 0,
+      post: {
+        bloom: { threshold: 0.8, strength: 0.35, radius: 0.4 },
+        ao: { enabled: true, radius: 0.25, intensity: 1 },
+        dof: { enabled: false, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 },
+        smaa: true,
+        vignette: 0.08,
+        grain: 0.02,
+      },
     },
     animations: [
       {
@@ -631,6 +640,7 @@ export class DemoHost {
         if (args.hdri !== undefined) next.hdri = args.hdri === null ? null : requireString(args.hdri, "hdri");
         if (args.environmentIntensity !== undefined) next.environmentIntensity = requireNumber(args.environmentIntensity, "environmentIntensity");
         if (args.rotationY !== undefined) next.rotationY = requireNumber(args.rotationY, "rotationY");
+        if (args.post !== undefined) next.post = applyPostPatch(next.post, args.post);
         this.document.world = next;
         return;
       }
@@ -643,6 +653,7 @@ export class DemoHost {
           hdri: this.document.world.hdri,
           environmentIntensity: this.document.world.environmentIntensity,
           rotationY: this.document.world.rotationY,
+          post: this.document.world.post ? clone(this.document.world.post) : null,
         };
         return;
       }
@@ -894,6 +905,63 @@ interface PropertyRules {
   alphaMode?: readonly AlphaMode[];
 }
 
+function applyPostPatch(current: PostSettingsDto | null, raw: unknown): PostSettingsDto | null {
+  if (raw === null) return null;
+  const patch = asRecord(raw, "post");
+  const post: PostSettingsDto = current
+    ? clone(current)
+    : { bloom: null, ao: null, dof: null, smaa: true, vignette: 0, grain: 0 };
+  if (patch.bloom !== undefined) {
+    if (patch.bloom === null) post.bloom = null;
+    else {
+      const value = asRecord(patch.bloom, "post.bloom");
+      const base = post.bloom ?? { threshold: 0.8, strength: 0.35, radius: 0.4 };
+      post.bloom = {
+        threshold: value.threshold === undefined ? base.threshold : requireNumber(value.threshold, "post.bloom.threshold"),
+        strength: value.strength === undefined ? base.strength : requireNumber(value.strength, "post.bloom.strength"),
+        radius: value.radius === undefined ? base.radius : requireNumber(value.radius, "post.bloom.radius"),
+      };
+    }
+  }
+  if (patch.ao !== undefined) {
+    if (patch.ao === null) post.ao = null;
+    else {
+      const value = asRecord(patch.ao, "post.ao");
+      const base = post.ao ?? { enabled: true, radius: 0.25, intensity: 1 };
+      if (value.enabled !== undefined && typeof value.enabled !== "boolean") {
+        throw new HostError(ErrorCodes.invalidArguments, "post.ao.enabled 必须是布尔值");
+      }
+      post.ao = {
+        enabled: value.enabled === undefined ? base.enabled : (value.enabled as boolean),
+        radius: value.radius === undefined ? base.radius : requireNumber(value.radius, "post.ao.radius"),
+        intensity: value.intensity === undefined ? base.intensity : requireNumber(value.intensity, "post.ao.intensity"),
+      };
+    }
+  }
+  if (patch.dof !== undefined) {
+    if (patch.dof === null) post.dof = null;
+    else {
+      const value = asRecord(patch.dof, "post.dof");
+      const base = post.dof ?? { enabled: false, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 };
+      if (value.enabled !== undefined && typeof value.enabled !== "boolean") {
+        throw new HostError(ErrorCodes.invalidArguments, "post.dof.enabled 必须是布尔值");
+      }
+      post.dof = {
+        enabled: value.enabled === undefined ? base.enabled : (value.enabled as boolean),
+        focusDistance: value.focusDistance === undefined ? base.focusDistance : requireNumber(value.focusDistance, "post.dof.focusDistance"),
+        aperture: value.aperture === undefined ? base.aperture : requireNumber(value.aperture, "post.dof.aperture"),
+        focalLength: value.focalLength === undefined ? base.focalLength : requireNumber(value.focalLength, "post.dof.focalLength"),
+      };
+    }
+  }
+  if (patch.smaa !== undefined) {
+    if (typeof patch.smaa !== "boolean") throw new HostError(ErrorCodes.invalidArguments, "post.smaa 必须是布尔值");
+    post.smaa = patch.smaa;
+  }
+  if (patch.vignette !== undefined) post.vignette = requireNumber(patch.vignette, "post.vignette");
+  if (patch.grain !== undefined) post.grain = requireNumber(patch.grain, "post.grain");
+  return post;
+}
 function applyProperty(
   target: Record<string, unknown>,
   rawProperty: string,
