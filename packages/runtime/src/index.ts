@@ -475,6 +475,7 @@ export async function applyMaterialExtensions(root: THREE.Object3D, resolveAsset
   });
   const textureLoader = new THREE.TextureLoader();
   const cache = new Map<string, THREE.Texture>();
+  const configuredTextures = new Map<string, THREE.Texture>();
   const replacements = new Map<THREE.Material, THREE.Material>();
 
   for (const { mesh, material } of entries) {
@@ -539,10 +540,15 @@ export async function applyMaterialExtensions(root: THREE.Object3D, resolveAsset
             base = await textureLoader.loadAsync(url);
             cache.set(url, base);
           }
-          const texture = base.clone();
-          texture.colorSpace = slot === "baseColor" || slot === "emissive" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-          texture.channel = reference.uvSet;
-          texture.needsUpdate = true;
+          const key = `${reference.assetId}|${slot}|${reference.uvSet}`;
+          let texture = configuredTextures.get(key);
+          if (!texture) {
+            texture = base.clone();
+            texture.colorSpace = slot === "baseColor" || slot === "emissive" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            texture.channel = reference.uvSet;
+            texture.needsUpdate = true;
+            configuredTextures.set(key, texture);
+          }
           if (slot === "baseColor") target.map = texture;
           else if (slot === "normal") target.normalMap = texture;
           else if (slot === "emissive") target.emissiveMap = texture;

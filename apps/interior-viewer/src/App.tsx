@@ -16,6 +16,7 @@ import {
   type RuntimeStats,
   type SectionState,
 } from "@gloaminglegend/runtime";
+import { resolveSceneAssetUrl } from "./assets";
 import { ViewportTools } from "./ViewportTools";
 import { useGetInteriorQuery } from "./sceneApi";
 
@@ -101,6 +102,7 @@ export function App() {
       cameraNodeId: cameraId,
       controls: !driftMode,
       gizmo: toolsMode,
+      resolveAssetUrl: resolveSceneAssetUrl,
       ...(backendPreference ? { backend: backendPreference } : {}),
       onNodePick: (nodeId) => {
         postToHost({ type: "node-pick", nodeId });

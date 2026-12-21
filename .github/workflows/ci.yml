@@ -395,6 +395,18 @@ jobs:
           npm run test:e2e:workbench
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Gate 0 Kyoto Lane v2 check (M11)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/m11-gate0 | Out-Null
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli build samples/KyotoLaneV2/kyoto-v2.scene.json --output artifacts/m11-gate0/a.glb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet exec $cli budget artifacts/m11-gate0/a.glb --output artifacts/m11-gate0/budget.json --profile interactive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/gate0-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Docs examples
         shell: pwsh
         run: |
