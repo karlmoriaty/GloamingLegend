@@ -17,6 +17,10 @@ M12 的基础治理与接入层已落地：集成目录与许可校验、受管 
 | M12-A | `integrations/catalog.json`（4 项：blender-nefr MIT@30e6691d、mcp-for-blender GPL-3.0@ed60f22a 外部、poly-haven / ambientcg CC0），`integrations/README.md`，`IntegrationsCli`（list/show/verify，JSON 输出），CI `Validate integration catalog` 步骤 | Cli 57/57（新增 IntegrationsCliTests 3 个：列表/展示/校验、未知 ID 错误、GPL 捆绑与重复 ID 等违规报告） |
 | M12-B | `BlenderLocator.ManagedRoot/FindManaged/FindManagedExecutable`、`BlenderManagedInstaller.Plan/InstallAsync`（SHA-256 校验、zip 解压、幂等复用、失败清理）、`BlenderProfile`（项目 `.blender-profile` 与 4 个 `BLENDER_USER_*` 环境变量）、`SystemBlenderProcessRunner` 注入隔离环境；CLI `blender install --version [--home] [--sha256] [--json]` | Blender 测试 21/21（新增 6 个：安装计划与 URL、下载解压与幂等、SHA 不匹配 `BL7011`、非法 zip/缺 blender.exe `BL7012`、受管查找、Profile 环境与目录）；本机真实 Blender 4.5.10 LTS 探测：`{"path":"C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe","version":"4.5.10 LTS"}`（使用工作区内 Profile 路径运行） |
 | M12-C | MCP `scene_migrate`（`expectedSha256` 护栏、输出/原地迁移、返回 from/to version 与 changed/backup）、`scene_budget.profile`、`scene_mutate` 支持 `agx`；`tools/mcp-server.test.mjs` 期望更新 | `npm run test:mcp` 18/18 通过（新增 scene_migrate 成功/失败用例、budget profile 断言、工具列表 6 项） |
+| M12-D（部分） | 	ools/blender-worker.py 新增 hdri-export（Cycles CPU equirect Radiance HDR，width==height*2，输出 #?RADIANCE 头）与 
+erf-capture（4–64 帧环绕相机，ZIP 内含 	ransforms_train/test.json（l_x/fl_y/cx/cy/w/h + 4x4 transform_matrix）与 images/frame_*.png）；新增 	ools/blender-capture-check.mjs 真实 Blender 验证脚本；CI 新增 Blender capture recipes (M12) 步骤 | 本机真实 Blender 4.5.10 LTS：hdri-export 128×64@2samples 3.2s 输出 1328B #?RADIANCE；
+erf-capture 4 帧 64×64@1sample 0.7s 产出 25KB ZIP（3 train / 1 test + 4 PNG）；
+ode tools/blender-capture-check.mjs 通过（3.6s）；	ools/blender-worker.py 真实 CLI lender run 两次 status=ok |
 
 ## 3. 未完成与后续
 

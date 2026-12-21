@@ -302,6 +302,14 @@ jobs:
           node tools/blender-batch-check.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Blender capture recipes (M12)
+        shell: pwsh
+        env:
+          GLOAMING_BLENDER: C:\blender\blender-4.5.10-windows-x64\blender.exe
+        run: |
+          node tools/blender-capture-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: LOD L0 screenshot regression
         shell: pwsh
         run: |

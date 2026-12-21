@@ -1,0 +1,96 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+// Runs the M12 capture recipes (hdri-export, nerf-capture) through the real Blender worker with a tiny deterministic fixture.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const work = resolve(root, "artifacts/m12/capture-check");
+const profile = resolve(root, "artifacts/m12/blender-profile");
+const worker = resolve(root, "tools/blender-worker.py");
+const fixture = resolve(root, "tests/blender-fixtures/normalize.glb");
+
+function findBlender() {
+  if (process.env.GLOAMING_BLENDER) return process.env.GLOAMING_BLENDER;
+  if (process.platform !== "win32") return null;
+  const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
+  const base = join(programFiles, "Blender Foundation");
+  if (!existsSync(base)) return null;
+  return [join(base, "Blender 4.5", "blender.exe"), join(base, "Blender 4.5.10", "blender.exe")].find((item) => existsSync(item)) ?? null;
+}
+
+const blender = findBlender();
+if (!blender) {
+  console.error("BL7003 Blender was not found. Set GLOAMING_BLENDER to blender.exe.");
+  process.exit(2);
+}
+
+rmSync(work, { recursive: true, force: true });
+mkdirSync(join(work, "out"), { recursive: true });
+copyFileSync(fixture, join(work, "input.glb"));
+const environment = {
+  ...process.env,
+  BLENDER_USER_SCRIPTS: join(profile, "scripts"),
+  BLENDER_USER_CONFIG: join(profile, "config"),
+  BLENDER_USER_EXTENSIONS: join(profile, "extensions"),
+  BLENDER_USER_DATAFILES: join(profile, "datafiles"),
+};
+
+function runJob(name, recipe, params, output) {
+  const jobPath = join(work, `${name}.job.json`);
+  const resultPath = join(work, `${name}.result.json`);
+  writeFileSync(jobPath, `${JSON.stringify({ version: 1, id: `${name}-check`, input: "./input.glb", output, recipe, params }, null, 2)}\n`);
+  execFileSync(blender, ["--background", "--factory-startup", "--python", worker, "--", "--job", jobPath, "--result", resultPath], {
+    stdio: "pipe",
+    timeout: 300_000,
+    env: environment,
+  });
+  const result = JSON.parse(readFileSync(resultPath, "utf8"));
+  if (result.status !== "ok") throw new Error(`${name}: ${result.error?.code} ${result.error?.message}`);
+  return result;
+}
+
+const report = [];
+let failed = false;
+function check(name, callback) {
+  try {
+    report.push({ name, ...callback() });
+    console.log(`PASS ${name}`);
+  } catch (error) {
+    failed = true;
+    report.push({ name, status: "failed", error: error instanceof Error ? error.message : String(error) });
+    console.error(`FAIL ${name}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+check("hdri-export", () => {
+  const result = runJob("hdri", "hdri-export", { width: 128, height: 64, samples: 1 }, "out/sky.hdr");
+  const file = join(work, "out", "sky.hdr");
+  if (!existsSync(file)) throw new Error("hdri-export produced no file");
+  const header = readFileSync(file).subarray(0, 10).toString("ascii");
+  if (!header.startsWith("#?RADIANCE")) throw new Error(`unexpected HDR header '${header}'`);
+  if (result.metrics.width !== 128 || result.metrics.height !== 64 || result.metrics.engine !== "CYCLES") {
+    throw new Error(`unexpected metrics ${JSON.stringify(result.metrics)}`);
+  }
+  return { status: "ok", bytes: result.metrics.hdriBytes, blenderVersion: result.metrics.blenderVersion };
+});
+
+check("nerf-capture", () => {
+  const result = runJob("nerf", "nerf-capture", { frames: 4, width: 64, height: 64, samples: 1, testEvery: 4 }, "out/nerf.zip");
+  const file = join(work, "out", "nerf.zip");
+  if (!existsSync(file)) throw new Error("nerf-capture produced no zip");
+  const zip = readFileSync(file);
+  for (const name of ["transforms_train.json", "transforms_test.json", "images/frame_000.png", "images/frame_003.png"]) {
+    if (!zip.includes(Buffer.from(name))) throw new Error(`zip is missing '${name}'`);
+  }
+  if (result.metrics.trainFrames !== 3 || result.metrics.testFrames !== 1 || result.metrics.frames !== 4) {
+    throw new Error(`unexpected metrics ${JSON.stringify(result.metrics)}`);
+  }
+  if (!(result.metrics.focalPx > 0)) throw new Error("missing focal length");
+  return { status: "ok", trainFrames: result.metrics.trainFrames, testFrames: result.metrics.testFrames, zipBytes: result.metrics.zipBytes };
+});
+
+writeFileSync(join(work, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+process.exit(failed ? 1 : 0);

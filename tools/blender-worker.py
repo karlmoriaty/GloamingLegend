@@ -11,7 +11,7 @@ import sys
 import time
 
 ALLOWED_JOB_FIELDS = {"version", "id", "input", "output", "recipe", "params", "cacheKey"}
-SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake", "collision", "polycount"}
+SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake", "collision", "polycount", "hdri-export", "nerf-capture"}
 
 
 class RecipeError(Exception):
@@ -515,6 +515,180 @@ def collect_metrics():
     return triangle_count, len(used_materials)
 
 
+def hdri_export(params, output_path):
+    """Render an equirectangular Radiance HDR from the imported scene using Cycles CPU."""
+    import bpy
+
+    width = int(params.get("width", 512))
+    height = int(params.get("height", 256))
+    samples = int(params.get("samples", 16))
+    if width < 32 or width > 4096 or height < 16 or height > 2048:
+        raise RecipeError("BL7203", "HDRI resolution must be within 32..4096 x 16..2048.")
+    if width != height * 2:
+        raise RecipeError("BL7203", "Equirectangular HDRI requires width == height * 2.")
+    if samples < 1 or samples > 256:
+        raise RecipeError("BL7203", "HDRI samples must be between 1 and 256.")
+    scene = bpy.context.scene
+    cameras = [obj for obj in scene.objects if obj.type == "CAMERA"]
+    camera_obj = scene.camera if scene.camera is not None and scene.camera.type == "CAMERA" else (cameras[0] if cameras else None)
+    if camera_obj is None:
+        camera_data = bpy.data.cameras.new("HDRI_Probe")
+        camera_obj = bpy.data.objects.new("HDRI_Probe", camera_data)
+        scene.collection.objects.link(camera_obj)
+        camera_obj.location = (0.0, 1.5, 6.0)
+        camera_obj.rotation_euler = (1.2, 0.0, 0.0)
+        scene.camera = camera_obj
+    camera_obj.data.type = "PANO"
+    camera_obj.data.panorama_type = "EQUIRECTANGULAR"
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x = width
+    scene.render.resolution_y = height
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "HDR"
+    scene.render.film_transparent = False
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    scene.render.filepath = output_path
+    bpy.ops.render.render(write_still=True)
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RecipeError("BL7203", "HDRI render produced no output.")
+    return {
+        "width": width,
+        "height": height,
+        "samples": samples,
+        "engine": "CYCLES",
+        "hdriBytes": os.path.getsize(output_path),
+    }
+
+
+def nerf_capture(params, output_path):
+    """Capture a small NeRF-style orbit dataset (transforms_train/test.json + PNG frames) into a zip."""
+    import math
+    import shutil
+    import tempfile
+    import zipfile
+
+    import bpy
+    from mathutils import Vector
+
+    frames = int(params.get("frames", 8))
+    width = int(params.get("width", 128))
+    height = int(params.get("height", 128))
+    samples = int(params.get("samples", 4))
+    radius_factor = float(params.get("radiusFactor", 1.8))
+    elevation_deg = float(params.get("elevationDeg", 25.0))
+    test_every = int(params.get("testEvery", 4))
+    if frames < 4 or frames > 64:
+        raise RecipeError("BL7204", "nerf-capture frames must be between 4 and 64.")
+    if width < 32 or width > 1920 or height < 32 or height > 1920:
+        raise RecipeError("BL7204", "nerf-capture resolution must be within 32..1920.")
+    if samples < 1 or samples > 64:
+        raise RecipeError("BL7204", "nerf-capture samples must be between 1 and 64.")
+    if radius_factor < 0.5 or radius_factor > 10:
+        raise RecipeError("BL7204", "nerf-capture radiusFactor must be between 0.5 and 10.")
+    if test_every < 2:
+        raise RecipeError("BL7204", "nerf-capture testEvery must be at least 2.")
+
+    points = []
+    for obj in mesh_objects():
+        for corner in obj.bound_box:
+            points.append(obj.matrix_world @ Vector(corner))
+    if not points:
+        raise RecipeError("BL7204", "nerf-capture requires mesh geometry.")
+    minimum = Vector((min(point.x for point in points), min(point.y for point in points), min(point.z for point in points)))
+    maximum = Vector((max(point.x for point in points), max(point.y for point in points), max(point.z for point in points)))
+    center = (minimum + maximum) * 0.5
+    extent = max(maximum.x - minimum.x, maximum.y - minimum.y, maximum.z - minimum.z)
+    radius = max(extent * 0.5 * radius_factor, 0.5)
+
+    scene = bpy.context.scene
+    camera_data = bpy.data.cameras.new("NerfCaptureCam")
+    camera_data.lens = 35.0
+    camera_data.sensor_fit = "HORIZONTAL"
+    camera_obj = bpy.data.objects.new("NerfCaptureCam", camera_data)
+    scene.collection.objects.link(camera_obj)
+    scene.camera = camera_obj
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("NerfCaptureWorld")
+    scene.world.use_nodes = False
+    scene.world.color = (0.18, 0.2, 0.24)
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x = width
+    scene.render.resolution_y = height
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.film_transparent = False
+    scene.view_layers[0].update()
+    focal = (width * 0.5) / math.tan(camera_data.angle * 0.5)
+
+    staging = tempfile.mkdtemp(prefix="gloaming-nerf-")
+    train_frames = []
+    test_frames = []
+    try:
+        elevation = math.radians(elevation_deg)
+        for index in range(frames):
+            angle = (2.0 * math.pi * index) / frames
+            position = center + Vector((
+                radius * math.cos(elevation) * math.cos(angle),
+                radius * math.cos(elevation) * math.sin(angle),
+                radius * math.sin(elevation),
+            ))
+            camera_obj.location = position
+            camera_obj.rotation_euler = (center - position).to_track_quat("-Z", "Y").to_euler()
+            bpy.context.view_layer.update()
+            image_name = f"images/frame_{index:03d}.png"
+            image_path = os.path.join(staging, f"frame_{index:03d}.png")
+            scene.render.filepath = image_path
+            bpy.ops.render.render(write_still=True)
+            if not os.path.isfile(image_path) or os.path.getsize(image_path) == 0:
+                raise RecipeError("BL7204", f"nerf-capture render produced no image for frame {index}.")
+            record = {
+                "file_path": image_name,
+                "transform_matrix": [[float(camera_obj.matrix_world[row][col]) for col in range(4)] for row in range(4)],
+            }
+            if (index + 1) % test_every == 0:
+                test_frames.append((record, image_path))
+            else:
+                train_frames.append((record, image_path))
+        if not train_frames:
+            raise RecipeError("BL7204", "nerf-capture produced no training frames; lower testEvery.")
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, split_frames in (("transforms_train.json", train_frames), ("transforms_test.json", test_frames)):
+                payload = {
+                    "camera_angle_x": float(camera_data.angle),
+                    "fl_x": focal,
+                    "fl_y": focal,
+                    "cx": width * 0.5,
+                    "cy": height * 0.5,
+                    "w": width,
+                    "h": height,
+                    "frames": [record for record, _ in split_frames],
+                }
+                archive.writestr(name, json.dumps(payload, indent=2))
+            for record, image_path in train_frames + test_frames:
+                archive.write(image_path, record["file_path"])
+        return {
+            "frames": frames,
+            "trainFrames": len(train_frames),
+            "testFrames": len(test_frames),
+            "imageWidth": width,
+            "imageHeight": height,
+            "samples": samples,
+            "focalPx": round(focal, 3),
+            "zipBytes": os.path.getsize(output_path),
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def main():
     job_path, result_path = parse_args(sys.argv)
     start = time.time()
@@ -600,6 +774,18 @@ def main():
             return
         elif recipe == "polycount":
             payload["metrics"].update(polycount(params))
+        elif recipe == "hdri-export":
+            payload["metrics"].update(hdri_export(params, output_path))
+            payload["metrics"]["triangles"], payload["metrics"]["materials"] = collect_metrics()
+            payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
+            atomic_write(result_path, payload)
+            return
+        elif recipe == "nerf-capture":
+            payload["metrics"].update(nerf_capture(params, output_path))
+            payload["metrics"]["triangles"], payload["metrics"]["materials"] = collect_metrics()
+            payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
+            atomic_write(result_path, payload)
+            return
         triangles, materials = collect_metrics()
         payload["metrics"]["triangles"] = triangles
         payload["metrics"]["materials"] = materials
