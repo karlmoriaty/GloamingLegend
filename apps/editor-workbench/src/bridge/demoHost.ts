@@ -118,7 +118,7 @@ function createInitialDocument(): DemoDocument {
   return {
     id: "interior-demo",
     name: "室内样例 · Workbench Demo",
-    schemaVersion: 1,
+    schemaVersion: 2,
     nodes: [
       {
         id: "room",

@@ -93,6 +93,40 @@ internal static class SceneCloner
             ToneMapping = source.ToneMapping,
             Exposure = source.Exposure,
             Preset = source.Preset,
+            Hdri = source.Hdri,
+            EnvironmentIntensity = source.EnvironmentIntensity,
+            RotationY = source.RotationY,
+            Post = ClonePost(source.Post),
+        };
+    }
+
+    private static PostSettings? ClonePost(PostSettings? source)
+    {
+        if (source is null) return null;
+        return new PostSettings
+        {
+            Bloom = source.Bloom is null ? null : new BloomSettings
+            {
+                Threshold = source.Bloom.Threshold,
+                Strength = source.Bloom.Strength,
+                Radius = source.Bloom.Radius,
+            },
+            Ao = source.Ao is null ? null : new AmbientOcclusionSettings
+            {
+                Enabled = source.Ao.Enabled,
+                Radius = source.Ao.Radius,
+                Intensity = source.Ao.Intensity,
+            },
+            Dof = source.Dof is null ? null : new DepthOfFieldSettings
+            {
+                Enabled = source.Dof.Enabled,
+                FocusDistance = source.Dof.FocusDistance,
+                Aperture = source.Dof.Aperture,
+                FocalLength = source.Dof.FocalLength,
+            },
+            Smaa = source.Smaa,
+            Vignette = source.Vignette,
+            Grain = source.Grain,
         };
     }
 }

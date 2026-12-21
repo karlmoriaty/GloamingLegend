@@ -18,7 +18,7 @@ public sealed class SceneValidatorCoreTests
     public void UnsupportedSchemaVersionIsRejected()
     {
         var scene = Empty();
-        scene.SchemaVersion = 2;
+        scene.SchemaVersion = SceneSchema.CurrentVersion + 1;
         var diagnostic = SingleDiagnostic(scene);
         Assert.Equal(DiagnosticCodes.SchemaVersion, diagnostic.Code);
         Assert.Equal("/schemaVersion", diagnostic.Path);

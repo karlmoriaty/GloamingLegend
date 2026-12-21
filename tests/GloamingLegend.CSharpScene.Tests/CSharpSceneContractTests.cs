@@ -9,7 +9,8 @@ namespace GloamingLegend.CSharpScene.Tests;
 
 public sealed class CSharpSceneContractTests
 {
-    private const string M1ABaselineSha256 = "7cf84d63e36e80e29a3ad8d26fd59efb3a65e1fea8d9d6f5a2e093126eff15a2";
+    // Schema v2 (M11-A): GLB scene extras now carry schemaVersion 2, so the deterministic baseline hash moved.
+    private const string M1ABaselineSha256 = "bf3ee25ec41c854f100ad91f2c005befdda3bc100d28a546614fca7b3088c808";
 
     [Fact]
     public void ValidateAndBuildAcceptGlobalCSharpEntryPoint()

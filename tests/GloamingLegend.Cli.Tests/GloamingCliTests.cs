@@ -675,7 +675,7 @@ public sealed class GloamingCliTests
         var first = Path.Combine(directory.FullName, "first.json");
         var firstResult = RunCli("migrate", source, "--output", first);
         Assert.Equal(0, firstResult.Exit);
-        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(first), StringComparison.Ordinal);
+        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(first), StringComparison.Ordinal);
 
         var second = Path.Combine(directory.FullName, "second.json");
         var secondResult = RunCli("migrate", first, "--output", second);
@@ -692,7 +692,7 @@ public sealed class GloamingCliTests
         var migrated = RunCli("migrate", source, "--in-place");
         Assert.Equal(0, migrated.Exit);
         Assert.True(File.Exists(source + ".bak"));
-        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(source), StringComparison.Ordinal);
+        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(source), StringComparison.Ordinal);
 
         var refused = RunCli("migrate", source, "--in-place");
         Assert.Equal(1, refused.Exit);

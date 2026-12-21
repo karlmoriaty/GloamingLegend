@@ -16,7 +16,59 @@ internal static class SceneModelCloner
                 BackgroundColor = ReadOnlyNumbers(source.Environment.BackgroundColor),
                 AmbientColor = ReadOnlyNumbers(source.Environment.AmbientColor),
                 AmbientIntensity = source.Environment.AmbientIntensity,
+                ToneMapping = source.Environment.ToneMapping,
+                Exposure = source.Environment.Exposure,
+                Preset = source.Environment.Preset,
+                Hdri = source.Environment.Hdri,
+                EnvironmentIntensity = source.Environment.EnvironmentIntensity,
+                RotationY = source.Environment.RotationY,
+                Post = source.Environment.Post is null ? null : new PostSettings
+                {
+                    Bloom = source.Environment.Post.Bloom is null ? null : new BloomSettings
+                    {
+                        Threshold = source.Environment.Post.Bloom.Threshold,
+                        Strength = source.Environment.Post.Bloom.Strength,
+                        Radius = source.Environment.Post.Bloom.Radius,
+                    },
+                    Ao = source.Environment.Post.Ao is null ? null : new AmbientOcclusionSettings
+                    {
+                        Enabled = source.Environment.Post.Ao.Enabled,
+                        Radius = source.Environment.Post.Ao.Radius,
+                        Intensity = source.Environment.Post.Ao.Intensity,
+                    },
+                    Dof = source.Environment.Post.Dof is null ? null : new DepthOfFieldSettings
+                    {
+                        Enabled = source.Environment.Post.Dof.Enabled,
+                        FocusDistance = source.Environment.Post.Dof.FocusDistance,
+                        Aperture = source.Environment.Post.Dof.Aperture,
+                        FocalLength = source.Environment.Post.Dof.FocalLength,
+                    },
+                    Smaa = source.Environment.Post.Smaa,
+                    Vignette = source.Environment.Post.Vignette,
+                    Grain = source.Environment.Post.Grain,
+                },
             },
+            Animations = source.Animations.Select(CloneAnimationClip).ToList().AsReadOnly(),
+        };
+    }
+
+    private static AnimationClip CloneAnimationClip(AnimationClip source)
+    {
+        return new AnimationClip
+        {
+            Id = source.Id,
+            Name = source.Name,
+            Duration = source.Duration,
+            Tracks = source.Tracks.Select(track => new AnimationTrack
+            {
+                NodeId = track.NodeId,
+                Property = track.Property,
+                Keyframes = track.Keyframes.Select(keyframe => new AnimationKeyframe
+                {
+                    Time = keyframe.Time,
+                    Value = ReadOnlyNumbers(keyframe.Value),
+                }).ToList().AsReadOnly(),
+            }).ToList().AsReadOnly(),
         };
     }
 
@@ -93,7 +145,23 @@ internal static class SceneModelCloner
             DoubleSided = source.DoubleSided,
             AlphaMode = source.AlphaMode,
             AlphaCutoff = source.AlphaCutoff,
+            EmissiveStrength = source.EmissiveStrength,
+            Clearcoat = source.Clearcoat,
+            ClearcoatRoughness = source.ClearcoatRoughness,
+            Textures = source.Textures is null ? null : new MaterialTextures
+            {
+                BaseColor = CloneTextureRef(source.Textures.BaseColor),
+                Normal = CloneTextureRef(source.Textures.Normal),
+                MetallicRoughness = CloneTextureRef(source.Textures.MetallicRoughness),
+                Occlusion = CloneTextureRef(source.Textures.Occlusion),
+                Emissive = CloneTextureRef(source.Textures.Emissive),
+            },
         };
+    }
+
+    private static TextureRef? CloneTextureRef(TextureRef? source)
+    {
+        return source is null ? null : new TextureRef { AssetId = source.AssetId, UvSet = source.UvSet };
     }
 
     private static IReadOnlyList<double> ReadOnlyNumbers(IEnumerable<double> values)

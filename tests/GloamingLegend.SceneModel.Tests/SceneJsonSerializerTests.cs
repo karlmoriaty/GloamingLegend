@@ -140,7 +140,7 @@ public sealed class SceneJsonSerializerTests
         Assert.DoesNotContain("\r", json, StringComparison.Ordinal);
         Assert.EndsWith("\n", json, StringComparison.Ordinal);
         Assert.False(json.EndsWith("\n\n", StringComparison.Ordinal));
-        Assert.StartsWith("{\n  \"schemaVersion\": 1,", json, StringComparison.Ordinal);
+        Assert.StartsWith("{\n  \"schemaVersion\": 2,", json, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class SceneJsonSerializerTests
     [Fact]
     public void UnsupportedSchemaVersionIsRejected()
     {
-        var json = MinimalJson.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2");
+        var json = MinimalJson.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 3");
         var exception = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(json));
         Assert.Equal(DiagnosticCodes.SchemaVersion, exception.Diagnostics[0].Code);
     }

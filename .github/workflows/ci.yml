@@ -349,7 +349,7 @@ jobs:
           dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.migrated.json --force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $migrated = Get-Content artifacts/m9-b/v0.migrated.json -Raw | ConvertFrom-Json
-          if ($migrated.schemaVersion -ne 1) { throw "Migration did not produce schemaVersion 1." }
+          if ($migrated.schemaVersion -ne 2) { throw "Migration did not produce schemaVersion 2." }
           dotnet exec $cli migrate tests/schema-fixtures/v0-minimal.scene.json --output artifacts/m9-b/v0.repeat.json --force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash artifacts/m9-b/v0.migrated.json).Hash -ne (Get-FileHash artifacts/m9-b/v0.repeat.json).Hash) {

@@ -257,7 +257,7 @@ public sealed class GltfExporterTests
     {
         var (json, _) = GlbContainer.Parse(GltfExporter.Export(SampleScene()));
         var extras = json["scenes"]!.AsArray()[0]!["extras"]!["gloamingLegend"]!;
-        Assert.Equal(1, extras["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(SceneSchema.CurrentVersion, extras["schemaVersion"]!.GetValue<int>());
         Assert.Equal("interior", extras["sceneId"]!.GetValue<string>());
         var environment = extras["environment"]!;
         var background = environment["backgroundColor"]!.AsArray();
@@ -347,6 +347,58 @@ public sealed class GltfExporterTests
         Assert.Equal(3, model.LogicalPunctualLights.Count);
         Assert.Equal(3, model.LogicalCameras.Count);
         Assert.NotNull(sofa.Mesh);
+    }
+
+    [Fact]
+    public void SchemaV2MaterialAndEnvironmentExtrasAreExported()
+    {
+        var scene = SampleScene();
+        var material = scene.Materials.Single(item => item.Id == "linen");
+        material.EmissiveStrength = 3;
+        material.Clearcoat = 0.7;
+        material.ClearcoatRoughness = 0.2;
+        material.Textures = new MaterialTextures
+        {
+            BaseColor = new TextureRef { AssetId = "linen-albedo", UvSet = 1 },
+        };
+        scene.Environment.ToneMapping = ToneMappingKind.AgX;
+        scene.Environment.Hdri = "studio-hdri";
+        scene.Environment.EnvironmentIntensity = 1.5;
+        scene.Environment.RotationY = 0.4;
+        scene.Environment.Post = new PostSettings
+        {
+            Bloom = new BloomSettings { Threshold = 0.9, Strength = 0.5, Radius = 0.6 },
+            Ao = new AmbientOcclusionSettings { Enabled = true, Radius = 0.3, Intensity = 1.2 },
+            Dof = new DepthOfFieldSettings { Enabled = true, FocusDistance = 0.05, Aperture = 0.0002, FocalLength = 60 },
+            Smaa = true,
+            Vignette = 0.2,
+            Grain = 0.1,
+        };
+
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var environment = json["scenes"]![0]!["extras"]!["gloamingLegend"]!["environment"]!;
+        Assert.Equal("agx", environment["toneMapping"]!.GetValue<string>());
+        Assert.Equal("studio-hdri", environment["hdri"]!.GetValue<string>());
+        AssertClose(1.5, environment["environmentIntensity"]);
+        AssertClose(0.4, environment["rotationY"]);
+        AssertClose(0.9, environment["post"]!["bloom"]!["threshold"]);
+        AssertClose(0.5, environment["post"]!["bloom"]!["strength"]);
+        AssertClose(0.3, environment["post"]!["ao"]!["radius"]);
+        AssertClose(1.2, environment["post"]!["ao"]!["intensity"]);
+        Assert.True(environment["post"]!["dof"]!["enabled"]!.GetValue<bool>());
+        AssertClose(0.0002, environment["post"]!["dof"]!["aperture"], 1e-9);
+        Assert.True(environment["post"]!["smaa"]!.GetValue<bool>());
+        AssertClose(0.2, environment["post"]!["vignette"]);
+        AssertClose(0.1, environment["post"]!["grain"]);
+
+        var materialJson = json["materials"]!.AsArray().Single(item => item!["name"]!.GetValue<string>() == "linen")!;
+        var legend = materialJson["extras"]!["gloamingLegend"]!;
+        AssertClose(3, legend["emissiveStrength"]);
+        AssertClose(0.7, legend["clearcoat"]);
+        AssertClose(0.2, legend["clearcoatRoughness"]);
+        var texture = legend["textures"]!["baseColor"]!;
+        Assert.Equal("linen-albedo", texture["assetId"]!.GetValue<string>());
+        Assert.Equal(1, texture["uvSet"]!.GetValue<int>());
     }
 
     private static JsonNode JsonValue(float value) => System.Text.Json.Nodes.JsonValue.Create((double)value)!;

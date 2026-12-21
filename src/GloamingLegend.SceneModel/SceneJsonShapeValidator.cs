@@ -27,7 +27,26 @@ internal static class SceneJsonShapeValidator
             var index = 0;
             foreach (var material in materials.EnumerateArray())
             {
-                RejectNull(material, "alphaCutoff", $"/materials/{index}", diagnostics);
+                var path = $"/materials/{index}";
+                RejectNull(material, "alphaCutoff", path, diagnostics);
+                RejectNull(material, "emissiveStrength", path, diagnostics);
+                RejectNull(material, "clearcoat", path, diagnostics);
+                RejectNull(material, "clearcoatRoughness", path, diagnostics);
+                RejectNull(material, "textures", path, diagnostics);
+                if (material.ValueKind == JsonValueKind.Object
+                    && material.TryGetProperty("textures", out var textures)
+                    && textures.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var slot in new[] { "baseColor", "normal", "metallicRoughness", "occlusion", "emissive" })
+                    {
+                        RejectNull(textures, slot, path + "/textures", diagnostics);
+                        if (textures.TryGetProperty(slot, out var reference) && reference.ValueKind == JsonValueKind.Object)
+                        {
+                            RejectNull(reference, "assetId", $"{path}/textures/{slot}", diagnostics);
+                            RejectNull(reference, "uvSet", $"{path}/textures/{slot}", diagnostics);
+                        }
+                    }
+                }
                 index++;
             }
         }
@@ -37,11 +56,41 @@ internal static class SceneJsonShapeValidator
             RejectNull(environment, "backgroundColor", "/environment", diagnostics);
             RejectNull(environment, "ambientColor", "/environment", diagnostics);
             RejectNull(environment, "ambientIntensity", "/environment", diagnostics);
+            RejectNull(environment, "hdri", "/environment", diagnostics);
+            RejectNull(environment, "environmentIntensity", "/environment", diagnostics);
+            RejectNull(environment, "rotationY", "/environment", diagnostics);
+            RejectNull(environment, "post", "/environment", diagnostics);
+            if (environment.ValueKind == JsonValueKind.Object
+                && environment.TryGetProperty("post", out var post)
+                && post.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in new[] { "smaa", "vignette", "grain" })
+                {
+                    RejectNull(post, field, "/environment/post", diagnostics);
+                }
+                ValidatePostBlock(post, "bloom", "/environment/post", ["threshold", "strength", "radius"], diagnostics);
+                ValidatePostBlock(post, "ao", "/environment/post", ["enabled", "radius", "intensity"], diagnostics);
+                ValidatePostBlock(post, "dof", "/environment/post", ["enabled", "focusDistance", "aperture", "focalLength"], diagnostics);
+            }
         }
 
         if (diagnostics.Count > 0)
         {
             throw new SceneValidationException(diagnostics);
+        }
+    }
+
+    private static void ValidatePostBlock(JsonElement post, string name, string path, string[] fields,
+        List<SceneDiagnostic> diagnostics)
+    {
+        RejectNull(post, name, path, diagnostics);
+        if (!post.TryGetProperty(name, out var block) || block.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+        foreach (var field in fields)
+        {
+            RejectNull(block, field, $"{path}/{name}", diagnostics);
         }
     }
 
