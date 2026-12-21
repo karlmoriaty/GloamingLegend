@@ -144,7 +144,7 @@
 - M12-C：MCP 新增 `scene_migrate`（强制 `expectedSha256`、输出/原地迁移、返回版本与 `changed`/`backup`），`scene_budget` 支持 `profile`，`scene_mutate` 支持 `agx`；MCP 测试 18/18。
 - M12 契约与阶段验收报告（基础切片完成、配方/3DGS/splat 待做）；修复 MCP `scene_describe` 对 schemaVersion 2 的断言。
 - M12-D（部分）：`tools/blender-worker.py` 新增 `hdri-export`（Cycles CPU equirect Radiance HDR）与 `nerf-capture`（环绕相机 NeRF 数据集 ZIP：`transforms_train/test.json` + PNG 帧）配方；新增 `tools/blender-capture-check.mjs` 并在 CI 增加 `Blender capture recipes (M12)` 步骤；真实 Blender 4.5.10 实跑通过（hdri 3.2s / nerf 4 帧 0.7s）。
-- M14（起步）：观看器新增 Director 控件——画幅取景 Auto/16:9/9:16/2.39:1（容器查询单位约束 `.viewport` 到目标比例，ResizeObserver 自动重设渲染尺寸）与动画片段走带（`AnimationController.listClips/duration/isPaused`，片段下拉、播放/暂停、停止、时间滑杆）；无动画片段时显示 NO ANIMATION CLIPS；viewer E2E 断言 9:16 实际比例与 Auto 恢复，运行时单测 74 通过。
+- M14（起步）：观看器新增 Director 控件——画幅取景 Auto/16:9/9:16/2.39:1（容器查询单位约束 `.viewport` 到目标比例，ResizeObserver 自动重设渲染尺寸）与动画片段走带（`AnimationController.listClips/duration/isPaused`，片段下拉、播放/暂停、停止、时间滑杆）；无动画片段时显示 NO ANIMATION CLIPS；`Experience.captureFrame()` 同步渲染并导出 PNG data URL，观看器 CAPTURE PNG 按钮下载 `gloaming-*.png` 并显示估算体积；viewer E2E 断言 9:16 实际比例、Auto 恢复与真实 PNG 魔数/字节数，运行时单测 74 通过。
 - 工作台 World Settings 新增后处理编辑（M11/M14 基础）：快照 world 携带 post（bloom/ao/dof/smaa/vignette/grain），setEnvironment 支持 post 补丁合并/置空清除并通过 SceneValidator 校验，DemoHost 对等实现且灯光预设保留 post；DetailsPanel 提供后处理启用/清除、Bloom 强度/阈值、AO 开关/强度、SMAA、Vignette、Grain 输入；Editor 46/46、工作台 Vitest 测试通过。
 
 ### Fixed
