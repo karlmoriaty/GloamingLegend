@@ -1,0 +1,98 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using GloamingLegend.SceneModel;
+
+namespace GloamingLegend.Editor.Commands;
+
+internal static class SceneCloner
+{
+    public static IReadOnlyList<double> Copy(IReadOnlyList<double> values) => Array.AsReadOnly(values.ToArray());
+
+    public static SceneNode Clone(SceneNode source)
+    {
+        return new SceneNode
+        {
+            Id = source.Id,
+            Name = source.Name,
+            Kind = source.Kind,
+            ParentId = source.ParentId,
+            Transform = new Transform
+            {
+                Translation = Copy(source.Transform.Translation),
+                Rotation = Copy(source.Transform.Rotation),
+                Scale = Copy(source.Transform.Scale),
+            },
+            Geometry = source.Geometry is null ? null : CloneGeometry(source.Geometry),
+            MaterialId = source.MaterialId,
+            Light = source.Light is null ? null : CloneLight(source.Light),
+            Camera = source.Camera is null ? null : CloneCamera(source.Camera),
+            Tags = Array.AsReadOnly(source.Tags.ToArray()),
+            Opaque = source.Opaque,
+            Anchors = source.Anchors.Select(anchor => new Anchor
+            {
+                Name = anchor.Name,
+                Translation = Copy(anchor.Translation),
+                Rotation = Copy(anchor.Rotation),
+            }).ToList().AsReadOnly(),
+            Slots = source.Slots.Select(slot => new SlotReference
+            {
+                Name = slot.Name,
+                TargetNodeId = slot.TargetNodeId,
+            }).ToList().AsReadOnly(),
+        };
+    }
+
+    public static GeometryRef CloneGeometry(GeometryRef source)
+    {
+        return new GeometryRef
+        {
+            Kind = source.Kind,
+            Size = source.Size is null ? null : Copy(source.Size),
+            Radius = source.Radius,
+            Segments = source.Segments,
+            AssetId = source.AssetId,
+            Uri = source.Uri,
+            Node = source.Node,
+        };
+    }
+
+    public static LightSettings CloneLight(LightSettings source)
+    {
+        return new LightSettings
+        {
+            Kind = source.Kind,
+            Color = Copy(source.Color),
+            Intensity = source.Intensity,
+            Range = source.Range,
+            InnerConeAngle = source.InnerConeAngle,
+            OuterConeAngle = source.OuterConeAngle,
+        };
+    }
+
+    public static CameraSettings CloneCamera(CameraSettings source)
+    {
+        return new CameraSettings
+        {
+            Kind = source.Kind,
+            AspectRatio = source.AspectRatio,
+            Yfov = source.Yfov,
+            Znear = source.Znear,
+            Zfar = source.Zfar,
+            Xmag = source.Xmag,
+            Ymag = source.Ymag,
+        };
+    }
+
+    public static EnvironmentSettings Clone(EnvironmentSettings source)
+    {
+        return new EnvironmentSettings
+        {
+            BackgroundColor = Copy(source.BackgroundColor),
+            AmbientColor = Copy(source.AmbientColor),
+            AmbientIntensity = source.AmbientIntensity,
+            ToneMapping = source.ToneMapping,
+            Exposure = source.Exposure,
+            Preset = source.Preset,
+        };
+    }
+}
