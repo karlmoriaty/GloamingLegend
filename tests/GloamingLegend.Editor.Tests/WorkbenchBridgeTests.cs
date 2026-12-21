@@ -324,6 +324,91 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void SnapshotCenterDelegatesListCreateAndRestoreToHost()
+    {
+        var (store, _, _) = Create();
+        var calls = new List<string>();
+        var snapshots = new List<WorkbenchSnapshotInfoDto>();
+        var bridge = new WorkbenchBridge(
+            store,
+            null,
+            null,
+            () => { calls.Add("list"); return snapshots.ToList(); },
+            () =>
+            {
+                calls.Add("create");
+                snapshots.Insert(0, new WorkbenchSnapshotInfoDto(
+                    "snap-1",
+                    "Manual",
+                    DateTimeOffset.Parse("2026-12-22T01:00:00Z"),
+                    [new WorkbenchSnapshotFileDto("interior.scene.cs", "abc123", 42)],
+                    42));
+                return snapshots.ToList();
+            },
+            id =>
+            {
+                calls.Add($"restore:{id}");
+                return new WorkbenchSnapshotRestoreDto(id, "pre-1", snapshots.ToList());
+            },
+            limit =>
+            {
+                calls.Add($"audit:{limit}");
+                return
+                [
+                    new WorkbenchAuditEntryDto(
+                        7,
+                        DateTimeOffset.Parse("2026-12-22T01:01:00Z"),
+                        "renameNode",
+                        "重命名",
+                        "hash-a",
+                        "hash-b"),
+                ];
+            });
+
+        var empty = Ok(bridge, "{\"id\":1,\"type\":\"snapshot.list\"}");
+        Assert.Equal(0, empty.GetProperty("snapshots").GetArrayLength());
+        var created = Ok(bridge, "{\"id\":2,\"type\":\"snapshot.create\"}");
+        var snapshot = created.GetProperty("snapshots")[0];
+        Assert.Equal("snap-1", snapshot.GetProperty("id").GetString());
+        Assert.Equal("Manual", snapshot.GetProperty("reason").GetString());
+        Assert.Equal(42, snapshot.GetProperty("totalBytes").GetInt64());
+        Assert.Equal("interior.scene.cs", snapshot.GetProperty("files")[0].GetProperty("name").GetString());
+
+        var restored = Ok(bridge, "{\"id\":3,\"type\":\"snapshot.restore\",\"snapshotId\":\"snap-1\"}");
+        Assert.Equal("snap-1", restored.GetProperty("restoredId").GetString());
+        Assert.Equal("pre-1", restored.GetProperty("preRestoreId").GetString());
+        Assert.Equal(1, restored.GetProperty("snapshots").GetArrayLength());
+
+        var audit = Ok(bridge, "{\"id\":4,\"type\":\"audit.list\",\"limit\":25}");
+        var entry = audit.GetProperty("entries")[0];
+        Assert.Equal(7, entry.GetProperty("sequence").GetInt64());
+        Assert.Equal("renameNode", entry.GetProperty("commandId").GetString());
+        Assert.Equal("hash-b", entry.GetProperty("afterHash").GetString());
+        Assert.Equal(["list", "create", "restore:snap-1", "audit:25"], calls);
+
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":5,\"type\":\"snapshot.restore\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":6,\"type\":\"audit.list\",\"limit\":0}").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":7,\"type\":\"audit.list\",\"limit\":\"all\"}").GetProperty("code").GetString());
+        Ok(bridge, "{\"id\":8,\"type\":\"audit.list\"}");
+        Assert.Equal("audit:100", calls[^1]);
+
+        var ioBridge = new WorkbenchBridge(store, null, null, () => throw new IOException("disk gone"));
+        var ioError = Error(ioBridge, "{\"id\":9,\"type\":\"snapshot.list\"}");
+        Assert.Equal("GLW2001", ioError.GetProperty("code").GetString());
+        Assert.Contains("disk gone", ioError.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void SnapshotAndAuditReportCapabilityUnavailableWithoutHostPorts()
+    {
+        var (_, _, bridge) = Create();
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":1,\"type\":\"snapshot.list\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":2,\"type\":\"snapshot.create\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":3,\"type\":\"snapshot.restore\",\"snapshotId\":\"x\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":4,\"type\":\"audit.list\"}").GetProperty("code").GetString());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

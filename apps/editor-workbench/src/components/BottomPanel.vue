@@ -44,12 +44,24 @@ function keyframeLeft(time: number, duration: number): string {
   return `${percent}%`;
 }
 
+function timestamp(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString();
+}
+
+function shortHash(value: string): string {
+  return value.length > 12 ? value.slice(0, 12) : value;
+}
+
 const tabs: Array<{ id: BottomTabId; label: string }> = [
   { id: "content", label: "Content Drawer" },
   { id: "output", label: "Output Log" },
   { id: "timeline", label: "Timeline" },
   { id: "blender", label: "Blender 作业" },
   { id: "problems", label: "Problems" },
+  { id: "snapshots", label: "快照" },
+  { id: "audit", label: "命令审计" },
 ];
 
 const blenderRecipes = [
@@ -69,6 +81,8 @@ function tabBadge(id: BottomTabId): number | null {
   if (id === "output") return logs.value.length > 0 ? logs.value.length : null;
   if (id === "problems") return problems.value.length > 0 ? problems.value.length : null;
   if (id === "content") return snapshot.value?.materials.length ?? null;
+  if (id === "snapshots") return ui.value.snapshots.length > 0 ? ui.value.snapshots.length : null;
+  if (id === "audit") return ui.value.auditEntries.length > 0 ? ui.value.auditEntries.length : null;
   return null;
 }
 </script>
@@ -171,7 +185,7 @@ function tabBadge(id: BottomTabId): number | null {
         </ul>
       </div>
 
-      <div v-else class="problems-view" data-testid="problems-view">
+      <div v-else-if="ui.bottomTab === 'problems'" class="problems-view" data-testid="problems-view">
         <ol class="log-list">
           <li v-for="entry in problems" :key="entry.key" class="log-line" :class="`is-${entry.level}`">
             <span class="log-time">{{ entry.time }}</span>
@@ -179,6 +193,50 @@ function tabBadge(id: BottomTabId): number | null {
             <span class="log-text">{{ entry.text }}</span>
           </li>
           <li v-if="problems.length === 0" class="panel-empty">没有发现问题</li>
+        </ol>
+      </div>
+
+      <div v-else-if="ui.bottomTab === 'snapshots'" class="snapshot-view" data-testid="snapshot-view">
+        <div class="log-toolbar">
+          <span class="mono">{{ ui.snapshots.length }} 个快照 · 宿主快照中心（.gloaming/snapshots）</span>
+          <span class="toolbar-spacer"></span>
+          <button type="button" class="mini-button" data-testid="snapshot-refresh" @click="store.loadSnapshots()">刷新</button>
+          <button type="button" class="mini-button is-primary" data-testid="snapshot-create" @click="store.createSnapshot()">创建手动快照</button>
+        </div>
+        <ol class="snapshot-list">
+          <li v-for="item in ui.snapshots" :key="item.id" class="snapshot-row" :data-testid="`snapshot-row-${item.id}`">
+            <div class="snapshot-meta">
+              <strong class="mono">{{ item.id }}</strong>
+              <span class="mono">{{ item.reason }} · {{ timestamp(item.createdAt) }} · {{ item.files.length }} 文件 · {{ item.totalBytes }} bytes</span>
+            </div>
+            <button
+              type="button"
+              class="mini-button"
+              :data-testid="`snapshot-restore-${item.id}`"
+              @click="store.restoreSnapshot(item.id)"
+            >
+              恢复
+            </button>
+          </li>
+          <li v-if="ui.snapshots.length === 0" class="panel-empty" data-testid="snapshot-empty">
+            暂无快照（点击“创建手动快照”保存当前场景文件）
+          </li>
+        </ol>
+      </div>
+
+      <div v-else class="audit-view" data-testid="audit-view">
+        <div class="log-toolbar">
+          <span class="mono">{{ ui.auditEntries.length }} 条命令审计（最新在前）</span>
+          <span class="toolbar-spacer"></span>
+          <button type="button" class="mini-button" data-testid="audit-refresh" @click="store.loadAudit()">刷新</button>
+        </div>
+        <ol class="log-list">
+          <li v-for="entry in ui.auditEntries" :key="entry.sequence" class="log-line is-info" :data-testid="`audit-row-${entry.sequence}`">
+            <span class="log-time">#{{ entry.sequence }}</span>
+            <span class="log-level">{{ entry.commandId }}</span>
+            <span class="log-text">{{ entry.title }} · {{ shortHash(entry.afterHash) }}</span>
+          </li>
+          <li v-if="ui.auditEntries.length === 0" class="panel-empty" data-testid="audit-empty">暂无命令审计记录</li>
         </ol>
       </div>
     </div>

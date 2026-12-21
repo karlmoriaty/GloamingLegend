@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import { DemoHost } from "../src/bridge/demoHost";
-import { ErrorCodes, type HelloResult, type WorkbenchSnapshot } from "../src/bridge/protocol";
+import {
+  ErrorCodes,
+  type AuditListDto,
+  type HelloResult,
+  type SceneSnapshotListDto,
+  type SceneSnapshotRestoreDto,
+  type WorkbenchSnapshot,
+} from "../src/bridge/protocol";
 import { buildPrimitiveNode } from "../src/state/placement";
 
 function okSnapshot(host: DemoHost, request: Record<string, unknown>): WorkbenchSnapshot {
@@ -185,6 +192,41 @@ describe("DemoHost", () => {
     expect(sunset.world).toMatchObject({ preset: "sunset", toneMapping: "aces", exposure: 1.1 });
     const unknown = host.handle({ id: 3, type: "command.execute", command: "applyLightingPreset", args: { preset: "neon" } });
     expect(unknown.ok).toBe(false);
+  });
+
+  it("lists, creates and restores snapshots while recording command audit", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });
+    const created = host.handle({ id: 1, type: "snapshot.create" });
+    expect(created.ok).toBe(true);
+    const snapshots = (created.result as SceneSnapshotListDto).snapshots;
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].reason).toBe("Manual");
+    expect(snapshots[0].files[0].name).toBe("demo.scene.json");
+    expect(snapshots[0].totalBytes).toBeGreaterThan(0);
+
+    okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk-two" } });
+    const restored = host.handle({ id: 2, type: "snapshot.restore", snapshotId: snapshots[0].id });
+    expect(restored.ok).toBe(true);
+    const restoreResult = restored.result as SceneSnapshotRestoreDto;
+    expect(restoreResult.restoredId).toBe(snapshots[0].id);
+    expect(restoreResult.preRestoreId).toBeTruthy();
+    expect(restoreResult.snapshots).toHaveLength(2);
+
+    const after = okSnapshot(host, { type: "scene.snapshot" });
+    const room = after.tree.find((node) => node.id === "room");
+    expect(room?.children.find((node) => node.id === "table")?.name).toBe("desk");
+    expect(after.history.dirty).toBe(false);
+
+    const audit = host.handle({ id: 3, type: "audit.list", limit: 10 });
+    expect(audit.ok).toBe(true);
+    const entries = (audit.result as AuditListDto).entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[0].commandId).toBe("renameNode");
+    expect(entries[0].title).toContain("table");
+    expect(entries[0].afterHash).not.toBe(entries[0].beforeHash);
+    expect(host.handle({ id: 4, type: "snapshot.restore", snapshotId: "missing" }).error?.code).toBe(ErrorCodes.notFound);
+    expect(host.handle({ id: 5, type: "audit.list", limit: 0 }).error?.code).toBe(ErrorCodes.invalidArguments);
   });
 
   it("marks saves and reports stable error codes", () => {

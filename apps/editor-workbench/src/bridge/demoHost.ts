@@ -6,6 +6,8 @@ import {
   WORKBENCH_PROTOCOL_VERSION,
   type AlphaMode,
   type AnimationClipDto,
+  type AuditEntryDto,
+  type AuditListDto,
   type CameraDto,
   type CameraKind,
   type GeometryDto,
@@ -15,6 +17,9 @@ import {
   type LightKind,
   type MaterialDto,
   type NodeKind,
+  type SceneSnapshotInfoDto,
+  type SceneSnapshotListDto,
+  type SceneSnapshotRestoreDto,
   type SelectionDto,
   type ToneMappingKind,
   type WorkbenchResponse,
@@ -421,6 +426,10 @@ export class DemoHost {
   private redoStack: string[] = [];
   private selectedId: string | null = null;
   private dirty = false;
+  private snapshots: Array<{ info: SceneSnapshotInfoDto; documentJson: string }> = [];
+  private audit: AuditEntryDto[] = [];
+  private auditSequence = 0;
+  private snapshotCounter = 0;
 
   handle(message: unknown): WorkbenchResponse {
     const record = typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
@@ -448,7 +457,7 @@ export class DemoHost {
       const hello: HelloResult = {
         protocolVersion: WORKBENCH_PROTOCOL_VERSION,
         host: "gloaming-demo-host",
-        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot"],
+        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot", "snapshot.center", "audit"],
       };
       return hello;
     }
@@ -497,7 +506,40 @@ export class DemoHost {
       this.redoStack = [];
       this.dirty = true;
       this.ensureSelection();
+      this.recordAudit(command, args, before, JSON.stringify(this.document));
       return this.snapshot();
+    }
+    if (type === "snapshot.list") {
+      return { snapshots: this.snapshotList() } satisfies SceneSnapshotListDto;
+    }
+    if (type === "snapshot.create") {
+      this.createSnapshot("Manual");
+      return { snapshots: this.snapshotList() } satisfies SceneSnapshotListDto;
+    }
+    if (type === "snapshot.restore") {
+      const snapshotId = requireString(request.snapshotId, "snapshotId");
+      if (!this.snapshots.some((entry) => entry.info.id === snapshotId)) {
+        throw new HostError(ErrorCodes.notFound, `快照 '${snapshotId}' 不存在`);
+      }
+      const preRestore = this.createSnapshot("BeforeRestore");
+      const target = this.snapshots.find((entry) => entry.info.id === snapshotId)!;
+      this.document = JSON.parse(target.documentJson) as DemoDocument;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.dirty = false;
+      this.ensureSelection();
+      return {
+        restoredId: target.info.id,
+        preRestoreId: preRestore.id,
+        snapshots: this.snapshotList(),
+      } satisfies SceneSnapshotRestoreDto;
+    }
+    if (type === "audit.list") {
+      const limit = request.limit === undefined ? 100 : requireNumber(request.limit, "limit");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new HostError(ErrorCodes.invalidArguments, "limit 必须是 1–500 的整数");
+      }
+      return { entries: clone(this.audit.slice(0, limit)) } satisfies AuditListDto;
     }
     throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
   }
@@ -699,6 +741,48 @@ export class DemoHost {
       if (subtree.has(this.document.nodes[cursor].id)) last = cursor;
     }
     return last;
+  }
+
+  private hash(value: string): string {
+    let primary = 0x811c9dc5;
+    let secondary = 0x01000193;
+    for (let index = 0; index < value.length; index++) {
+      const code = value.charCodeAt(index);
+      primary = Math.imul(primary ^ code, 0x01000193) >>> 0;
+      secondary = Math.imul(secondary + code, 0x85ebca6b) >>> 0;
+    }
+    return primary.toString(16).padStart(8, "0") + secondary.toString(16).padStart(8, "0");
+  }
+
+  private recordAudit(commandId: string, args: Record<string, unknown>, before: string, after: string): void {
+    const target = typeof args.nodeId === "string" ? args.nodeId : typeof args.clipId === "string" ? args.clipId : "";
+    this.audit.unshift({
+      sequence: ++this.auditSequence,
+      timestamp: new Date().toISOString(),
+      commandId,
+      title: target ? `${commandId} ${target}` : commandId,
+      beforeHash: this.hash(before),
+      afterHash: this.hash(after),
+    });
+    if (this.audit.length > 500) this.audit.length = 500;
+  }
+
+  private snapshotList(): SceneSnapshotInfoDto[] {
+    return clone(this.snapshots.map((entry) => entry.info));
+  }
+
+  private createSnapshot(reason: string): SceneSnapshotInfoDto {
+    const json = JSON.stringify(this.document);
+    const bytes = new TextEncoder().encode(json).length;
+    const info: SceneSnapshotInfoDto = {
+      id: `demo-${String(++this.snapshotCounter).padStart(4, "0")}-${reason.toLowerCase()}`,
+      reason,
+      createdAt: new Date().toISOString(),
+      files: [{ name: "demo.scene.json", sha256: this.hash(json), size: bytes }],
+      totalBytes: bytes,
+    };
+    this.snapshots.unshift({ info, documentJson: json });
+    return info;
   }
 
   private snapshot(): WorkbenchSnapshot {

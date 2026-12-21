@@ -162,6 +162,52 @@ describe("App shell", () => {
     expect(store.state.ui.bottomTab).toBe("problems");
   });
 
+  it("creates and restores snapshots and shows command audit from the bottom panel", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    const nameInput = wrapper.find('[data-testid="details-name"]');
+    await nameInput.setValue("coffee-table");
+    await nameInput.trigger("change");
+    await settle();
+
+    await wrapper.find('[data-testid="tab-snapshots"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="snapshot-view"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="snapshot-empty"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="snapshot-create"]').trigger("click");
+    await settle();
+    expect(store.state.ui.snapshots).toHaveLength(1);
+    const snapshotId = store.state.ui.snapshots[0].id;
+    expect(wrapper.find(`[data-testid="snapshot-row-${snapshotId}"]`).exists()).toBe(true);
+    expect(wrapper.find('[data-testid="snapshot-view"]').text()).toContain("Manual");
+
+    const renamed = wrapper.find('[data-testid="details-name"]');
+    await renamed.setValue("coffee-table-2");
+    await renamed.trigger("change");
+    await settle();
+
+    await wrapper.find('[data-testid="tab-audit"]').trigger("click");
+    await settle();
+    const auditView = wrapper.find('[data-testid="audit-view"]');
+    expect(auditView.exists()).toBe(true);
+    expect(store.state.ui.auditEntries).toHaveLength(2);
+    expect(auditView.text()).toContain("renameNode");
+    expect(auditView.text()).toContain("#2");
+
+    await wrapper.find('[data-testid="tab-snapshots"]').trigger("click");
+    await settle();
+    await wrapper.find(`[data-testid="snapshot-restore-${snapshotId}"]`).trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="outliner-node-table"]').text()).toContain("coffee-table");
+    expect(wrapper.find('[data-testid="outliner-node-table"]').text()).not.toContain("coffee-table-2");
+    expect(store.state.ui.snapshots.length).toBe(2);
+    expect(wrapper.find('[data-testid="output-log"]').exists() || store.state.ui.logs.some((entry) => entry.text.includes("已恢复快照"))).toBe(
+      true,
+    );
+  });
+
   it("opens the command palette with Ctrl+K and runs a command", async () => {
     const { store, wrapper } = await mountWorkbench();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));

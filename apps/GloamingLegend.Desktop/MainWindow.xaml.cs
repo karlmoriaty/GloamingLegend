@@ -56,7 +56,8 @@ public partial class MainWindow : Window
     private TextBox? _nameEditor;
     private IReadOnlySet<string> _designerNodeIds = new HashSet<string>(StringComparer.Ordinal);
     private readonly SnapshotStore _snapshotStore;
-    private readonly CommandLog _commandLog = new();
+    private readonly CommandLog _commandLog;
+    private readonly string _sceneDataDirectory;
     private bool _draftMode;
     private long _nativeSwitchStarted;
     private double _nativeSwitchMs;
@@ -80,7 +81,10 @@ public partial class MainWindow : Window
     {
         _options = options;
         _bus = new EditorCommandBus(_store);
-        _snapshotStore = new SnapshotStore(options.ScenePath);
+        var sceneDirectory = Path.GetDirectoryName(Path.GetFullPath(options.ScenePath))!;
+        _sceneDataDirectory = Path.Combine(sceneDirectory, ".gloaming");
+        _snapshotStore = new SnapshotStore(options.ScenePath, Path.Combine(_sceneDataDirectory, "snapshots"));
+        _commandLog = new CommandLog(Path.Combine(_sceneDataDirectory, "command-log.jsonl"));
         _bus.Audit += (_, entry) =>
         {
             try
@@ -393,7 +397,14 @@ public partial class MainWindow : Window
             WorkbenchViewerHost, _options.WebRootPath, CoreWebView2HostResourceAccessKind.Allow);
         core.NavigationCompleted += (_, _) => { _workbenchReady = true; };
         core.WebMessageReceived += OnWorkbenchWebMessageReceived;
-        _workbenchBridge = new WorkbenchBridge(_store, _bus, SaveFromWorkbench);
+        _workbenchBridge = new WorkbenchBridge(
+            _store,
+            _bus,
+            SaveFromWorkbench,
+            ListWorkbenchSnapshots,
+            CreateWorkbenchSnapshot,
+            RestoreWorkbenchSnapshot,
+            ListWorkbenchAudit);
         var viewerUrl = Uri.EscapeDataString($"https://{WorkbenchViewerHost}/index.html?embed=1");
         core.Navigate($"https://{WorkbenchHost}/index.html?viewer={viewerUrl}");
     }
@@ -420,7 +431,10 @@ public partial class MainWindow : Window
         if (_store.Document is null) return false;
         try
         {
-            var result = DesignerWriter.Write(_options.ScenePath, _store.RequireDocument());
+            var result = DesignerWriter.Write(
+                _options.ScenePath,
+                _store.RequireDocument(),
+                new DesignerWriterOptions { SnapshotDirectory = Path.Combine(_sceneDataDirectory, "designer-snapshots") });
             _designerNodeIds = DesignerFileInspector.ReadDesignerNodeIds(_options.ScenePath);
             _ = Dispatcher.InvokeAsync(() =>
             {
@@ -439,6 +453,78 @@ public partial class MainWindow : Window
             });
             return false;
         }
+    }
+
+    private IReadOnlyList<WorkbenchSnapshotInfoDto> ListWorkbenchSnapshots()
+    {
+        return _snapshotStore.List()
+            .OrderByDescending(item => item.CreatedAt)
+            .Select(ToWorkbenchSnapshotDto)
+            .ToList();
+    }
+
+    private IReadOnlyList<WorkbenchSnapshotInfoDto> CreateWorkbenchSnapshot()
+    {
+        try
+        {
+            var created = _snapshotStore.Create(SnapshotReason.Manual);
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                AppendConsole($"Snapshot created: {created.Id}");
+                SetStatus($"SNAPSHOT {created.Id}", false);
+            });
+            return ListWorkbenchSnapshots();
+        }
+        catch (SnapshotException exception)
+        {
+            throw new InvalidOperationException($"{exception.Code} {exception.Message}", exception);
+        }
+    }
+
+    private WorkbenchSnapshotRestoreDto RestoreWorkbenchSnapshot(string snapshotId)
+    {
+        try
+        {
+            var result = _snapshotStore.Restore(snapshotId);
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                SaveStateLabel.Text = "已恢复";
+                SetStatus("SNAPSHOT RESTORED", false);
+                AppendConsole($"Snapshot restored: {result.Restored.Id}");
+            });
+            return new WorkbenchSnapshotRestoreDto(
+                result.Restored.Id,
+                result.PreRestoreSnapshot?.Id,
+                ListWorkbenchSnapshots());
+        }
+        catch (SnapshotException exception)
+        {
+            throw new InvalidOperationException($"{exception.Code} {exception.Message}", exception);
+        }
+    }
+
+    private IReadOnlyList<WorkbenchAuditEntryDto> ListWorkbenchAudit(int limit)
+    {
+        return _commandLog.List(limit)
+            .Reverse()
+            .Select(entry => new WorkbenchAuditEntryDto(
+                entry.Sequence,
+                entry.Timestamp,
+                entry.CommandId,
+                entry.Title,
+                entry.BeforeHash,
+                entry.AfterHash))
+            .ToList();
+    }
+
+    private static WorkbenchSnapshotInfoDto ToWorkbenchSnapshotDto(SnapshotInfo snapshot)
+    {
+        return new WorkbenchSnapshotInfoDto(
+            snapshot.Id,
+            snapshot.Reason,
+            snapshot.CreatedAt,
+            snapshot.Files.Select(file => new WorkbenchSnapshotFileDto(file.Name, file.Sha256, file.Size)).ToList(),
+            snapshot.TotalBytes);
     }
 
     private void NotifyWorkbenchSceneLoaded()
@@ -1414,7 +1500,7 @@ public partial class MainWindow : Window
 
     private void OpenSnapshotCenter()
     {
-        var window = new SnapshotWindow(_options.ScenePath) { Owner = this };
+        var window = new SnapshotWindow(_options.ScenePath, _snapshotStore.RootDirectory) { Owner = this };
         window.ShowDialog();
         CrashBanner.Visibility = Visibility.Collapsed;
         if (window.Restored)

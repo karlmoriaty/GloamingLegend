@@ -14,6 +14,8 @@ public static class WorkbenchProtocol
         "inspector",
         "undo-redo",
         "snapshot",
+        "snapshot.center",
+        "audit",
     ];
 }
 
@@ -28,6 +30,7 @@ public static class WorkbenchErrorCodes
     public const string CommandFailed = "GLW2001";
     public const string NotFound = "GLW2002";
     public const string SaveUnavailable = "GLW7001";
+    public const string CapabilityUnavailable = "GLW7002";
 }
 
 public sealed record WorkbenchError(string Code, string Message);
@@ -116,6 +119,32 @@ public sealed record WorkbenchAnimationTrackDto(string NodeId, string Property, 
 public sealed record WorkbenchAnimationClipDto(string Id, string Name, double Duration, IReadOnlyList<WorkbenchAnimationTrackDto> Tracks);
 
 public sealed record WorkbenchProblemDto(string Code, string Severity, string Path, string Message);
+
+public sealed record WorkbenchSnapshotFileDto(string Name, string Sha256, long Size);
+
+public sealed record WorkbenchSnapshotInfoDto(
+    string Id,
+    string Reason,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<WorkbenchSnapshotFileDto> Files,
+    long TotalBytes);
+
+public sealed record WorkbenchSnapshotListDto(IReadOnlyList<WorkbenchSnapshotInfoDto> Snapshots);
+
+public sealed record WorkbenchSnapshotRestoreDto(
+    string RestoredId,
+    string? PreRestoreId,
+    IReadOnlyList<WorkbenchSnapshotInfoDto> Snapshots);
+
+public sealed record WorkbenchAuditEntryDto(
+    long Sequence,
+    DateTimeOffset Timestamp,
+    string CommandId,
+    string Title,
+    string BeforeHash,
+    string AfterHash);
+
+public sealed record WorkbenchAuditListDto(IReadOnlyList<WorkbenchAuditEntryDto> Entries);
 
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,

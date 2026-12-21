@@ -15,14 +15,29 @@ public sealed class WorkbenchBridge
     private readonly SceneDocumentStore _store;
     private readonly EditorCommandBus _bus;
     private readonly Func<bool>? _saveHandler;
+    private readonly Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? _snapshotList;
+    private readonly Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? _snapshotCreate;
+    private readonly Func<string, WorkbenchSnapshotRestoreDto>? _snapshotRestore;
+    private readonly Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? _auditList;
     private string? _selectedNodeId;
     private string? _savedJson;
 
-    public WorkbenchBridge(SceneDocumentStore store, EditorCommandBus? bus = null, Func<bool>? saveHandler = null)
+    public WorkbenchBridge(
+        SceneDocumentStore store,
+        EditorCommandBus? bus = null,
+        Func<bool>? saveHandler = null,
+        Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? snapshotList = null,
+        Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? snapshotCreate = null,
+        Func<string, WorkbenchSnapshotRestoreDto>? snapshotRestore = null,
+        Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _bus = bus ?? new EditorCommandBus(store);
         _saveHandler = saveHandler;
+        _snapshotList = snapshotList;
+        _snapshotCreate = snapshotCreate;
+        _snapshotRestore = snapshotRestore;
+        _auditList = auditList;
         _savedJson = ComputeDocumentJson();
     }
 
@@ -95,6 +110,10 @@ public sealed class WorkbenchBridge
             var code = exception is KeyNotFoundException ? WorkbenchErrorCodes.NotFound : WorkbenchErrorCodes.CommandFailed;
             return Fail(id, code, exception.Message);
         }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Fail(id, WorkbenchErrorCodes.CommandFailed, exception.Message);
+        }
     }
 
     private object Dispatch(string type, JsonElement root)
@@ -128,6 +147,14 @@ public sealed class WorkbenchBridge
                 return BuildSnapshot();
             case "scene.save":
                 return HandleSave();
+            case "snapshot.list":
+                return HandleSnapshotList();
+            case "snapshot.create":
+                return HandleSnapshotCreate();
+            case "snapshot.restore":
+                return HandleSnapshotRestore(root);
+            case "audit.list":
+                return HandleAuditList(root);
             default:
                 throw new WorkbenchBridgeException(WorkbenchErrorCodes.UnknownRequest, $"未知请求类型 '{type}'。");
         }
@@ -212,6 +239,58 @@ public sealed class WorkbenchBridge
         }
         _savedJson = ComputeDocumentJson();
         return BuildSnapshot();
+    }
+
+    private object HandleSnapshotList()
+    {
+        if (_snapshotList is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入快照中心。");
+        }
+        return new WorkbenchSnapshotListDto(_snapshotList());
+    }
+
+    private object HandleSnapshotCreate()
+    {
+        if (_snapshotCreate is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入快照中心。");
+        }
+        return new WorkbenchSnapshotListDto(_snapshotCreate());
+    }
+
+    private object HandleSnapshotRestore(JsonElement root)
+    {
+        if (_snapshotRestore is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入快照中心。");
+        }
+        if (!root.TryGetProperty("snapshotId", out var idElement)
+            || idElement.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(idElement.GetString()))
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "缺少字符串字段 'snapshotId'。");
+        }
+        // The host restores the scene files on disk; its file watcher then rebuilds and pushes scene.loaded.
+        return _snapshotRestore(idElement.GetString()!.Trim());
+    }
+
+    private object HandleAuditList(JsonElement root)
+    {
+        if (_auditList is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入命令审计日志。");
+        }
+        var limit = 100;
+        if (root.TryGetProperty("limit", out var limitElement)
+            && (limitElement.ValueKind != JsonValueKind.Number
+                || !limitElement.TryGetInt32(out limit)
+                || limit < 1
+                || limit > 500))
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "limit 必须是 1–500 的整数。");
+        }
+        return new WorkbenchAuditListDto(_auditList(limit));
     }
 
     private WorkbenchSnapshotDto BuildSnapshot()

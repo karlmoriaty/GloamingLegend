@@ -158,6 +158,43 @@ export interface ProblemDto {
   message: string;
 }
 
+export interface SceneSnapshotFileDto {
+  name: string;
+  sha256: string;
+  size: number;
+}
+
+export interface SceneSnapshotInfoDto {
+  id: string;
+  reason: string;
+  createdAt: string;
+  files: SceneSnapshotFileDto[];
+  totalBytes: number;
+}
+
+export interface SceneSnapshotListDto {
+  snapshots: SceneSnapshotInfoDto[];
+}
+
+export interface SceneSnapshotRestoreDto {
+  restoredId: string;
+  preRestoreId: string | null;
+  snapshots: SceneSnapshotInfoDto[];
+}
+
+export interface AuditEntryDto {
+  sequence: number;
+  timestamp: string;
+  commandId: string;
+  title: string;
+  beforeHash: string;
+  afterHash: string;
+}
+
+export interface AuditListDto {
+  entries: AuditEntryDto[];
+}
+
 export interface WorkbenchSnapshot {
   protocolVersion: number;
   scene: SceneSummaryDto;
@@ -190,7 +227,11 @@ export type WorkbenchRequestPayload =
   | { type: "command.execute"; command: WorkbenchCommandName; args: Record<string, unknown> }
   | { type: "edit.undo" }
   | { type: "edit.redo" }
-  | { type: "scene.save" };
+  | { type: "scene.save" }
+  | { type: "snapshot.list" }
+  | { type: "snapshot.create" }
+  | { type: "snapshot.restore"; snapshotId: string }
+  | { type: "audit.list"; limit?: number };
 
 export interface WorkbenchResponse<T = unknown> {
   id: number;
@@ -221,6 +262,7 @@ export const ErrorCodes = {
   commandFailed: "GLW2001",
   notFound: "GLW2002",
   saveUnavailable: "GLW7001",
+  capabilityUnavailable: "GLW7002",
 } as const;
 
 export interface ViewerStats {

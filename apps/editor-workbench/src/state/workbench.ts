@@ -6,9 +6,14 @@ import { createDemoTransport } from "../bridge/demoHost";
 import {
   isViewerMessage,
   viewerCommand,
+  type AuditEntryDto,
+  type AuditListDto,
   type GizmoMode,
   type GizmoSpace,
   type HelloResult,
+  type SceneSnapshotInfoDto,
+  type SceneSnapshotListDto,
+  type SceneSnapshotRestoreDto,
   type ViewerCommand,
   type ViewerStats,
   type WorkbenchCommandName,
@@ -18,7 +23,7 @@ import {
 import { PLACE_ACTORS, buildPrimitiveNode, collectNodeIds, nextNodeId, type PlaceActorKind } from "./placement";
 import type { ShortcutAction } from "./shortcuts";
 
-export type BottomTabId = "content" | "output" | "timeline" | "blender" | "problems";
+export type BottomTabId = "content" | "output" | "timeline" | "blender" | "problems" | "snapshots" | "audit";
 
 export interface LogEntry {
   id: number;
@@ -49,6 +54,10 @@ export interface WorkbenchUiState {
   viewerStats: ViewerStats | null;
   backend: string | null;
   viewerError: string | null;
+  snapshots: SceneSnapshotInfoDto[];
+  snapshotsLoaded: boolean;
+  auditEntries: AuditEntryDto[];
+  auditLoaded: boolean;
 }
 
 export interface WorkbenchState {
@@ -63,6 +72,10 @@ export interface WorkbenchStore {
   state: WorkbenchState;
   connect(): Promise<void>;
   refresh(): Promise<void>;
+  loadSnapshots(): Promise<void>;
+  createSnapshot(): Promise<void>;
+  restoreSnapshot(snapshotId: string): Promise<void>;
+  loadAudit(): Promise<void>;
   select(nodeId: string | null): Promise<void>;
   execute(command: WorkbenchCommandName, args: Record<string, unknown>, label?: string): Promise<boolean>;
   undo(): Promise<void>;
@@ -129,6 +142,10 @@ function createInitialUi(): WorkbenchUiState {
     viewerStats: null,
     backend: null,
     viewerError: null,
+    snapshots: [],
+    snapshotsLoaded: false,
+    auditEntries: [],
+    auditLoaded: false,
   };
 }
 
@@ -249,6 +266,75 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     await runSnapshotRequest({ type: "scene.snapshot" }, "刷新场景失败");
   }
 
+  async function loadSnapshots(): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    try {
+      const result = await client.request<SceneSnapshotListDto>({ type: "snapshot.list" });
+      state.ui.snapshots = result.snapshots;
+      state.ui.snapshotsLoaded = true;
+      state.ui.banner = null;
+    } catch (error) {
+      handleError(error, "读取快照失败");
+    } finally {
+      state.ui.busy = false;
+    }
+  }
+
+  async function createSnapshot(): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    try {
+      const result = await client.request<SceneSnapshotListDto>({ type: "snapshot.create" });
+      state.ui.snapshots = result.snapshots;
+      state.ui.snapshotsLoaded = true;
+      state.ui.banner = null;
+      log("info", `已创建快照：${result.snapshots[0]?.id ?? "未知"}`);
+    } catch (error) {
+      handleError(error, "创建快照失败");
+    } finally {
+      state.ui.busy = false;
+    }
+  }
+
+  async function restoreSnapshot(snapshotId: string): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    let restored = false;
+    try {
+      const result = await client.request<SceneSnapshotRestoreDto>({ type: "snapshot.restore", snapshotId });
+      state.ui.snapshots = result.snapshots;
+      state.ui.snapshotsLoaded = true;
+      state.ui.banner = null;
+      const preRestore = result.preRestoreId ? `（恢复前快照 ${result.preRestoreId}）` : "";
+      log("info", `已恢复快照 ${result.restoredId}${preRestore}，等待场景重新加载`);
+      restored = true;
+    } catch (error) {
+      handleError(error, "恢复快照失败");
+    } finally {
+      state.ui.busy = false;
+    }
+    if (restored) {
+      // Real hosts push scene.loaded after rebuilding; the immediate refresh keeps demo hosts in sync.
+      await runSnapshotRequest({ type: "scene.snapshot" }, "恢复后刷新场景失败");
+    }
+  }
+
+  async function loadAudit(): Promise<void> {
+    if (state.ui.busy) return;
+    state.ui.busy = true;
+    try {
+      const result = await client.request<AuditListDto>({ type: "audit.list", limit: 200 });
+      state.ui.auditEntries = result.entries;
+      state.ui.auditLoaded = true;
+      state.ui.banner = null;
+    } catch (error) {
+      handleError(error, "读取命令审计失败");
+    } finally {
+      state.ui.busy = false;
+    }
+  }
+
   async function select(nodeId: string | null): Promise<void> {
     if (state.ui.busy) return;
     if (state.ui.playMode && nodeId !== null && state.snapshot?.selection?.readOnly) {
@@ -333,6 +419,8 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
 
   function setBottomTab(tab: BottomTabId): void {
     state.ui.bottomTab = tab;
+    if (tab === "snapshots" && !state.ui.snapshotsLoaded) void loadSnapshots();
+    if (tab === "audit" && !state.ui.auditLoaded) void loadAudit();
   }
 
   function togglePalette(open?: boolean): void {
@@ -551,6 +639,10 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     state,
     connect,
     refresh,
+    loadSnapshots,
+    createSnapshot,
+    restoreSnapshot,
+    loadAudit,
     select,
     execute,
     undo,
