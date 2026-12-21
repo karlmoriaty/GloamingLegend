@@ -25,6 +25,11 @@ public sealed class SystemBlenderProcessRunner : IBlenderProcessRunner
             CreateNoWindow = true,
         };
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        // Always isolate Blender's user profile inside the project (.blender-profile) instead of the global Blender profile.
+        foreach (var pair in BlenderProfile.BuildEnvironment(BlenderProfile.ResolveRoot()))
+        {
+            startInfo.Environment[pair.Key] = pair.Value;
+        }
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Blender process '{executable}' could not start.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();

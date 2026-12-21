@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-22",
+  "policy": {
+    "gpl": "GPL tools stay optional external processes installed by the user; never vendor GPL sources into the core repository.",
+    "installRoot": "Project-local .blender-profile for Blender addons; managed Blender binaries live under the configured managed root.",
+    "assetSources": "Only CC0 asset sources are listed; fetched assets carry their own manifest hashes."
+  },
+  "integrations": [
+    {
+      "id": "blender-nefr",
+      "name": "BlenderNeRF",
+      "type": "blender-addon",
+      "sourceUrl": "https://github.com/maximeraafat/BlenderNeRF",
+      "pinnedCommit": "30e6691d42b8b9d678dc95605e02c01511d118e1",
+      "pinnedVersion": "main@2024-12-16",
+      "license": "MIT",
+      "sha256": null,
+      "installTarget": ".blender-profile/addons/BlenderNeRF",
+      "permissions": ["blender-python", "filesystem-write-project"],
+      "network": "optional-install-time",
+      "bundled": false,
+      "recipe": "nerf-capture",
+      "notes": "Camera pose capture addon (SOF/TTC/COS) for NeRF and 3DGS datasets; installed on demand into the project profile."
+    },
+    {
+      "id": "mcp-for-blender",
+      "name": "mcp-for-blender",
+      "type": "external-mcp",
+      "sourceUrl": "https://github.com/ahujasid/mcp-for-blender",
+      "pinnedCommit": "ed60f22a78d1a30e57178622092dcb6bda0fa9e6",
+      "pinnedVersion": "main@2026-12-21",
+      "license": "GPL-3.0",
+      "sha256": null,
+      "installTarget": "external (user-installed Blender addon + local MCP server)",
+      "permissions": ["blender-control", "network-local-mcp"],
+      "network": "local-bridge",
+      "bundled": false,
+      "recipe": null,
+      "notes": "GPL-3.0 community MCP bridge; never vendored. Optional forwarding only after the user installs it separately."
+    },
+    {
+      "id": "poly-haven",
+      "name": "Poly Haven",
+      "type": "asset-source",
+      "sourceUrl": "https://polyhaven.com",
+      "pinnedCommit": null,
+      "pinnedVersion": "api-v1",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "installTarget": "runtime asset fetch (user initiated, optional)",
+      "permissions": ["network-read"],
+      "network": "required-when-fetching",
+      "bundled": false,
+      "recipe": null,
+      "notes": "CC0 HDRI, texture and model library; assets are fetched on demand and recorded with manifest hashes."
+    },
+    {
+      "id": "ambientcg",
+      "name": "ambientCG",
+      "type": "asset-source",
+      "sourceUrl": "https://ambientcg.com",
+      "pinnedCommit": null,
+      "pinnedVersion": "api-v1",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "installTarget": "runtime asset fetch (user initiated, optional)",
+      "permissions": ["network-read"],
+      "network": "required-when-fetching",
+      "bundled": false,
+      "recipe": null,
+      "notes": "CC0 PBR texture library; optional asset source for pbr-bake and material authoring."
+    }
+  ]
+}

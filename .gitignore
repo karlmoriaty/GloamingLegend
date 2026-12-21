@@ -27,6 +27,7 @@ coverage/
 .screenshots/
 spark-output/
 .gloaming/
+.blender-profile/
 
 # OS
 Thumbs.db

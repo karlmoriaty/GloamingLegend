@@ -6,10 +6,51 @@ public static class BlenderLocator
 {
     public const int MinimumMajorVersion = 4;
 
-    public static string? Find()
+    public static string ManagedRoot(string? overrideRoot = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideRoot)) return Path.GetFullPath(overrideRoot);
+        var configured = Environment.GetEnvironmentVariable("GLOAMING_BLENDER_HOME");
+        if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GloamingLegend",
+            "blender");
+    }
+
+    public static IReadOnlyList<string> FindManaged(string? managedRoot = null)
+    {
+        var root = ManagedRoot(managedRoot);
+        if (!Directory.Exists(root)) return [];
+        var executables = new List<string>();
+        foreach (var versionDirectory in Directory.GetDirectories(root)
+                     .OrderByDescending(static item => item, StringComparer.OrdinalIgnoreCase))
+        {
+            var executable = FindManagedExecutable(versionDirectory);
+            if (executable is not null) executables.Add(executable);
+        }
+        return executables;
+    }
+
+    public static string? FindManagedExecutable(string versionDirectory)
+    {
+        if (!Directory.Exists(versionDirectory)) return null;
+        var direct = Path.Combine(versionDirectory, "blender.exe");
+        if (File.Exists(direct)) return Path.GetFullPath(direct);
+        foreach (var child in Directory.GetDirectories(versionDirectory).OrderBy(static item => item, StringComparer.OrdinalIgnoreCase))
+        {
+            var nested = Path.Combine(child, "blender.exe");
+            if (File.Exists(nested)) return Path.GetFullPath(nested);
+        }
+        return null;
+    }
+
+    public static string? Find(string? managedRoot = null)
     {
         var configured = Environment.GetEnvironmentVariable("GLOAMING_BLENDER");
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return Path.GetFullPath(configured);
+
+        var managed = FindManaged(managedRoot);
+        if (managed.Count > 0) return managed[0];
 
         var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
