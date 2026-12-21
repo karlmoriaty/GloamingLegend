@@ -389,6 +389,12 @@ jobs:
           npm run test:e2e -- tests/e2e/viewport.spec.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Workbench interaction checklist E2E (M10-D)
+        shell: pwsh
+        run: |
+          npm run test:e2e:workbench
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Docs examples
         shell: pwsh
         run: |
