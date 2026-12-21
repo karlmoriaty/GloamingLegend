@@ -121,6 +121,34 @@ export interface SelectionDto {
   sections: InspectorSectionDto[];
 }
 
+export interface BloomSettingsDto {
+  threshold: number;
+  strength: number;
+  radius: number;
+}
+
+export interface AoSettingsDto {
+  enabled: boolean;
+  radius: number;
+  intensity: number;
+}
+
+export interface DofSettingsDto {
+  enabled: boolean;
+  focusDistance: number;
+  aperture: number;
+  focalLength: number;
+}
+
+export interface PostSettingsDto {
+  bloom: BloomSettingsDto | null;
+  ao: AoSettingsDto | null;
+  dof: DofSettingsDto | null;
+  smaa: boolean;
+  vignette: number;
+  grain: number;
+}
+
 export interface WorldSettingsDto {
   backgroundColor: number[];
   ambientColor: number[];
@@ -131,6 +159,7 @@ export interface WorldSettingsDto {
   hdri: string | null;
   environmentIntensity: number;
   rotationY: number;
+  post: PostSettingsDto | null;
 }
 
 export interface HistoryDto {

@@ -11,6 +11,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -136,12 +137,13 @@ test("initialize negotiates protocol and server identity", async () => {
   assert.equal(result.serverInfo.version, "0.5.0");
 });
 
-test("tools/list exposes five tools with object schemas", async () => {
+test("tools/list exposes six tools with object schemas", async () => {
   const result = payload(await server.request("tools/list", {}));
   assert.deepEqual(result.tools.map((tool) => tool.name).sort(), [
     "scene_budget",
     "scene_describe",
     "scene_lint",
+    "scene_migrate",
     "scene_mutate",
     "scene_screenshot",
   ]);
@@ -273,6 +275,49 @@ test("scene_budget analyzes the built viewer GLB", async () => {
   assert.equal(result.isError, false);
   assert.ok(["pass", "warn"].includes(result.data.verdict));
   assert.equal(typeof result.data.report, "object");
+  assert.equal(result.data.report.profile, "interactive");
+
+  const low = await callTool("scene_budget", {
+    glb: "apps/interior-viewer/dist/scenes/interior/interior.glb",
+    profile: "low",
+  });
+  assert.equal(low.isError, false);
+  assert.equal(low.data.report.profile, "low");
+});
+
+test("scene_migrate upgrades legacy scenes and guards expectedSha256", async () => {
+  const legacyPath = join(work, "legacy.scene.json");
+  const legacy = {
+    schemaVersion: 1,
+    id: "legacy-mcp",
+    name: "Legacy MCP",
+    nodes: [],
+    materials: [],
+    environment: { toneMapping: "aces", exposure: 1.1 },
+  };
+  writeFileSync(legacyPath, `${JSON.stringify(legacy, null, 2)}\n`);
+  const sourceSha256 = sha256(readFileSync(legacyPath));
+
+  const rejected = await callTool("scene_migrate", {
+    scene: "artifacts/mcp-tests/legacy.scene.json",
+    output: "artifacts/mcp-tests/legacy.v2.json",
+    expectedSha256: "0".repeat(64),
+  });
+  assert.equal(rejected.isError, true);
+
+  const migrated = await callTool("scene_migrate", {
+    scene: "artifacts/mcp-tests/legacy.scene.json",
+    output: "artifacts/mcp-tests/legacy.v2.json",
+    expectedSha256: sourceSha256,
+  });
+  assert.equal(migrated.isError, false);
+  assert.equal(migrated.data.fromVersion, 1);
+  assert.equal(migrated.data.toVersion, 2);
+  assert.equal(migrated.data.changed, true);
+  assert.equal(migrated.data.sourceSha256, sourceSha256);
+  const v2 = JSON.parse(readFileSync(join(root, "artifacts", "mcp-tests", "legacy.v2.json"), "utf8"));
+  assert.equal(v2.schemaVersion, 2);
+  assert.equal(v2.environment.toneMapping, "aces");
 });
 
 test("scene_screenshot renders and compares against the M9-A baseline", async () => {

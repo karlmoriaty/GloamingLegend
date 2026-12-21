@@ -51,6 +51,7 @@ public static class GloamingCli
                 "edit" => EditCli.Run(args.Skip(1).ToArray(), standardOutput),
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
+                "integrations" => IntegrationsCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
         }
@@ -754,7 +755,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming designer write <scene.cs> --input <model.json> [--snapshot-dir <path>] [--create]");
         output.WriteLine("  gloaming asset import|list|verify|optimize|textures|variant <files...|scene.cs|assetId> [--library <path>] [--profile <web>] [--ktx2]");
         output.WriteLine("      [--texture-max <px>] [--texture-format <jpeg|png|webp|avif>] [--max-size <px>] [--json] [--file <glb>]");
-        output.WriteLine("  gloaming blender probe [--json] | run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
+        output.WriteLine("  gloaming blender probe [--json] | install --version <x.y[.z]> [--home <dir>] [--sha256 <hex>] [--json] | run <job.json> [--result <file>] [--log <file>] [--timeout <1-3600>]");
         output.WriteLine("      | batch <batch.json> [--cache-dir <dir>] [--jobs <1-4>] [--report <file>] [--timeout <1-3600>]");
         output.WriteLine("  gloaming lighting preset <scene.json|scene.cs> --preset <studio|sunset|night> --output <scene.glb> [--cache-dir <path>]");
         output.WriteLine("  gloaming template list [--json] | template new <id> --output <scene.json> [--force]");
@@ -767,6 +768,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
         output.WriteLine("  gloaming guard verify|rebuild-check <scene.cs|artifact> [--expected <sha>] [--expected-glb <sha>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>] [--profile interactive|low|cinematic]");
+        output.WriteLine("  gloaming integrations list|show <id>|verify [--json] [--catalog <path>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");
         output.WriteLine(Attribution);

@@ -167,6 +167,38 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="material-textures"]').text()).toContain("无");
   });
 
+  it("edits post-processing parameters from World Settings", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    expect(wrapper.find('[data-testid="world-post"]').exists()).toBe(true);
+    expect(store.state.snapshot?.world.post?.bloom?.strength).toBe(0.35);
+
+    const bloom = wrapper.find('[data-testid="world-bloom-strength"]');
+    await bloom.setValue("0.6");
+    await bloom.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.world.post?.bloom?.strength).toBe(0.6);
+
+    await wrapper.find('[data-testid="world-ao-enabled"]').setValue(false);
+    await settle();
+    expect(store.state.snapshot?.world.post?.ao).toBeNull();
+
+    await wrapper.find('[data-testid="world-smaa"]').setValue(false);
+    await settle();
+    expect(store.state.snapshot?.world.post?.smaa).toBe(false);
+
+    await wrapper.find('[data-testid="world-post-toggle"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.world.post).toBeNull();
+    expect(wrapper.find('[data-testid="world-bloom-strength"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-post"]').text()).toContain("启用后处理");
+
+    await wrapper.find('[data-testid="world-post-toggle"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.world.post?.bloom?.strength).toBe(0.35);
+    expect(store.state.snapshot?.world.post?.ao?.enabled).toBe(true);
+    expect(store.state.snapshot?.world.post?.smaa).toBe(true);
+  });
+
   it("supports play, pause and stop in the main toolbar", async () => {
     const { wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();

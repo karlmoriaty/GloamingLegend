@@ -113,6 +113,20 @@ public sealed record WorkbenchSelectionDto(
     IReadOnlyList<string> Tags,
     IReadOnlyList<WorkbenchSectionDto> Sections);
 
+public sealed record WorkbenchBloomDto(double Threshold, double Strength, double Radius);
+
+public sealed record WorkbenchAoDto(bool Enabled, double Radius, double Intensity);
+
+public sealed record WorkbenchDofDto(bool Enabled, double FocusDistance, double Aperture, double FocalLength);
+
+public sealed record WorkbenchPostDto(
+    WorkbenchBloomDto? Bloom,
+    WorkbenchAoDto? Ao,
+    WorkbenchDofDto? Dof,
+    bool Smaa,
+    double Vignette,
+    double Grain);
+
 public sealed record WorkbenchWorldDto(
     IReadOnlyList<double> BackgroundColor,
     IReadOnlyList<double> AmbientColor,
@@ -122,7 +136,8 @@ public sealed record WorkbenchWorldDto(
     string Preset,
     string? Hdri,
     double EnvironmentIntensity,
-    double RotationY);
+    double RotationY,
+    WorkbenchPostDto? Post);
 
 public sealed record WorkbenchHistoryDto(int UndoCount, int RedoCount, int Capacity, bool Dirty, bool CanUndo, bool CanRedo);
 

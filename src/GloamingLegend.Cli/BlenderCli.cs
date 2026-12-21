@@ -1,6 +1,7 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 using System.Globalization;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GloamingLegend.Blender;
@@ -11,14 +12,90 @@ internal static class BlenderCli
 {
     internal static int Run(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("blender requires probe|run.");
+        if (args.Length == 0) throw new ArgumentException("blender requires probe|install|run|batch.");
         return args[0] switch
         {
             "probe" => Probe(args.Skip(1).ToArray(), output),
+            "install" => Install(args.Skip(1).ToArray(), output),
             "run" => RunJob(args.Skip(1).ToArray(), output),
             "batch" => Batch(args.Skip(1).ToArray(), output),
             _ => throw new ArgumentException($"Unknown blender command '{args[0]}'."),
         };
+    }
+
+    private static int Install(string[] args, TextWriter output)
+    {
+        string? version = null;
+        string? home = null;
+        string? sha256 = null;
+        var json = false;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--version":
+                    version = RequireValue(args, ref index, "--version");
+                    break;
+                case "--home":
+                    home = RequireValue(args, ref index, "--home");
+                    break;
+                case "--sha256":
+                    sha256 = RequireValue(args, ref index, "--sha256");
+                    break;
+                case "--json":
+                    json = true;
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown blender install option '{args[index]}'.");
+            }
+        }
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            throw new ArgumentException("blender install requires --version <major>.<minor>[.<patch>].");
+        }
+        var plan = BlenderManagedInstaller.Plan(version, home, sha256);
+        string executable;
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+            executable = BlenderManagedInstaller.InstallAsync(plan, async (url, token) =>
+            {
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+                var memory = new MemoryStream();
+                await response.Content.CopyToAsync(memory, token);
+                memory.Position = 0;
+                return memory;
+            }).GetAwaiter().GetResult();
+        }
+        catch (BlenderInstallException exception)
+        {
+            output.WriteLine($"{exception.Code} {exception.Message}");
+            return 1;
+        }
+        catch (HttpRequestException exception)
+        {
+            output.WriteLine($"BL7010 Blender download failed: {exception.Message}");
+            return 2;
+        }
+        if (json)
+        {
+            var payload = new JsonObject
+            {
+                ["path"] = executable,
+                ["version"] = plan.Version,
+                ["source"] = plan.Url,
+                ["home"] = BlenderLocator.ManagedRoot(home),
+            };
+            output.Write(payload.ToJsonString() + "\n");
+        }
+        else
+        {
+            output.WriteLine($"Installed: {executable}");
+            output.WriteLine($"Version: {plan.Version}");
+            output.WriteLine($"Source: {plan.Url}");
+        }
+        return 0;
     }
 
     private static int Probe(string[] args, TextWriter output)

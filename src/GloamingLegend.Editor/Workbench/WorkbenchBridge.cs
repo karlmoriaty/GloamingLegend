@@ -477,6 +477,15 @@ public sealed class WorkbenchBridge
 
     private static WorkbenchWorldDto ToWorldDto(EnvironmentSettings environment)
     {
+        var post = environment.Post is { } settings
+            ? new WorkbenchPostDto(
+                settings.Bloom is { } bloom ? new WorkbenchBloomDto(bloom.Threshold, bloom.Strength, bloom.Radius) : null,
+                settings.Ao is { } ao ? new WorkbenchAoDto(ao.Enabled, ao.Radius, ao.Intensity) : null,
+                settings.Dof is { } dof ? new WorkbenchDofDto(dof.Enabled, dof.FocusDistance, dof.Aperture, dof.FocalLength) : null,
+                settings.Smaa,
+                settings.Vignette,
+                settings.Grain)
+            : null;
         return new WorkbenchWorldDto(
             environment.BackgroundColor.ToArray(),
             environment.AmbientColor.ToArray(),
@@ -486,7 +495,8 @@ public sealed class WorkbenchBridge
             environment.Preset,
             environment.Hdri,
             environment.EnvironmentIntensity,
-            environment.RotationY);
+            environment.RotationY,
+            post);
     }
 
     private static string KindText<TEnum>(TEnum value)

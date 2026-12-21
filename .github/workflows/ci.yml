@@ -395,6 +395,13 @@ jobs:
           npm run test:e2e:workbench
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Validate integration catalog (M12)
+        shell: pwsh
+        run: |
+          $cli = "src/GloamingLegend.Cli/bin/Release/net10.0/gloaming.dll"
+          dotnet exec $cli integrations verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Gate 0 Kyoto Lane v2 check (M11)
         shell: pwsh
         run: |
