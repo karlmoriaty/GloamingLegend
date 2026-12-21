@@ -324,6 +324,185 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void SnapshotCenterDelegatesListCreateAndRestoreToHost()
+    {
+        var (store, _, _) = Create();
+        var calls = new List<string>();
+        var snapshots = new List<WorkbenchSnapshotInfoDto>();
+        var bridge = new WorkbenchBridge(
+            store,
+            null,
+            null,
+            () => { calls.Add("list"); return snapshots.ToList(); },
+            () =>
+            {
+                calls.Add("create");
+                snapshots.Insert(0, new WorkbenchSnapshotInfoDto(
+                    "snap-1",
+                    "Manual",
+                    DateTimeOffset.Parse("2026-12-22T01:00:00Z"),
+                    [new WorkbenchSnapshotFileDto("interior.scene.cs", "abc123", 42)],
+                    42));
+                return snapshots.ToList();
+            },
+            id =>
+            {
+                calls.Add($"restore:{id}");
+                return new WorkbenchSnapshotRestoreDto(id, "pre-1", snapshots.ToList());
+            },
+            limit =>
+            {
+                calls.Add($"audit:{limit}");
+                return
+                [
+                    new WorkbenchAuditEntryDto(
+                        7,
+                        DateTimeOffset.Parse("2026-12-22T01:01:00Z"),
+                        "renameNode",
+                        "重命名",
+                        "hash-a",
+                        "hash-b"),
+                ];
+            });
+
+        var empty = Ok(bridge, "{\"id\":1,\"type\":\"snapshot.list\"}");
+        Assert.Equal(0, empty.GetProperty("snapshots").GetArrayLength());
+        var created = Ok(bridge, "{\"id\":2,\"type\":\"snapshot.create\"}");
+        var snapshot = created.GetProperty("snapshots")[0];
+        Assert.Equal("snap-1", snapshot.GetProperty("id").GetString());
+        Assert.Equal("Manual", snapshot.GetProperty("reason").GetString());
+        Assert.Equal(42, snapshot.GetProperty("totalBytes").GetInt64());
+        Assert.Equal("interior.scene.cs", snapshot.GetProperty("files")[0].GetProperty("name").GetString());
+
+        var restored = Ok(bridge, "{\"id\":3,\"type\":\"snapshot.restore\",\"snapshotId\":\"snap-1\"}");
+        Assert.Equal("snap-1", restored.GetProperty("restoredId").GetString());
+        Assert.Equal("pre-1", restored.GetProperty("preRestoreId").GetString());
+        Assert.Equal(1, restored.GetProperty("snapshots").GetArrayLength());
+
+        var audit = Ok(bridge, "{\"id\":4,\"type\":\"audit.list\",\"limit\":25}");
+        var entry = audit.GetProperty("entries")[0];
+        Assert.Equal(7, entry.GetProperty("sequence").GetInt64());
+        Assert.Equal("renameNode", entry.GetProperty("commandId").GetString());
+        Assert.Equal("hash-b", entry.GetProperty("afterHash").GetString());
+        Assert.Equal(["list", "create", "restore:snap-1", "audit:25"], calls);
+
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":5,\"type\":\"snapshot.restore\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":6,\"type\":\"audit.list\",\"limit\":0}").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, "{\"id\":7,\"type\":\"audit.list\",\"limit\":\"all\"}").GetProperty("code").GetString());
+        Ok(bridge, "{\"id\":8,\"type\":\"audit.list\"}");
+        Assert.Equal("audit:100", calls[^1]);
+
+        var ioBridge = new WorkbenchBridge(store, null, null, () => throw new IOException("disk gone"));
+        var ioError = Error(ioBridge, "{\"id\":9,\"type\":\"snapshot.list\"}");
+        Assert.Equal("GLW2001", ioError.GetProperty("code").GetString());
+        Assert.Contains("disk gone", ioError.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void ReloadRequiresHostPortAndRefreshesSnapshot()
+    {
+        var (store, _, bridge) = Create();
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":1,\"type\":\"scene.reload\"}").GetProperty("code").GetString());
+
+        var failing = new WorkbenchBridge(store, null, null, null, null, null, null, () => false);
+        Assert.Equal("GLW2001", Error(failing, "{\"id\":2,\"type\":\"scene.reload\"}").GetProperty("code").GetString());
+
+        var calls = 0;
+        var reloading = new WorkbenchBridge(store, null, null, null, null, null, null, () => { calls++; return true; });
+        Ok(reloading, Command(3, "renameNode", "{\"nodeId\":\"room\",\"name\":\"Den\"}"));
+        Assert.True(reloading.IsDirty);
+        var snapshot = Ok(reloading, "{\"id\":4,\"type\":\"scene.reload\"}");
+        Assert.Equal(1, calls);
+        Assert.Equal("Den", snapshot.GetProperty("tree")[0].GetProperty("children")[0].GetProperty("name").GetString());
+        Assert.False(snapshot.GetProperty("history").GetProperty("dirty").GetBoolean());
+        Assert.False(reloading.IsDirty);
+    }
+
+    [Fact]
+    public void SnapshotAndAuditReportCapabilityUnavailableWithoutHostPorts()
+    {
+        var (_, _, bridge) = Create();
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":1,\"type\":\"snapshot.list\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":2,\"type\":\"snapshot.create\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":3,\"type\":\"snapshot.restore\",\"snapshotId\":\"x\"}").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, "{\"id\":4,\"type\":\"audit.list\"}").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void AnimationCommandsMoveKeyframesAndTrimClipRange()
+    {
+        var (_, _, bridge) = Create();
+        var moved = Ok(bridge, Command(1, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":1,\"newTime\":3}"));
+        var clip = moved.GetProperty("animations")[0];
+        var keyframes = clip.GetProperty("tracks")[0].GetProperty("keyframes");
+        Assert.Equal([0, 3], keyframes.EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+        Assert.Equal(1, moved.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var outOfRange = Error(bridge, Command(2, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":1,\"newTime\":5}"));
+        Assert.Equal("GLW1004", outOfRange.GetProperty("code").GetString());
+        var missing = Error(bridge, Command(3, "moveAnimationKeyframe",
+            "{\"clipId\":\"lamp-pulse\",\"trackIndex\":0,\"keyframeIndex\":0}"));
+        Assert.Equal("GLW1004", missing.GetProperty("code").GetString());
+
+        var trimmed = Ok(bridge, Command(4, "setAnimationClipRange", "{\"clipId\":\"lamp-pulse\",\"start\":1,\"end\":4}"));
+        var trimmedClip = trimmed.GetProperty("animations")[0];
+        Assert.Equal(3, trimmedClip.GetProperty("duration").GetDouble());
+        // [1, 4] keeps only the 3s keyframe, so the track drops below two keyframes.
+        Assert.Equal(0, trimmedClip.GetProperty("tracks").GetArrayLength());
+
+        var badRange = Error(bridge, Command(5, "setAnimationClipRange", "{\"clipId\":\"lamp-pulse\",\"start\":2,\"end\":2}"));
+        Assert.Equal("GLW1004", badRange.GetProperty("code").GetString());
+
+        var undone = Ok(bridge, "{\"id\":6,\"type\":\"edit.undo\"}");
+        var restored = undone.GetProperty("animations")[0];
+        Assert.Equal(4, restored.GetProperty("duration").GetDouble());
+        var restoredKeyframes = restored.GetProperty("tracks")[0].GetProperty("keyframes");
+        Assert.Equal([0, 3], restoredKeyframes.EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+        var undoneAgain = Ok(bridge, "{\"id\":7,\"type\":\"edit.undo\"}");
+        Assert.Equal([0, 4], undoneAgain.GetProperty("animations")[0].GetProperty("tracks")[0].GetProperty("keyframes")
+            .EnumerateArray().Select(item => item.GetProperty("time").GetDouble()));
+    }
+
+    [Fact]
+    public void SchemaV2MaterialAndWorldPropertiesRoundTrip()
+    {
+        var (_, _, bridge) = Create();
+        var material = Ok(bridge, Command(1, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"emissiveStrength\",\"value\":4}")).GetProperty("materials")[0];
+        Assert.Equal(4, material.GetProperty("emissiveStrength").GetDouble());
+        material = Ok(bridge, Command(2, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoat\",\"value\":0.6}")).GetProperty("materials")[0];
+        material = Ok(bridge, Command(3, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoatRoughness\",\"value\":0.2}")).GetProperty("materials")[0];
+        Assert.Equal(0.6, material.GetProperty("clearcoat").GetDouble());
+        Assert.Equal(0.2, material.GetProperty("clearcoatRoughness").GetDouble());
+        Assert.Equal(JsonValueKind.Null, material.GetProperty("textures").ValueKind);
+
+        var world = Ok(bridge, Command(4, "setEnvironment",
+            "{\"hdri\":\"studio-hdri\",\"environmentIntensity\":1.4,\"rotationY\":0.5,\"toneMapping\":\"agx\"}")).GetProperty("world");
+        Assert.Equal("studio-hdri", world.GetProperty("hdri").GetString());
+        Assert.Equal(1.4, world.GetProperty("environmentIntensity").GetDouble());
+        Assert.Equal(0.5, world.GetProperty("rotationY").GetDouble());
+        Assert.Equal("agx", world.GetProperty("toneMapping").GetString());
+
+        var cleared = Ok(bridge, Command(5, "setEnvironment", "{\"hdri\":null}")).GetProperty("world");
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("hdri").ValueKind);
+        Ok(bridge, Command(6, "setEnvironment", "{\"hdri\":\"studio-hdri\"}"));
+
+        var badHdri = Error(bridge, Command(7, "setEnvironment", "{\"hdri\":\"Bad HDRI\"}"));
+        Assert.Equal("GLW2001", badHdri.GetProperty("code").GetString());
+        var badClearcoat = Error(bridge, Command(8, "setMaterialProperty",
+            "{\"materialId\":\"linen\",\"property\":\"clearcoat\",\"value\":1.5}"));
+        Assert.Equal("GLW2001", badClearcoat.GetProperty("code").GetString());
+        var unchanged = Ok(bridge, "{\"id\":9,\"type\":\"scene.snapshot\"}");
+        Assert.Equal("studio-hdri", unchanged.GetProperty("world").GetProperty("hdri").GetString());
+        Assert.Equal(0.6, unchanged.GetProperty("materials")[0].GetProperty("clearcoat").GetDouble());
+        Assert.Equal(6, unchanged.GetProperty("history").GetProperty("undoCount").GetInt32());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

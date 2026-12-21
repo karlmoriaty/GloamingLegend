@@ -283,6 +283,30 @@ public static class SceneValidator
                     Error(DiagnosticCodes.InvalidMaterial, path + "/alphaCutoff", "Alpha cutoff is only valid for mask mode.");
                 }
             }
+            ValidateNonNegative(material.EmissiveStrength, path + "/emissiveStrength", DiagnosticCodes.InvalidMaterial);
+            ValidateRange(material.Clearcoat, path + "/clearcoat", DiagnosticCodes.InvalidMaterial, 0, 1);
+            ValidateRange(material.ClearcoatRoughness, path + "/clearcoatRoughness", DiagnosticCodes.InvalidMaterial, 0, 1);
+            if (material.Textures is { } textures)
+            {
+                ValidateTextureRef(textures.BaseColor, path + "/textures/baseColor");
+                ValidateTextureRef(textures.Normal, path + "/textures/normal");
+                ValidateTextureRef(textures.MetallicRoughness, path + "/textures/metallicRoughness");
+                ValidateTextureRef(textures.Occlusion, path + "/textures/occlusion");
+                ValidateTextureRef(textures.Emissive, path + "/textures/emissive");
+            }
+        }
+
+        private void ValidateTextureRef(TextureRef? reference, string path)
+        {
+            if (reference is null)
+            {
+                return;
+            }
+            ValidateId(reference.AssetId, path + "/assetId");
+            if (reference.UvSet < 0 || reference.UvSet > 7)
+            {
+                Error(DiagnosticCodes.InvalidMaterial, path + "/uvSet", "Texture uvSet must be between 0 and 7.");
+            }
         }
 
         private void ValidateLight(LightSettings light, string path)
@@ -385,6 +409,66 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidEnvironment, "/environment/ambientIntensity",
                     "Ambient intensity cannot be negative.");
+            }
+            if (!Enum.IsDefined(environment.ToneMapping))
+            {
+                Error(DiagnosticCodes.InvalidEnvironment, "/environment/toneMapping",
+                    $"Unknown tone mapping '{environment.ToneMapping}'.");
+            }
+            if (environment.Hdri is not null)
+            {
+                ValidateId(environment.Hdri, "/environment/hdri");
+            }
+            ValidateNonNegative(environment.EnvironmentIntensity, "/environment/environmentIntensity",
+                DiagnosticCodes.InvalidEnvironment);
+            ValidateNumber(environment.RotationY, "/environment/rotationY", DiagnosticCodes.InvalidEnvironment);
+            if (environment.Post is { } post)
+            {
+                ValidatePost(post, "/environment/post");
+            }
+        }
+
+        private void ValidatePost(PostSettings post, string path)
+        {
+            if (post.Bloom is { } bloom)
+            {
+                ValidateNonNegative(bloom.Threshold, path + "/bloom/threshold", DiagnosticCodes.InvalidEnvironment);
+                ValidateNonNegative(bloom.Strength, path + "/bloom/strength", DiagnosticCodes.InvalidEnvironment);
+                ValidateNonNegative(bloom.Radius, path + "/bloom/radius", DiagnosticCodes.InvalidEnvironment);
+            }
+            if (post.Ao is { } ao)
+            {
+                ValidateNumber(ao.Radius, path + "/ao/radius", DiagnosticCodes.InvalidEnvironment);
+                if (IsValidNumber(ao.Radius) && ao.Radius <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidEnvironment, path + "/ao/radius", "AO radius must be positive.");
+                }
+                ValidateNonNegative(ao.Intensity, path + "/ao/intensity", DiagnosticCodes.InvalidEnvironment);
+            }
+            if (post.Dof is { } dof)
+            {
+                ValidateNonNegative(dof.FocusDistance, path + "/dof/focusDistance", DiagnosticCodes.InvalidEnvironment);
+                ValidateNumber(dof.Aperture, path + "/dof/aperture", DiagnosticCodes.InvalidEnvironment);
+                if (IsValidNumber(dof.Aperture) && dof.Aperture <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidEnvironment, path + "/dof/aperture", "DOF aperture must be positive.");
+                }
+                ValidateNumber(dof.FocalLength, path + "/dof/focalLength", DiagnosticCodes.InvalidEnvironment);
+                if (IsValidNumber(dof.FocalLength) && dof.FocalLength <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidEnvironment, path + "/dof/focalLength", "DOF focalLength must be positive.");
+                }
+            }
+            ValidateRange(post.Vignette, path + "/vignette", DiagnosticCodes.InvalidEnvironment, 0, 1);
+            ValidateRange(post.Grain, path + "/grain", DiagnosticCodes.InvalidEnvironment, 0, 1);
+        }
+
+        private void ValidateNonNegative(double value, string path, string code)
+        {
+            ValidateNumber(value, path, code);
+            if (IsValidNumber(value) && value < 0)
+            {
+                Error(code, path, "Value cannot be negative.");
             }
         }
 

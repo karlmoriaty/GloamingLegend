@@ -18,6 +18,7 @@ public static class BudgetJsonWriter
         {
             writer.WriteStartObject();
             writer.WriteNumber("schemaVersion", report.SchemaVersion);
+            writer.WriteString("profile", report.Profile);
             writer.WriteString("scene", report.Scene);
             writer.WriteString("input", report.Input);
             writer.WriteNumber("bytes", report.Bytes);

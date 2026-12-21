@@ -154,15 +154,40 @@ public static class GltfExporter
         {
             builder.WithEmissive(ToVector3(material.Emissive));
         }
+        var legend = new JsonObject
+        {
+            ["id"] = material.Id,
+            ["name"] = material.Name,
+        };
+        if (material.EmissiveStrength != 1) legend["emissiveStrength"] = material.EmissiveStrength;
+        if (material.Clearcoat != 0) legend["clearcoat"] = material.Clearcoat;
+        if (material.ClearcoatRoughness != 0) legend["clearcoatRoughness"] = material.ClearcoatRoughness;
+        if (material.Textures is { } textures)
+        {
+            var textureExtras = new JsonObject();
+            AddTextureRef(textureExtras, "baseColor", textures.BaseColor);
+            AddTextureRef(textureExtras, "normal", textures.Normal);
+            AddTextureRef(textureExtras, "metallicRoughness", textures.MetallicRoughness);
+            AddTextureRef(textureExtras, "occlusion", textures.Occlusion);
+            AddTextureRef(textureExtras, "emissive", textures.Emissive);
+            if (textureExtras.Count > 0) legend["textures"] = textureExtras;
+        }
         builder.Extras = new JsonObject
         {
-            ["gloamingLegend"] = new JsonObject
-            {
-                ["id"] = material.Id,
-                ["name"] = material.Name,
-            },
+            ["gloamingLegend"] = legend,
         };
         return builder;
+    }
+
+    private static void AddTextureRef(JsonObject target, string slot, TextureRef? reference)
+    {
+        if (reference is null) return;
+        var entry = new JsonObject
+        {
+            ["assetId"] = reference.AssetId,
+        };
+        if (reference.UvSet != 0) entry["uvSet"] = reference.UvSet;
+        target[slot] = entry;
     }
 
     private static PunctualLight CreateLight(ModelRoot model, SceneNode node)
@@ -236,6 +261,7 @@ public static class GltfExporter
             extras["toneMapping"] = environment.ToneMapping switch
             {
                 ToneMappingKind.Aces => "aces",
+                ToneMappingKind.AgX => "agx",
                 ToneMappingKind.Reinhard => "reinhard",
                 _ => "linear",
             };
@@ -248,6 +274,53 @@ public static class GltfExporter
         {
             extras["preset"] = environment.Preset;
         }
+        if (environment.Hdri is not null) extras["hdri"] = environment.Hdri;
+        if (Math.Abs(environment.EnvironmentIntensity - 1.0) > 1e-9)
+        {
+            extras["environmentIntensity"] = environment.EnvironmentIntensity;
+        }
+        if (Math.Abs(environment.RotationY) > 1e-9)
+        {
+            extras["rotationY"] = environment.RotationY;
+        }
+        if (environment.Post is { } post) extras["post"] = CreatePostExtras(post);
+        return extras;
+    }
+
+    private static JsonObject CreatePostExtras(PostSettings post)
+    {
+        var extras = new JsonObject();
+        if (post.Bloom is { } bloom)
+        {
+            extras["bloom"] = new JsonObject
+            {
+                ["threshold"] = bloom.Threshold,
+                ["strength"] = bloom.Strength,
+                ["radius"] = bloom.Radius,
+            };
+        }
+        if (post.Ao is { } ao)
+        {
+            extras["ao"] = new JsonObject
+            {
+                ["enabled"] = ao.Enabled,
+                ["radius"] = ao.Radius,
+                ["intensity"] = ao.Intensity,
+            };
+        }
+        if (post.Dof is { } dof)
+        {
+            extras["dof"] = new JsonObject
+            {
+                ["enabled"] = dof.Enabled,
+                ["focusDistance"] = dof.FocusDistance,
+                ["aperture"] = dof.Aperture,
+                ["focalLength"] = dof.FocalLength,
+            };
+        }
+        extras["smaa"] = post.Smaa;
+        if (Math.Abs(post.Vignette) > 1e-9) extras["vignette"] = post.Vignette;
+        if (Math.Abs(post.Grain) > 1e-9) extras["grain"] = post.Grain;
         return extras;
     }
 

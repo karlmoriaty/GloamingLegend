@@ -13,7 +13,7 @@ public interface ISceneMigration
 
 public static class SceneMigrations
 {
-    private static readonly IReadOnlyList<ISceneMigration> Registered = [new SchemaV0ToV1Migration()];
+    private static readonly IReadOnlyList<ISceneMigration> Registered = [new SchemaV0ToV1Migration(), new SchemaV1ToV2Migration()];
 
     public static IReadOnlyList<ISceneMigration> All => Registered;
 
@@ -37,6 +37,21 @@ public static class SceneMigrations
 
     private static SceneValidationException LegacyError(string message, string path) =>
         new([new SceneDiagnostic("GL1004", DiagnosticSeverity.Error, message, path)]);
+}
+
+internal sealed class SchemaV1ToV2Migration : ISceneMigration
+{
+    public int FromVersion => 1;
+
+    public int ToVersion => 2;
+
+    public JsonObject Apply(JsonObject document)
+    {
+        // v2 only adds optional fields (material extensions, environment HDRI/post); defaults preserve v1 output.
+        var migrated = (JsonObject)document.DeepClone();
+        migrated["schemaVersion"] = 2;
+        return migrated;
+    }
 }
 
 internal sealed class SchemaV0ToV1Migration : ISceneMigration

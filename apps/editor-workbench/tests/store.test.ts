@@ -255,6 +255,42 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("loads snapshots, creates and restores them and reads command audit", async () => {
+    const store = await connectedStore();
+    await store.select("table");
+    await store.execute("renameNode", { nodeId: "table", name: "desk" }, "重命名");
+    await store.loadSnapshots();
+    expect(store.state.ui.snapshotsLoaded).toBe(true);
+    expect(store.state.ui.snapshots).toHaveLength(0);
+    await store.createSnapshot();
+    expect(store.state.ui.snapshots).toHaveLength(1);
+    expect(store.state.ui.snapshots[0].reason).toBe("Manual");
+    expect(store.state.ui.logs.some((entry) => entry.text.includes(`已创建快照：${store.state.ui.snapshots[0].id}`))).toBe(true);
+
+    await store.execute("renameNode", { nodeId: "table", name: "desk-two" }, "重命名");
+    await store.loadAudit();
+    expect(store.state.ui.auditLoaded).toBe(true);
+    expect(store.state.ui.auditEntries[0].commandId).toBe("renameNode");
+    expect(store.state.ui.auditEntries[0].title).toContain("table");
+
+    const snapshotId = store.state.ui.snapshots[0].id;
+    await store.restoreSnapshot(snapshotId);
+    expect(store.state.ui.snapshots.length).toBeGreaterThanOrEqual(2);
+    expect(store.state.snapshot?.selection?.name).toBe("desk");
+    expect(store.state.ui.logs.some((entry) => entry.text.includes(`已恢复快照 ${snapshotId}`))).toBe(true);
+    store.dispose();
+  });
+
+  it("reloads the built scene model and bumps the viewer reload key", async () => {
+    const store = await connectedStore();
+    await store.execute("renameNode", { nodeId: "table", name: "desk" }, "重命名");
+    await store.reloadScene();
+    expect(store.state.ui.viewerReloadKey).toBe(1);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("场景模型已重新加载"))).toBe(true);
+    expect(store.state.snapshot?.nodeCount).toBe(8);
+    store.dispose();
+  });
+
   it("updates world settings and node transforms", async () => {
     const store = await connectedStore();
     await store.updateWorld({ exposure: 1.25, toneMapping: "aces" });

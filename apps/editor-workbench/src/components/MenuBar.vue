@@ -27,7 +27,16 @@ const menus: MenuGroup[] = [
     label: "文件",
     items: [
       { id: "save", label: "保存场景", shortcut: "Ctrl+S", run: () => void store.save() },
-      { id: "reload", label: "重新加载快照", run: () => void store.refresh() },
+      { id: "reload", label: "重新加载场景模型", run: () => void store.reloadScene() },
+      {
+        id: "create-snapshot",
+        label: "创建手动快照",
+        run: () => {
+          void store.createSnapshot();
+          store.setBottomTab("snapshots");
+        },
+      },
+      { id: "snapshot-center", label: "打开快照中心", run: () => store.setBottomTab("snapshots") },
     ],
   },
   {
@@ -51,6 +60,8 @@ const menus: MenuGroup[] = [
       { id: "tab-timeline", label: "底部：Timeline", run: () => store.setBottomTab("timeline") },
       { id: "tab-blender", label: "底部：Blender 作业", run: () => store.setBottomTab("blender") },
       { id: "tab-problems", label: "底部：Problems", run: () => store.setBottomTab("problems") },
+      { id: "tab-snapshots", label: "底部：快照中心", run: () => store.setBottomTab("snapshots") },
+      { id: "tab-audit", label: "底部：命令审计", run: () => store.setBottomTab("audit") },
     ],
   },
   {
@@ -86,12 +97,13 @@ const menus: MenuGroup[] = [
     id: "build",
     label: "构建",
     items: [
+      { id: "reload-scene", label: "重新加载已构建模型", run: () => void store.reloadScene() },
       {
         id: "build-info",
-        label: "构建通道（M10-B 接入 CLI）",
+        label: "构建由文件监听自动触发",
         run: () => {
           store.setBottomTab("output");
-          store.log("info", "构建按钮将由宿主桥接调用 gloaming CLI build（M10-B 接入）");
+          store.log("info", "保存场景后宿主 watch 会自动擦除旧态并重新构建模型；构建完成后视口与大纲自动刷新");
         },
       },
     ],

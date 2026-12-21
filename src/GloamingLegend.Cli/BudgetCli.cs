@@ -10,7 +10,11 @@ internal static class BudgetCli
         string? input = null;
         string? outputPath = null;
         string? runtimeStatsPath = null;
-        var thresholds = new BudgetThresholds();
+        var profile = BudgetProfile.Interactive;
+        int? maxDrawCalls = null;
+        int? maxTriangles = null;
+        double? maxTextureMib = null;
+        double? maxFirstFrameMs = null;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -21,17 +25,20 @@ internal static class BudgetCli
                 case "--runtime-stats":
                     runtimeStatsPath = RequireValue(args, ref index, "--runtime-stats");
                     break;
+                case "--profile":
+                    profile = BudgetProfiles.Parse(RequireValue(args, ref index, "--profile"));
+                    break;
                 case "--max-draw-calls":
-                    thresholds = thresholds with { MaxDrawCalls = ParseInt(RequireValue(args, ref index, "--max-draw-calls"), "--max-draw-calls", 0) };
+                    maxDrawCalls = ParseInt(RequireValue(args, ref index, "--max-draw-calls"), "--max-draw-calls", 0);
                     break;
                 case "--max-triangles":
-                    thresholds = thresholds with { MaxTriangles = ParseInt(RequireValue(args, ref index, "--max-triangles"), "--max-triangles", 0) };
+                    maxTriangles = ParseInt(RequireValue(args, ref index, "--max-triangles"), "--max-triangles", 0);
                     break;
                 case "--max-texture-mib":
-                    thresholds = thresholds with { MaxTextureMib = ParseDouble(RequireValue(args, ref index, "--max-texture-mib"), "--max-texture-mib", 0) };
+                    maxTextureMib = ParseDouble(RequireValue(args, ref index, "--max-texture-mib"), "--max-texture-mib", 0);
                     break;
                 case "--max-first-frame-ms":
-                    thresholds = thresholds with { MaxFirstFrameMs = ParseDouble(RequireValue(args, ref index, "--max-first-frame-ms"), "--max-first-frame-ms", 0) };
+                    maxFirstFrameMs = ParseDouble(RequireValue(args, ref index, "--max-first-frame-ms"), "--max-first-frame-ms", 0);
                     break;
                 default:
                     if (args[index].StartsWith("-", StringComparison.Ordinal))
@@ -58,6 +65,11 @@ internal static class BudgetCli
 
         try
         {
+            var thresholds = BudgetProfiles.For(profile);
+            if (maxDrawCalls is { } drawCallsOverride) thresholds = thresholds with { MaxDrawCalls = drawCallsOverride };
+            if (maxTriangles is { } trianglesOverride) thresholds = thresholds with { MaxTriangles = trianglesOverride };
+            if (maxTextureMib is { } textureOverride) thresholds = thresholds with { MaxTextureMib = textureOverride };
+            if (maxFirstFrameMs is { } firstFrameOverride) thresholds = thresholds with { MaxFirstFrameMs = firstFrameOverride };
             var measurements = runtimeStatsPath is null
                 ? null
                 : GlbBudgetAnalyzer.ReadRuntimeStats(runtimeStatsPath);
@@ -66,6 +78,7 @@ internal static class BudgetCli
             WriteAtomically(outputPath, temporary => File.WriteAllText(temporary, json));
             output.WriteLine($"Budget: {(report.HasWarnings ? "warn" : "pass")}");
             output.WriteLine($"Report: {Path.GetFullPath(outputPath)}");
+            output.WriteLine($"Profile: {BudgetProfiles.Name(profile)}");
             output.WriteLine($"Draw calls: {report.DrawCalls}/{thresholds.MaxDrawCalls}");
             output.WriteLine($"Triangles: {report.Triangles}/{thresholds.MaxTriangles}");
             output.WriteLine($"Texture memory: {report.EstimatedTextureBytes / 1024 / 1024:F2}/{thresholds.MaxTextureMib:F2} MiB");

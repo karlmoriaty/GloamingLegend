@@ -6,6 +6,15 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
+import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import {
   createViewportController,
   type MeasureResult,
@@ -86,7 +95,11 @@ export interface CreateExperienceOptions {
   onMeasure?: (result: MeasureResult) => void;
   gizmo?: boolean;
   onTransformCommit?: (commit: TransformCommit) => void;
+  /** Resolves texture/HDRI asset IDs (scene v2 material slots) to loadable URLs. */
+  resolveAssetUrl?: AssetUrlResolver;
 }
+
+export type AssetUrlResolver = (assetId: string) => string | undefined;
 
 export interface Experience {
   readonly scene: THREE.Scene;
@@ -118,13 +131,45 @@ export interface Experience {
   dispose(): void;
 }
 
-interface EnvironmentSettings {
+export interface BloomSettings {
+  threshold: number;
+  strength: number;
+  radius: number;
+}
+
+export interface AmbientOcclusionSettings {
+  enabled: boolean;
+  radius: number;
+  intensity: number;
+}
+
+export interface DepthOfFieldSettings {
+  enabled: boolean;
+  focusDistance: number;
+  aperture: number;
+  focalLength: number;
+}
+
+export interface PostSettings {
+  bloom?: BloomSettings;
+  ao?: AmbientOcclusionSettings;
+  dof?: DepthOfFieldSettings;
+  smaa: boolean;
+  vignette: number;
+  grain: number;
+}
+
+export interface EnvironmentSettings {
   backgroundColor: [number, number, number];
   ambientColor: [number, number, number];
   ambientIntensity: number;
   toneMapping?: THREE.ToneMapping;
   exposure?: number;
   preset?: string;
+  hdri?: string;
+  environmentIntensity?: number;
+  rotationY?: number;
+  post?: PostSettings;
 }
 
 const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
@@ -132,6 +177,146 @@ const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
   ambientColor: [1, 1, 1],
   ambientIntensity: 0.2,
 };
+
+export type TextureSlot = "baseColor" | "normal" | "metallicRoughness" | "occlusion" | "emissive";
+
+export interface TextureSlotRef {
+  assetId: string;
+  uvSet: number;
+}
+
+export interface MaterialExtensions {
+  emissiveStrength?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  textures?: Partial<Record<TextureSlot, TextureSlotRef>>;
+}
+
+const TEXTURE_SLOTS: TextureSlot[] = ["baseColor", "normal", "metallicRoughness", "occlusion", "emissive"];
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function readPostSettings(value: unknown): PostSettings | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawBloom = readRecord(value.bloom);
+  const rawAo = readRecord(value.ao);
+  const rawDof = readRecord(value.dof);
+  const post: PostSettings = {
+    smaa: readBoolean(value.smaa, true),
+    vignette: readNumber(value.vignette, 0),
+    grain: readNumber(value.grain, 0),
+  };
+  if (isRecord(value.bloom)) {
+    post.bloom = {
+      threshold: readNumber(rawBloom.threshold, 0.8),
+      strength: readNumber(rawBloom.strength, 0.35),
+      radius: readNumber(rawBloom.radius, 0.4),
+    };
+  }
+  if (isRecord(value.ao)) {
+    post.ao = {
+      enabled: readBoolean(rawAo.enabled, true),
+      radius: readNumber(rawAo.radius, 0.25),
+      intensity: readNumber(rawAo.intensity, 1),
+    };
+  }
+  if (isRecord(value.dof)) {
+    post.dof = {
+      enabled: readBoolean(rawDof.enabled, false),
+      focusDistance: readNumber(rawDof.focusDistance, 0.02),
+      aperture: readNumber(rawDof.aperture, 0.0001),
+      focalLength: readNumber(rawDof.focalLength, 50),
+    };
+  }
+  return post;
+}
+
+/**
+ * IBL policy: any preset, v2 post chain, HDRI asset or filmic tone mapping enables image based light.
+ * A legacy custom + linear scene without post keeps the pre-v2 unlit environment so old baselines stay stable.
+ */
+export function shouldUseImageBasedLighting(environment: {
+  hdri?: string;
+  preset?: string;
+  post?: PostSettings;
+  toneMapping?: unknown;
+}): boolean {
+  if (environment.hdri) return true;
+  if ((environment.preset ?? "custom") !== "custom") return true;
+  if (environment.post) return true;
+  return (
+    environment.toneMapping === THREE.ACESFilmicToneMapping ||
+    environment.toneMapping === THREE.AgXToneMapping ||
+    environment.toneMapping === "aces" ||
+    environment.toneMapping === "agx"
+  );
+}
+
+export function readMaterialExtensions(material: THREE.Material): MaterialExtensions {
+  const userData = readRecord(material.userData);
+  const legend = readRecord(userData.gloamingLegend);
+  const result: MaterialExtensions = {};
+  const emissiveStrength = readOptionalNumber(legend.emissiveStrength);
+  if (emissiveStrength !== undefined) result.emissiveStrength = emissiveStrength;
+  const clearcoat = readOptionalNumber(legend.clearcoat);
+  if (clearcoat !== undefined) result.clearcoat = clearcoat;
+  const clearcoatRoughness = readOptionalNumber(legend.clearcoatRoughness);
+  if (clearcoatRoughness !== undefined) result.clearcoatRoughness = clearcoatRoughness;
+  if (isRecord(legend.textures)) {
+    const textures: Partial<Record<TextureSlot, TextureSlotRef>> = {};
+    for (const slot of TEXTURE_SLOTS) {
+      const raw = legend.textures[slot];
+      if (!isRecord(raw) || typeof raw.assetId !== "string" || raw.assetId.length === 0) continue;
+      const uvSet = readOptionalNumber(raw.uvSet);
+      textures[slot] = { assetId: raw.assetId, uvSet: uvSet !== undefined && Number.isInteger(uvSet) && uvSet >= 0 ? uvSet : 0 };
+    }
+    if (Object.keys(textures).length > 0) result.textures = textures;
+  }
+  return result;
+}
+
+export interface ResolvedPostSettings {
+  enabled: boolean;
+  bloom?: BloomSettings;
+  ao?: AmbientOcclusionSettings;
+  dof?: DepthOfFieldSettings;
+  smaa: boolean;
+  vignette: number;
+  grain: number;
+}
+
+/**
+ * Resolves which post-processing passes run for a scene environment and quality tier.
+ * Low quality disables the chain; medium keeps bloom/SMAA/vignette/grain and drops AO/DOF.
+ */
+export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post">, quality: QualityTier): ResolvedPostSettings {
+  const post = environment.post;
+  if (!post || quality === "low") {
+    return { enabled: false, smaa: false, vignette: 0, grain: 0 };
+  }
+  const resolved: ResolvedPostSettings = {
+    enabled: true,
+    smaa: post.smaa,
+    vignette: post.vignette,
+    grain: post.grain,
+  };
+  if (post.bloom) resolved.bloom = { ...post.bloom };
+  if (quality !== "medium") {
+    if (post.ao?.enabled) resolved.ao = { ...post.ao };
+    if (post.dof?.enabled) resolved.dof = { ...post.dof };
+  }
+  return resolved;
+}
 
 export interface ResolvedQualitySettings {
   maxDpr: number;
@@ -254,17 +439,134 @@ export function readEnvironment(source: THREE.Object3D): EnvironmentSettings {
   if (typeof environment.preset === "string") {
     result.preset = environment.preset;
   }
+  if (typeof environment.hdri === "string" && environment.hdri.length > 0) {
+    result.hdri = environment.hdri;
+  }
+  if (typeof environment.environmentIntensity === "number" && Number.isFinite(environment.environmentIntensity)) {
+    result.environmentIntensity = environment.environmentIntensity;
+  }
+  if (typeof environment.rotationY === "number" && Number.isFinite(environment.rotationY)) {
+    result.rotationY = environment.rotationY;
+  }
+  const post = readPostSettings(environment.post);
+  if (post) result.post = post;
   return result;
 }
 
-function readToneMapping(value: unknown): THREE.ToneMapping {
+export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":
       return THREE.ACESFilmicToneMapping;
+    case "agx":
+      return THREE.AgXToneMapping;
     case "reinhard":
       return THREE.ReinhardToneMapping;
     default:
       return THREE.LinearToneMapping;
+  }
+}
+
+export async function applyMaterialExtensions(root: THREE.Object3D, resolveAssetUrl?: AssetUrlResolver): Promise<void> {
+  const entries: Array<{ mesh: THREE.Mesh; material: THREE.Material }> = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) entries.push({ mesh: object, material });
+  });
+  const textureLoader = new THREE.TextureLoader();
+  const cache = new Map<string, THREE.Texture>();
+  const configuredTextures = new Map<string, THREE.Texture>();
+  const replacements = new Map<THREE.Material, THREE.Material>();
+
+  for (const { mesh, material } of entries) {
+    const extensions = readMaterialExtensions(material);
+    if (Object.keys(extensions).length === 0) continue;
+    const hasClearcoat = (extensions.clearcoat ?? 0) > 0 || (extensions.clearcoatRoughness ?? 0) > 0;
+    let target = replacements.get(material) ?? material;
+    if (hasClearcoat && target instanceof THREE.MeshStandardMaterial && !(target instanceof THREE.MeshPhysicalMaterial)) {
+      const source = target;
+      const physical = new THREE.MeshPhysicalMaterial();
+      physical.name = source.name;
+      physical.userData = source.userData;
+      physical.color.copy(source.color);
+      physical.roughness = source.roughness;
+      physical.metalness = source.metalness;
+      physical.map = source.map;
+      physical.normalMap = source.normalMap;
+      physical.normalScale.copy(source.normalScale);
+      physical.roughnessMap = source.roughnessMap;
+      physical.metalnessMap = source.metalnessMap;
+      physical.aoMap = source.aoMap;
+      physical.aoMapIntensity = source.aoMapIntensity;
+      physical.emissive.copy(source.emissive);
+      physical.emissiveIntensity = source.emissiveIntensity;
+      physical.emissiveMap = source.emissiveMap;
+      physical.alphaMap = source.alphaMap;
+      physical.alphaTest = source.alphaTest;
+      physical.transparent = source.transparent;
+      physical.opacity = source.opacity;
+      physical.side = source.side;
+      physical.depthTest = source.depthTest;
+      physical.depthWrite = source.depthWrite;
+      physical.wireframe = source.wireframe;
+      physical.vertexColors = source.vertexColors;
+      physical.flatShading = source.flatShading;
+      physical.envMap = source.envMap;
+      physical.envMapIntensity = source.envMapIntensity;
+      physical.fog = source.fog;
+      physical.lightMap = source.lightMap;
+      physical.lightMapIntensity = source.lightMapIntensity;
+      physical.displacementMap = source.displacementMap;
+      physical.displacementScale = source.displacementScale;
+      physical.displacementBias = source.displacementBias;
+      replacements.set(material, physical);
+      target = physical;
+    }
+    if (target instanceof THREE.MeshPhysicalMaterial) {
+      if (extensions.clearcoat !== undefined) target.clearcoat = extensions.clearcoat;
+      if (extensions.clearcoatRoughness !== undefined) target.clearcoatRoughness = extensions.clearcoatRoughness;
+    }
+    if (!(target instanceof THREE.MeshStandardMaterial)) continue;
+    if (extensions.emissiveStrength !== undefined) target.emissiveIntensity = extensions.emissiveStrength;
+    if (extensions.textures && resolveAssetUrl) {
+      for (const slot of TEXTURE_SLOTS) {
+        const reference = extensions.textures[slot];
+        if (!reference) continue;
+        const url = resolveAssetUrl(reference.assetId);
+        if (!url) continue;
+        try {
+          let base = cache.get(url);
+          if (!base) {
+            base = await textureLoader.loadAsync(url);
+            cache.set(url, base);
+          }
+          const key = `${reference.assetId}|${slot}|${reference.uvSet}`;
+          let texture = configuredTextures.get(key);
+          if (!texture) {
+            texture = base.clone();
+            texture.colorSpace = slot === "baseColor" || slot === "emissive" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            texture.channel = reference.uvSet;
+            texture.needsUpdate = true;
+            configuredTextures.set(key, texture);
+          }
+          if (slot === "baseColor") target.map = texture;
+          else if (slot === "normal") target.normalMap = texture;
+          else if (slot === "emissive") target.emissiveMap = texture;
+          else if (slot === "occlusion") target.aoMap = texture;
+          else if (slot === "metallicRoughness") {
+            target.roughnessMap = texture;
+            target.metalnessMap = texture;
+          }
+        } catch {
+          // Missing or undecodable texture assets degrade to the scalar material values.
+        }
+      }
+    }
+    target.needsUpdate = true;
+    if (replacements.has(material) && target !== material) {
+      if (Array.isArray(mesh.material)) mesh.material = mesh.material.map((item) => (item === material ? target : item));
+      else mesh.material = target;
+    }
   }
 }
 
@@ -357,9 +659,11 @@ export interface LightingUpdate {
     backgroundColor: [number, number, number];
     ambientColor: [number, number, number];
     ambientIntensity: number;
-    toneMapping?: "linear" | "aces" | "reinhard";
+    toneMapping?: "linear" | "aces" | "agx" | "reinhard";
     exposure?: number;
     preset?: string;
+    environmentIntensity?: number;
+    rotationY?: number;
   };
   lights: LightingLightUpdate[];
 }
@@ -429,6 +733,114 @@ export function chooseCamera(root: THREE.Object3D, requestedId?: string): THREE.
   return selected.camera;
 }
 
+interface PostPipeline {
+  render(deltaSeconds: number): void;
+  setSize(width: number, height: number): void;
+  setPixelRatio(pixelRatio: number): void;
+  dispose(): void;
+}
+
+const VignetteGrainShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    intensity: { value: 0 },
+    grain: { value: 0 },
+    time: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float intensity;
+    uniform float grain;
+    uniform float time;
+    varying vec2 vUv;
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453);
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float dist = length(vUv - 0.5);
+      float vignette = smoothstep(0.85, 0.35, dist);
+      color.rgb *= mix(1.0, vignette, clamp(intensity, 0.0, 1.0));
+      float noise = hash(vUv * vec2(1920.0, 1080.0)) - 0.5;
+      color.rgb += noise * grain;
+      gl_FragColor = color;
+    }
+  `,
+};
+
+/**
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> SSAO -> Bokeh -> Bloom -> Vignette/Grain -> SMAA -> OutputPass.
+ * Returns null when post is absent/disabled or quality is low. WebGPU keeps the direct render path.
+ */
+function createPostPipeline(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  environment: EnvironmentSettings,
+  quality: QualityTier,
+): PostPipeline | null {
+  const settings = resolvePostSettings(environment, quality);
+  if (!settings.enabled) return null;
+  const width = Math.max(1, renderer.domElement.width);
+  const height = Math.max(1, renderer.domElement.height);
+  const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.addPass(new RenderPass(scene, camera));
+  if (settings.ao) {
+    const ssao = new SSAOPass(scene, camera, width, height);
+    ssao.kernelRadius = Math.max(0.05, settings.ao.radius * 8);
+    ssao.minDistance = 0.0005;
+    ssao.maxDistance = Math.max(0.01, settings.ao.intensity * 0.1);
+    composer.addPass(ssao);
+  }
+  if (settings.dof) {
+    const bokeh = new BokehPass(scene, camera, {
+      focus: Math.max(0.01, settings.dof.focusDistance),
+      aperture: settings.dof.aperture,
+      maxblur: 0.01,
+    });
+    composer.addPass(bokeh);
+  }
+  if (settings.bloom && settings.bloom.strength > 0) {
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), settings.bloom.strength, settings.bloom.radius, settings.bloom.threshold));
+  }
+  const vignetteGrain = new ShaderPass(VignetteGrainShader);
+  const uniforms = vignetteGrain.uniforms as {
+    intensity: { value: number };
+    grain: { value: number };
+    time: { value: number };
+  };
+  uniforms.intensity.value = settings.vignette;
+  uniforms.grain.value = settings.grain;
+  if (settings.vignette > 0 || settings.grain > 0) composer.addPass(vignetteGrain);
+  if (settings.smaa) composer.addPass(new SMAAPass());
+  composer.addPass(new OutputPass());
+  let elapsed = 0;
+  return {
+    render(deltaSeconds: number) {
+      elapsed += deltaSeconds;
+      uniforms.time.value = elapsed;
+      composer.render();
+    },
+    setSize(nextWidth: number, nextHeight: number) {
+      composer.setSize(Math.max(1, nextWidth), Math.max(1, nextHeight));
+    },
+    setPixelRatio(pixelRatio: number) {
+      composer.setPixelRatio(pixelRatio);
+    },
+    dispose() {
+      composer.dispose();
+    },
+  };
+}
+
 export async function createExperience(options: CreateExperienceOptions): Promise<Experience> {
   const firstFrameStarted = performance.now();
   if (!options.container) throw new RuntimeError("GLR1003", "A container element is required.");
@@ -459,6 +871,8 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   let disposed = false;
   let controls: OrbitControls | null = null;
   let resizeObserver: ResizeObserver | null = null;
+  const postState: { pipeline: PostPipeline | null } = { pipeline: null };
+  let currentQuality: QualityTier = quality;
   let camera: THREE.Camera;
 
   try {
@@ -469,11 +883,13 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     const animation = new AnimationController(gltf.scene, gltf.animations);
     renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
     renderer.toneMappingExposure = environment.exposure ?? 1;
-    if ((environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
-      const generator = new THREE.PMREMGenerator(renderer);
-      scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-      generator.dispose();
+    const environmentTexture = await createEnvironmentTexture(renderer, environment, options.resolveAssetUrl);
+    if (environmentTexture) {
+      scene.environment = environmentTexture;
+      scene.environmentIntensity = environment.environmentIntensity ?? 1;
+      scene.environmentRotation.y = environment.rotationY ?? 0;
     }
+    await applyMaterialExtensions(gltf.scene, options.resolveAssetUrl);
     scene.background = new THREE.Color().setRGB(...environment.backgroundColor, THREE.LinearSRGBColorSpace);
     scene.add(gltf.scene);
     if (environment.ambientIntensity > 0) {
@@ -680,11 +1096,25 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     };
     canvas.addEventListener("webglcontextlost", contextLost);
 
+    const rebuildPostPipeline = () => {
+      postState.pipeline?.dispose();
+      postState.pipeline = null;
+      if (renderer instanceof THREE.WebGLRenderer) {
+        postState.pipeline = createPostPipeline(renderer, scene, camera, environment, currentQuality);
+        renderer.info.autoReset = postState.pipeline === null;
+        if (postState.pipeline) {
+          postState.pipeline.setPixelRatio(dpr());
+          postState.pipeline.setSize(options.container.clientWidth, options.container.clientHeight);
+        }
+      }
+    };
     const resize = () => {
       const width = Math.max(1, options.container.clientWidth);
       const height = Math.max(1, options.container.clientHeight);
       renderer.setPixelRatio(dpr());
       renderer.setSize(width, height, false);
+      postState.pipeline?.setPixelRatio(dpr());
+      postState.pipeline?.setSize(width, height);
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
@@ -692,10 +1122,18 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     };
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(options.container);
+    rebuildPostPipeline();
 
     let lastTime = 0;
     const frameTimes: number[] = [];
-    let currentQuality = quality;
+    const renderFrame = (deltaSeconds: number) => {
+      if (postState.pipeline) {
+        if (renderer instanceof THREE.WebGLRenderer) renderer.info.reset();
+        postState.pipeline.render(deltaSeconds);
+      } else {
+        renderer.render(scene, camera);
+      }
+    };
     const renderLoop = () => {
       if (disposed) return;
       const now = performance.now();
@@ -708,7 +1146,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       lastTime = now;
       if (!playing) controls?.update();
       for (const entry of selectionHelpers) entry.helper.update();
-      renderer.render(scene, camera);
+      renderFrame(deltaSeconds);
     };
     renderer.setAnimationLoop(renderLoop);
 
@@ -878,6 +1316,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, nextSettings.maxDpr));
         if (renderer.shadowMap) renderer.shadowMap.enabled = nextSettings.shadows;
         applyShadows(scene, nextSettings.shadows);
+        rebuildPostPipeline();
         resize();
       },
       applyLighting(update) {
@@ -885,7 +1324,11 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         applyLightingToScene(scene, update);
         renderer.toneMapping = readToneMapping(update.environment.toneMapping);
         renderer.toneMappingExposure = update.environment.exposure ?? 1;
-        if ((update.environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
+        if (update.environment.environmentIntensity !== undefined) {
+          scene.environmentIntensity = update.environment.environmentIntensity;
+        }
+        if (update.environment.rotationY !== undefined) scene.environmentRotation.y = update.environment.rotationY;
+        if (shouldUseImageBasedLighting(update.environment) && renderer instanceof THREE.WebGLRenderer) {
           const generator = new THREE.PMREMGenerator(renderer);
           const texture = generator.fromScene(new RoomEnvironment(), 0.04).texture;
           if (scene.environment && scene.environment !== texture) scene.environment.dispose();
@@ -917,13 +1360,16 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         canvas.removeEventListener("pointercancel", endLook);
         canvas.removeEventListener("contextmenu", preventContextMenu);
         canvas.removeEventListener("webglcontextlost", contextLost);
+        postState.pipeline?.dispose();
+        postState.pipeline = null;
+        if (renderer instanceof THREE.WebGLRenderer) renderer.info.autoReset = true;
         disposeScene(scene);
         renderer.dispose();
         canvas.remove();
       },
     };
 
-    renderer.render(scene, camera);
+    renderFrame(0);
     firstFrameMs = performance.now() - firstFrameStarted;
     options.onReady?.(experience);
     return experience;
@@ -931,10 +1377,40 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     disposed = true;
     resizeObserver?.disconnect();
     controls?.dispose();
+    postState.pipeline?.dispose();
+    postState.pipeline = null;
+    if (renderer instanceof THREE.WebGLRenderer) renderer.info.autoReset = true;
     canvas.remove();
     renderer.dispose();
     if (error instanceof RuntimeError) throw error;
     throw new RuntimeError("GLR1002", `Scene '${options.sceneUrl}' could not be loaded.`, error);
+  }
+}
+
+async function createEnvironmentTexture(
+  renderer: ExperienceRenderer,
+  environment: EnvironmentSettings,
+  resolveAssetUrl?: AssetUrlResolver,
+): Promise<THREE.Texture | null> {
+  if (!(renderer instanceof THREE.WebGLRenderer)) return null;
+  const useRoomFallback = shouldUseImageBasedLighting(environment);
+  const hdriUrl = environment.hdri && resolveAssetUrl ? resolveAssetUrl(environment.hdri) : undefined;
+  if (!hdriUrl && !useRoomFallback) return null;
+  const generator = new THREE.PMREMGenerator(renderer);
+  try {
+    if (hdriUrl) {
+      try {
+        const equirect = await new RGBELoader().loadAsync(hdriUrl);
+        const target = generator.fromEquirectangular(equirect);
+        equirect.dispose();
+        return target.texture;
+      } catch {
+        return useRoomFallback ? generator.fromScene(new RoomEnvironment(), 0.04).texture : null;
+      }
+    }
+    return useRoomFallback ? generator.fromScene(new RoomEnvironment(), 0.04).texture : null;
+  } finally {
+    generator.dispose();
   }
 }
 

@@ -83,6 +83,7 @@ public static class GlbBudgetAnalyzer
         var sceneId = sceneNode?["extras"]?["gloamingLegend"]?["sceneId"]?.GetValue<string>();
         return new BudgetReport
         {
+            Profile = BudgetProfiles.Name(thresholds.Profile),
             Scene = sceneId ?? Path.GetFileNameWithoutExtension(sourceName ?? "scene"),
             Input = Path.GetFileName(sourceName ?? "scene.glb"),
             Bytes = glb.LongLength,

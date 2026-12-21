@@ -13,6 +13,9 @@ public enum MaterialProperty
     DoubleSided,
     AlphaMode,
     AlphaCutoff,
+    EmissiveStrength,
+    Clearcoat,
+    ClearcoatRoughness,
 }
 
 public sealed class SetMaterialPropertyCommand : IEditorCommand
@@ -68,6 +71,9 @@ public sealed class SetMaterialPropertyCommand : IEditorCommand
             MaterialProperty.DoubleSided => material.DoubleSided,
             MaterialProperty.AlphaMode => material.AlphaMode,
             MaterialProperty.AlphaCutoff => material.AlphaCutoff,
+            MaterialProperty.EmissiveStrength => material.EmissiveStrength,
+            MaterialProperty.Clearcoat => material.Clearcoat,
+            MaterialProperty.ClearcoatRoughness => material.ClearcoatRoughness,
             _ => throw new ArgumentOutOfRangeException(nameof(_property)),
         };
     }
@@ -101,6 +107,15 @@ public sealed class SetMaterialPropertyCommand : IEditorCommand
                     double number => number,
                     _ => throw new ArgumentException($"{nameof(MaterialProperty.AlphaCutoff)} requires a nullable double.", nameof(value)),
                 };
+                break;
+            case MaterialProperty.EmissiveStrength:
+                material.EmissiveStrength = RequireNumber(value, nameof(MaterialProperty.EmissiveStrength));
+                break;
+            case MaterialProperty.Clearcoat:
+                material.Clearcoat = RequireNumber(value, nameof(MaterialProperty.Clearcoat));
+                break;
+            case MaterialProperty.ClearcoatRoughness:
+                material.ClearcoatRoughness = RequireNumber(value, nameof(MaterialProperty.ClearcoatRoughness));
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(_property));

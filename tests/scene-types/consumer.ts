@@ -6,7 +6,7 @@ import type {
 import { interiorNodeIds, interiorSceneId } from "@gloaminglegend/scene-types";
 
 const scene: SceneDocument = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: interiorSceneId,
   name: "Type test",
   nodes: [{ id: "room", name: "Room", kind: "group" }],

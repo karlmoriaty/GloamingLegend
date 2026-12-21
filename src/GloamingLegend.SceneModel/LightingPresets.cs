@@ -63,6 +63,7 @@ public static class LightingPresets
     {
         var preset = Find(presetId)
             ?? throw new ArgumentException($"Unknown lighting preset '{presetId}'.");
+        var previous = document.Environment;
         document.Environment = new EnvironmentSettings
         {
             BackgroundColor = preset.BackgroundColor.ToArray(),
@@ -71,6 +72,10 @@ public static class LightingPresets
             ToneMapping = preset.ToneMapping,
             Exposure = preset.Exposure,
             Preset = preset.Id,
+            Hdri = previous.Hdri,
+            EnvironmentIntensity = previous.EnvironmentIntensity,
+            RotationY = previous.RotationY,
+            Post = previous.Post,
         };
         var nodes = document.Nodes.Where(node => node.Kind != NodeKind.Light).ToList();
         foreach (var light in preset.Lights)

@@ -174,6 +174,32 @@ internal static class SceneCanonicalJsonWriter
         if (material.DoubleSided) writer.WriteBoolean("doubleSided", true);
         if (material.AlphaMode != AlphaMode.Opaque) writer.WriteString("alphaMode", EnumName(material.AlphaMode));
         if (material.AlphaCutoff is { } cutoff && cutoff != 0.5) writer.WriteNumber("alphaCutoff", Normalize(cutoff));
+        if (material.EmissiveStrength != 1) writer.WriteNumber("emissiveStrength", Normalize(material.EmissiveStrength));
+        if (material.Clearcoat != 0) writer.WriteNumber("clearcoat", Normalize(material.Clearcoat));
+        if (material.ClearcoatRoughness != 0) writer.WriteNumber("clearcoatRoughness", Normalize(material.ClearcoatRoughness));
+        if (material.Textures is { } textures
+            && (textures.BaseColor is not null || textures.Normal is not null || textures.MetallicRoughness is not null
+                || textures.Occlusion is not null || textures.Emissive is not null))
+        {
+            writer.WritePropertyName("textures");
+            writer.WriteStartObject();
+            WriteTextureRef(writer, "baseColor", textures.BaseColor);
+            WriteTextureRef(writer, "normal", textures.Normal);
+            WriteTextureRef(writer, "metallicRoughness", textures.MetallicRoughness);
+            WriteTextureRef(writer, "occlusion", textures.Occlusion);
+            WriteTextureRef(writer, "emissive", textures.Emissive);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTextureRef(Utf8JsonWriter writer, string name, TextureRef? reference)
+    {
+        if (reference is null) return;
+        writer.WritePropertyName(name);
+        writer.WriteStartObject();
+        writer.WriteString("assetId", reference.AssetId);
+        if (reference.UvSet != 0) writer.WriteNumber("uvSet", reference.UvSet);
         writer.WriteEndObject();
     }
 
@@ -233,6 +259,52 @@ internal static class SceneCanonicalJsonWriter
         if (!string.Equals(environment.Preset, "custom", StringComparison.Ordinal))
         {
             writer.WriteString("preset", environment.Preset);
+        }
+        if (environment.Hdri is not null) writer.WriteString("hdri", environment.Hdri);
+        if (environment.EnvironmentIntensity != 1)
+        {
+            writer.WriteNumber("environmentIntensity", Normalize(environment.EnvironmentIntensity));
+        }
+        if (environment.RotationY != 0)
+        {
+            writer.WriteNumber("rotationY", Normalize(environment.RotationY));
+        }
+        if (environment.Post is { } post)
+        {
+            writer.WritePropertyName("post");
+            writer.WriteStartObject();
+            if (post.Bloom is { } bloom)
+            {
+                writer.WritePropertyName("bloom");
+                writer.WriteStartObject();
+                writer.WriteNumber("threshold", Normalize(bloom.Threshold));
+                writer.WriteNumber("strength", Normalize(bloom.Strength));
+                writer.WriteNumber("radius", Normalize(bloom.Radius));
+                writer.WriteEndObject();
+            }
+            if (post.Ao is { } ao)
+            {
+                writer.WritePropertyName("ao");
+                writer.WriteStartObject();
+                writer.WriteBoolean("enabled", ao.Enabled);
+                writer.WriteNumber("radius", Normalize(ao.Radius));
+                writer.WriteNumber("intensity", Normalize(ao.Intensity));
+                writer.WriteEndObject();
+            }
+            if (post.Dof is { } dof)
+            {
+                writer.WritePropertyName("dof");
+                writer.WriteStartObject();
+                writer.WriteBoolean("enabled", dof.Enabled);
+                writer.WriteNumber("focusDistance", Normalize(dof.FocusDistance));
+                writer.WriteNumber("aperture", Normalize(dof.Aperture));
+                writer.WriteNumber("focalLength", Normalize(dof.FocalLength));
+                writer.WriteEndObject();
+            }
+            writer.WriteBoolean("smaa", post.Smaa);
+            if (post.Vignette != 0) writer.WriteNumber("vignette", Normalize(post.Vignette));
+            if (post.Grain != 0) writer.WriteNumber("grain", Normalize(post.Grain));
+            writer.WriteEndObject();
         }
         writer.WriteEndObject();
     }

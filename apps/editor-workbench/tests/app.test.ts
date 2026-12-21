@@ -123,6 +123,50 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-preset"]').text()).toBe("sunset");
   });
 
+  it("edits schema v2 material and world settings fields", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    const tone = wrapper.find('[data-testid="world-tone"]');
+    await tone.setValue("agx");
+    await tone.trigger("change");
+    const envIntensity = wrapper.find('[data-testid="world-environment-intensity"]');
+    await envIntensity.setValue("1.4");
+    await envIntensity.trigger("change");
+    const rotation = wrapper.find('[data-testid="world-rotation-y"]');
+    await rotation.setValue("0.5");
+    await rotation.trigger("change");
+    const hdri = wrapper.find('[data-testid="world-hdri"]');
+    await hdri.setValue("studio-hdri");
+    await hdri.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.world).toMatchObject({
+      toneMapping: "agx",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+      hdri: "studio-hdri",
+    });
+
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    const clearcoat = wrapper.find('[data-testid="material-clearcoat"]');
+    await clearcoat.setValue("0.6");
+    await clearcoat.trigger("change");
+    await settle();
+    const clearcoatRoughness = wrapper.find('[data-testid="material-clearcoatRoughness"]');
+    await clearcoatRoughness.setValue("0.25");
+    await clearcoatRoughness.trigger("change");
+    await settle();
+    const emissiveStrength = wrapper.find('[data-testid="material-emissiveStrength"]');
+    await emissiveStrength.setValue("3");
+    await emissiveStrength.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.selection?.material).toMatchObject({
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.25,
+      emissiveStrength: 3,
+    });
+    expect(wrapper.find('[data-testid="material-textures"]').text()).toContain("无");
+  });
+
   it("supports play, pause and stop in the main toolbar", async () => {
     const { wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();
@@ -160,6 +204,78 @@ describe("App shell", () => {
     await wrapper.find('[data-testid="tab-problems"]').trigger("click");
     expect(wrapper.find('[data-testid="problems-view"]').text()).toContain("没有发现问题");
     expect(store.state.ui.bottomTab).toBe("problems");
+  });
+
+  it("edits keyframes and trims clip ranges from the timeline panel", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="tab-timeline"]').trigger("click");
+    await wrapper.find('[data-testid="timeline-key-lamp-pulse-0-1"]').trigger("click");
+    expect(wrapper.find('[data-testid="keyframe-editor"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="keyframe-time"]').setValue("3");
+    await wrapper.find('[data-testid="keyframe-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([0, 3, 4]);
+    expect(wrapper.find('[data-testid="keyframe-editor"]').exists()).toBe(false);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("移动关键帧 lamp-pulse[0:1]"))).toBe(true);
+
+    await wrapper.find('[data-testid="clip-range-lamp-pulse"]').trigger("click");
+    expect(wrapper.find('[data-testid="clip-range-editor"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="clip-range-start"]').setValue("1");
+    await wrapper.find('[data-testid="clip-range-end"]').setValue("4");
+    await wrapper.find('[data-testid="clip-range-apply"]').trigger("click");
+    await settle();
+    const clip = store.state.snapshot?.animations[0];
+    expect(clip?.duration).toBe(3);
+    expect(clip?.tracks).toHaveLength(1);
+    expect(clip?.tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([2, 3]);
+    expect(wrapper.find('[data-testid="clip-range-editor"]').exists()).toBe(false);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("裁剪动画 lamp-pulse"))).toBe(true);
+  });
+
+  it("creates and restores snapshots and shows command audit from the bottom panel", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    const nameInput = wrapper.find('[data-testid="details-name"]');
+    await nameInput.setValue("coffee-table");
+    await nameInput.trigger("change");
+    await settle();
+
+    await wrapper.find('[data-testid="tab-snapshots"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="snapshot-view"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="snapshot-empty"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="snapshot-create"]').trigger("click");
+    await settle();
+    expect(store.state.ui.snapshots).toHaveLength(1);
+    const snapshotId = store.state.ui.snapshots[0].id;
+    expect(wrapper.find(`[data-testid="snapshot-row-${snapshotId}"]`).exists()).toBe(true);
+    expect(wrapper.find('[data-testid="snapshot-view"]').text()).toContain("Manual");
+
+    const renamed = wrapper.find('[data-testid="details-name"]');
+    await renamed.setValue("coffee-table-2");
+    await renamed.trigger("change");
+    await settle();
+
+    await wrapper.find('[data-testid="tab-audit"]').trigger("click");
+    await settle();
+    const auditView = wrapper.find('[data-testid="audit-view"]');
+    expect(auditView.exists()).toBe(true);
+    expect(store.state.ui.auditEntries).toHaveLength(2);
+    expect(auditView.text()).toContain("renameNode");
+    expect(auditView.text()).toContain("#2");
+
+    await wrapper.find('[data-testid="tab-snapshots"]').trigger("click");
+    await settle();
+    await wrapper.find(`[data-testid="snapshot-restore-${snapshotId}"]`).trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="outliner-node-table"]').text()).toContain("coffee-table");
+    expect(wrapper.find('[data-testid="outliner-node-table"]').text()).not.toContain("coffee-table-2");
+    expect(store.state.ui.snapshots.length).toBe(2);
+    expect(wrapper.find('[data-testid="output-log"]').exists() || store.state.ui.logs.some((entry) => entry.text.includes("已恢复快照"))).toBe(
+      true,
+    );
   });
 
   it("opens the command palette with Ctrl+K and runs a command", async () => {

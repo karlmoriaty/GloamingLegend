@@ -133,6 +133,16 @@ public sealed class GloamingCliTests
                 "--max-draw-calls", "2");
             Assert.Equal(3, warned.Exit);
             Assert.Contains("GLB2001", warned.Stderr, StringComparison.Ordinal);
+
+            var lowReport = Path.Combine(directory, "low.json");
+            var low = RunCli("budget", glb, "--output", lowReport, "--profile", "low");
+            Assert.Equal(0, low.Exit);
+            Assert.Contains("Profile: low", low.Stdout, StringComparison.Ordinal);
+            Assert.Equal("low", JsonNode.Parse(File.ReadAllText(lowReport))!["profile"]!.GetValue<string>());
+
+            var badProfile = RunCli("budget", glb, "--output", Path.Combine(directory, "bad.json"), "--profile", "ultra");
+            Assert.NotEqual(0, badProfile.Exit);
+            Assert.Contains("Unknown budget profile", badProfile.Stderr, StringComparison.Ordinal);
         }
         finally
         {
@@ -675,7 +685,7 @@ public sealed class GloamingCliTests
         var first = Path.Combine(directory.FullName, "first.json");
         var firstResult = RunCli("migrate", source, "--output", first);
         Assert.Equal(0, firstResult.Exit);
-        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(first), StringComparison.Ordinal);
+        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(first), StringComparison.Ordinal);
 
         var second = Path.Combine(directory.FullName, "second.json");
         var secondResult = RunCli("migrate", first, "--output", second);
@@ -692,7 +702,7 @@ public sealed class GloamingCliTests
         var migrated = RunCli("migrate", source, "--in-place");
         Assert.Equal(0, migrated.Exit);
         Assert.True(File.Exists(source + ".bak"));
-        Assert.Contains("\"schemaVersion\": 1", File.ReadAllText(source), StringComparison.Ordinal);
+        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(source), StringComparison.Ordinal);
 
         var refused = RunCli("migrate", source, "--in-place");
         Assert.Equal(1, refused.Exit);

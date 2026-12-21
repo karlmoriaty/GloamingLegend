@@ -6,6 +6,8 @@ import {
   WORKBENCH_PROTOCOL_VERSION,
   type AlphaMode,
   type AnimationClipDto,
+  type AuditEntryDto,
+  type AuditListDto,
   type CameraDto,
   type CameraKind,
   type GeometryDto,
@@ -15,6 +17,9 @@ import {
   type LightKind,
   type MaterialDto,
   type NodeKind,
+  type SceneSnapshotInfoDto,
+  type SceneSnapshotListDto,
+  type SceneSnapshotRestoreDto,
   type SelectionDto,
   type ToneMappingKind,
   type WorkbenchResponse,
@@ -81,6 +86,14 @@ function requireNumber(value: unknown, field: string): number {
   return value;
 }
 
+function requireInteger(value: unknown, field: string): number {
+  const parsed = requireNumber(value, field);
+  if (!Number.isInteger(parsed)) {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是整数`);
+  }
+  return parsed;
+}
+
 function nullableNumber(value: unknown, field: string): number | null {
   if (value === null || value === undefined) return null;
   return requireNumber(value, field);
@@ -105,7 +118,7 @@ function createInitialDocument(): DemoDocument {
   return {
     id: "interior-demo",
     name: "室内样例 · Workbench Demo",
-    schemaVersion: 1,
+    schemaVersion: 2,
     nodes: [
       {
         id: "room",
@@ -223,6 +236,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
       {
         id: "mat-wall",
@@ -234,6 +251,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
       {
         id: "mat-wood",
@@ -245,6 +266,10 @@ function createInitialDocument(): DemoDocument {
         doubleSided: false,
         alphaMode: "opaque",
         alphaCutoff: null,
+        emissiveStrength: 1,
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+        textures: null,
       },
     ],
     world: {
@@ -254,6 +279,9 @@ function createInitialDocument(): DemoDocument {
       toneMapping: "linear",
       exposure: 1,
       preset: "custom",
+      hdri: null,
+      environmentIntensity: 1,
+      rotationY: 0,
     },
     animations: [
       {
@@ -421,6 +449,10 @@ export class DemoHost {
   private redoStack: string[] = [];
   private selectedId: string | null = null;
   private dirty = false;
+  private snapshots: Array<{ info: SceneSnapshotInfoDto; documentJson: string }> = [];
+  private audit: AuditEntryDto[] = [];
+  private auditSequence = 0;
+  private snapshotCounter = 0;
 
   handle(message: unknown): WorkbenchResponse {
     const record = typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
@@ -448,7 +480,7 @@ export class DemoHost {
       const hello: HelloResult = {
         protocolVersion: WORKBENCH_PROTOCOL_VERSION,
         host: "gloaming-demo-host",
-        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot"],
+        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot", "snapshot.center", "audit"],
       };
       return hello;
     }
@@ -487,6 +519,10 @@ export class DemoHost {
       this.dirty = false;
       return this.snapshot();
     }
+    if (type === "scene.reload") {
+      this.ensureSelection();
+      return this.snapshot();
+    }
     if (type === "command.execute") {
       const command = requireString(request.command, "command");
       const before = JSON.stringify(this.document);
@@ -497,7 +533,40 @@ export class DemoHost {
       this.redoStack = [];
       this.dirty = true;
       this.ensureSelection();
+      this.recordAudit(command, args, before, JSON.stringify(this.document));
       return this.snapshot();
+    }
+    if (type === "snapshot.list") {
+      return { snapshots: this.snapshotList() } satisfies SceneSnapshotListDto;
+    }
+    if (type === "snapshot.create") {
+      this.createSnapshot("Manual");
+      return { snapshots: this.snapshotList() } satisfies SceneSnapshotListDto;
+    }
+    if (type === "snapshot.restore") {
+      const snapshotId = requireString(request.snapshotId, "snapshotId");
+      if (!this.snapshots.some((entry) => entry.info.id === snapshotId)) {
+        throw new HostError(ErrorCodes.notFound, `快照 '${snapshotId}' 不存在`);
+      }
+      const preRestore = this.createSnapshot("BeforeRestore");
+      const target = this.snapshots.find((entry) => entry.info.id === snapshotId)!;
+      this.document = JSON.parse(target.documentJson) as DemoDocument;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.dirty = false;
+      this.ensureSelection();
+      return {
+        restoredId: target.info.id,
+        preRestoreId: preRestore.id,
+        snapshots: this.snapshotList(),
+      } satisfies SceneSnapshotRestoreDto;
+    }
+    if (type === "audit.list") {
+      const limit = request.limit === undefined ? 100 : requireNumber(request.limit, "limit");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new HostError(ErrorCodes.invalidArguments, "limit 必须是 1–500 的整数");
+      }
+      return { entries: clone(this.audit.slice(0, limit)) } satisfies AuditListDto;
     }
     throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
   }
@@ -556,9 +625,12 @@ export class DemoHost {
         if (args.ambientIntensity !== undefined) next.ambientIntensity = requireNumber(args.ambientIntensity, "ambientIntensity");
         if (args.exposure !== undefined) next.exposure = requireNumber(args.exposure, "exposure");
         if (args.toneMapping !== undefined) {
-          next.toneMapping = pick<ToneMappingKind>(args.toneMapping, ["linear", "aces", "reinhard"], "toneMapping");
+          next.toneMapping = pick<ToneMappingKind>(args.toneMapping, ["linear", "aces", "agx", "reinhard"], "toneMapping");
         }
         if (args.preset !== undefined) next.preset = requireString(args.preset, "preset");
+        if (args.hdri !== undefined) next.hdri = args.hdri === null ? null : requireString(args.hdri, "hdri");
+        if (args.environmentIntensity !== undefined) next.environmentIntensity = requireNumber(args.environmentIntensity, "environmentIntensity");
+        if (args.rotationY !== undefined) next.rotationY = requireNumber(args.rotationY, "rotationY");
         this.document.world = next;
         return;
       }
@@ -566,7 +638,12 @@ export class DemoHost {
         const preset = requireString(args.preset, "preset").toLowerCase();
         const next = PRESET_WORLDS[preset];
         if (!next) throw new HostError(ErrorCodes.commandFailed, `未知灯光预设 '${preset}'`);
-        this.document.world = clone(next);
+        this.document.world = {
+          ...clone(next),
+          hdri: this.document.world.hdri,
+          environmentIntensity: this.document.world.environmentIntensity,
+          rotationY: this.document.world.rotationY,
+        };
         return;
       }
       case "addNode": {
@@ -605,9 +682,50 @@ export class DemoHost {
         this.selectedId = newId;
         return;
       }
+      case "moveAnimationKeyframe": {
+        const clip = this.requireClip(requireString(args.clipId, "clipId"));
+        const trackIndex = requireInteger(args.trackIndex, "trackIndex");
+        const keyframeIndex = requireInteger(args.keyframeIndex, "keyframeIndex");
+        const newTime = requireNumber(args.newTime, "newTime");
+        const track = clip.tracks[trackIndex];
+        if (!track) throw new HostError(ErrorCodes.invalidArguments, `轨道索引 ${trackIndex} 超出范围`);
+        const keyframe = track.keyframes[keyframeIndex];
+        if (!keyframe) throw new HostError(ErrorCodes.invalidArguments, `关键帧索引 ${keyframeIndex} 超出范围`);
+        if (newTime < 0 || newTime > clip.duration) {
+          throw new HostError(ErrorCodes.invalidArguments, "关键帧时间必须在片段时长范围内");
+        }
+        keyframe.time = newTime;
+        track.keyframes.sort((left, right) => left.time - right.time);
+        return;
+      }
+      case "setAnimationClipRange": {
+        const clip = this.requireClip(requireString(args.clipId, "clipId"));
+        const start = requireNumber(args.start, "start");
+        const end = requireNumber(args.end, "end");
+        if (start < 0 || end <= start || end > clip.duration) {
+          throw new HostError(ErrorCodes.invalidArguments, "裁剪范围必须满足 0 ≤ start < end ≤ duration");
+        }
+        clip.tracks = clip.tracks
+          .map((track) => ({
+            ...track,
+            keyframes: track.keyframes
+              .filter((keyframe) => keyframe.time >= start - 1e-9 && keyframe.time <= end + 1e-9)
+              .map((keyframe) => ({ ...keyframe, time: keyframe.time - start }))
+              .sort((left, right) => left.time - right.time),
+          }))
+          .filter((track) => track.keyframes.length >= 2);
+        clip.duration = end - start;
+        return;
+      }
       default:
         throw new HostError(ErrorCodes.unknownCommand, `未知命令 '${command}'`);
     }
+  }
+
+  private requireClip(clipId: string): AnimationClipDto {
+    const clip = this.document.animations.find((item) => item.id === clipId);
+    if (!clip) throw new HostError(ErrorCodes.commandFailed, `动画片段 '${clipId}' 不存在`);
+    return clip;
   }
 
   private parseNewNode(input: Record<string, unknown>, parentId: string | null): DemoNode {
@@ -701,6 +819,48 @@ export class DemoHost {
     return last;
   }
 
+  private hash(value: string): string {
+    let primary = 0x811c9dc5;
+    let secondary = 0x01000193;
+    for (let index = 0; index < value.length; index++) {
+      const code = value.charCodeAt(index);
+      primary = Math.imul(primary ^ code, 0x01000193) >>> 0;
+      secondary = Math.imul(secondary + code, 0x85ebca6b) >>> 0;
+    }
+    return primary.toString(16).padStart(8, "0") + secondary.toString(16).padStart(8, "0");
+  }
+
+  private recordAudit(commandId: string, args: Record<string, unknown>, before: string, after: string): void {
+    const target = typeof args.nodeId === "string" ? args.nodeId : typeof args.clipId === "string" ? args.clipId : "";
+    this.audit.unshift({
+      sequence: ++this.auditSequence,
+      timestamp: new Date().toISOString(),
+      commandId,
+      title: target ? `${commandId} ${target}` : commandId,
+      beforeHash: this.hash(before),
+      afterHash: this.hash(after),
+    });
+    if (this.audit.length > 500) this.audit.length = 500;
+  }
+
+  private snapshotList(): SceneSnapshotInfoDto[] {
+    return clone(this.snapshots.map((entry) => entry.info));
+  }
+
+  private createSnapshot(reason: string): SceneSnapshotInfoDto {
+    const json = JSON.stringify(this.document);
+    const bytes = new TextEncoder().encode(json).length;
+    const info: SceneSnapshotInfoDto = {
+      id: `demo-${String(++this.snapshotCounter).padStart(4, "0")}-${reason.toLowerCase()}`,
+      reason,
+      createdAt: new Date().toISOString(),
+      files: [{ name: "demo.scene.json", sha256: this.hash(json), size: bytes }],
+      totalBytes: bytes,
+    };
+    this.snapshots.unshift({ info, documentJson: json });
+    return info;
+  }
+
   private snapshot(): WorkbenchSnapshot {
     const document = this.document;
     const selected = this.selectedId === null ? null : document.nodes.find((node) => node.id === this.selectedId) ?? null;
@@ -766,7 +926,7 @@ function applyProperty(
     target.alphaMode = pick<AlphaMode>(value, rules.alphaMode, "alphaMode");
     return;
   }
-  if (["metallic", "roughness", "intensity"].includes(property)) {
+  if (["metallic", "roughness", "intensity", "emissiveStrength", "clearcoat", "clearcoatRoughness"].includes(property)) {
     target[property] = requireNumber(value, property);
     return;
   }

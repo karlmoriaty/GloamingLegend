@@ -14,6 +14,8 @@ public static class WorkbenchProtocol
         "inspector",
         "undo-redo",
         "snapshot",
+        "snapshot.center",
+        "audit",
     ];
 }
 
@@ -28,6 +30,7 @@ public static class WorkbenchErrorCodes
     public const string CommandFailed = "GLW2001";
     public const string NotFound = "GLW2002";
     public const string SaveUnavailable = "GLW7001";
+    public const string CapabilityUnavailable = "GLW7002";
 }
 
 public sealed record WorkbenchError(string Code, string Message);
@@ -40,6 +43,13 @@ public sealed record WorkbenchSceneDto(string Id, string Name, int SchemaVersion
 
 public sealed record WorkbenchTreeNodeDto(string Id, string Name, string Kind, bool Opaque, IReadOnlyList<WorkbenchTreeNodeDto> Children);
 
+public sealed record WorkbenchTexturesDto(
+    string? BaseColor,
+    string? Normal,
+    string? MetallicRoughness,
+    string? Occlusion,
+    string? Emissive);
+
 public sealed record WorkbenchMaterialDto(
     string Id,
     string Name,
@@ -49,7 +59,11 @@ public sealed record WorkbenchMaterialDto(
     IReadOnlyList<double> Emissive,
     bool DoubleSided,
     string AlphaMode,
-    double? AlphaCutoff);
+    double? AlphaCutoff,
+    double EmissiveStrength,
+    double Clearcoat,
+    double ClearcoatRoughness,
+    WorkbenchTexturesDto? Textures);
 
 public sealed record WorkbenchGeometryDto(
     string Kind,
@@ -105,7 +119,10 @@ public sealed record WorkbenchWorldDto(
     double AmbientIntensity,
     string ToneMapping,
     double Exposure,
-    string Preset);
+    string Preset,
+    string? Hdri,
+    double EnvironmentIntensity,
+    double RotationY);
 
 public sealed record WorkbenchHistoryDto(int UndoCount, int RedoCount, int Capacity, bool Dirty, bool CanUndo, bool CanRedo);
 
@@ -116,6 +133,32 @@ public sealed record WorkbenchAnimationTrackDto(string NodeId, string Property, 
 public sealed record WorkbenchAnimationClipDto(string Id, string Name, double Duration, IReadOnlyList<WorkbenchAnimationTrackDto> Tracks);
 
 public sealed record WorkbenchProblemDto(string Code, string Severity, string Path, string Message);
+
+public sealed record WorkbenchSnapshotFileDto(string Name, string Sha256, long Size);
+
+public sealed record WorkbenchSnapshotInfoDto(
+    string Id,
+    string Reason,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<WorkbenchSnapshotFileDto> Files,
+    long TotalBytes);
+
+public sealed record WorkbenchSnapshotListDto(IReadOnlyList<WorkbenchSnapshotInfoDto> Snapshots);
+
+public sealed record WorkbenchSnapshotRestoreDto(
+    string RestoredId,
+    string? PreRestoreId,
+    IReadOnlyList<WorkbenchSnapshotInfoDto> Snapshots);
+
+public sealed record WorkbenchAuditEntryDto(
+    long Sequence,
+    DateTimeOffset Timestamp,
+    string CommandId,
+    string Title,
+    string BeforeHash,
+    string AfterHash);
+
+public sealed record WorkbenchAuditListDto(IReadOnlyList<WorkbenchAuditEntryDto> Entries);
 
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,

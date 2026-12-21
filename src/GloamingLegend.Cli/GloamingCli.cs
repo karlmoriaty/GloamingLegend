@@ -766,7 +766,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming snapshot list|create|restore <scene.cs> [--root <path>] [--reason <manual|before-ai-write|before-restore|before-write>] [--snapshot <id>]");
         output.WriteLine("  gloaming audit append|list [--task <id>] [--file <path>] [--before-hash <sha>] [--after-hash <sha>] [--limit <n>]");
         output.WriteLine("  gloaming guard verify|rebuild-check <scene.cs|artifact> [--expected <sha>] [--expected-glb <sha>] [--cache-dir <path>] [--scene-timeout <seconds>]");
-        output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>]");
+        output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>] [--profile interactive|low|cinematic]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");
         output.WriteLine(Attribution);

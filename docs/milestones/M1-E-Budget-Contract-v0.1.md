@@ -24,7 +24,7 @@ F7 验收目标：draw calls、三角形、纹理内存、首帧数据可见；�
 | ID | 决策 | 推荐 |
 | --- | --- | --- |
 | B01 | CLI 入口 | 新增 `gloaming budget <scene.glb>`，不改写现有 build 的退出语义 |
-| B02 | 默认阈值 | draw calls 150；三角形 500,000；纹理 128 MiB；首帧实测 3000ms；均可 CLI 覆盖 |
+| B02 | 默认阈值 | `interactive` 画像（M11-D / D28）：draw calls 1,500；三角形 1,500,000；纹理 256 MiB；首帧实测 3000ms；另提供 `low`（≤300 calls / 300k tris / 64 MiB）与 `cinematic`（4000 / 4M / 512 MiB）；`--profile` 选择，单项 CLI 覆盖优先 |
 | B03 | 超限退出码 | 仅 `budget` 返回 3（成功生成报告但预算警告）；build/validate 保持 0/1/2 |
 | B04 | 精度验收 | draw calls/三角形/纹理内存与 M1-D 浏览器 stats 对比 ≤15%；首帧用实测值，不用启发式冒充真值 |
 | B05 | 首帧估算 | 无 runtime stats 时只输出 `firstFrameEstimateMs` 并标记 `uncalibrated`，不触发硬告警；有实测时按 3000ms 告警 |
@@ -39,9 +39,10 @@ F7 验收目标：draw calls、三角形、纹理内存、首帧数据可见；�
 ```text
 gloaming budget <scene.glb> --output <budget.json>
     [--runtime-stats <runtime-stats.json>]
-    [--max-draw-calls 150]
-    [--max-triangles 500000]
-    [--max-texture-mib 128]
+    [--profile interactive|low|cinematic]
+[--max-draw-calls 1500]
+    [--max-triangles 1500000]
+    [--max-texture-mib 256]
     [--max-first-frame-ms 3000]
 ```
 
@@ -125,9 +126,9 @@ firstFrameEstimateMs =
     "targetMs": 3000
   },
   "budgets": {
-    "drawCalls": { "actual": 3, "max": 150, "status": "pass" },
-    "triangles": { "actual": 542, "max": 500000, "status": "pass" },
-    "textureMemory": { "actualMib": 0, "maxMib": 128, "status": "pass" },
+    "drawCalls": { "actual": 3, "max": 1500, "status": "pass" },
+    "triangles": { "actual": 542, "max": 1500000, "status": "pass" },
+    "textureMemory": { "actualMib": 0, "maxMib": 256, "status": "pass" },
     "firstFrame": { "status": "waiting-for-measurement" }
   },
   "warnings": [],

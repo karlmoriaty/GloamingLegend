@@ -108,6 +108,10 @@ export type Material = {
   doubleSided?: boolean;
   alphaMode?: "opaque" | "mask" | "blend";
   alphaCutoff?: number;
+  emissiveStrength?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  textures?: MaterialTextures;
 };
 /**
  * @minItems 3
@@ -121,10 +125,10 @@ export type RgbColor1 = [number, number, number];
 export type RgbColor2 = [number, number, number];
 
 /**
- * Machine-readable contract for GloamingLegend schemaVersion 1 scene documents.
+ * Machine-readable contract for GloamingLegend schemaVersion 2 scene documents.
  */
 export interface SceneDocument {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: Id;
   name: DisplayName;
   nodes: SceneNode[];
@@ -146,13 +150,52 @@ export interface SlotReference {
   name: Id;
   targetNodeId: Id;
 }
+export interface MaterialTextures {
+  baseColor?: TextureRef;
+  normal?: TextureRef;
+  metallicRoughness?: TextureRef;
+  occlusion?: TextureRef;
+  emissive?: TextureRef;
+}
+export interface TextureRef {
+  assetId: Id;
+  uvSet?: number;
+}
 export interface Environment {
   backgroundColor?: RgbColor1;
   ambientColor?: RgbColor2;
   ambientIntensity?: number;
-  toneMapping?: "linear" | "aces" | "reinhard";
+  toneMapping?: "linear" | "aces" | "agx" | "reinhard";
   exposure?: number;
   preset?: "custom" | "studio" | "sunset" | "night";
+  hdri?: Id;
+  environmentIntensity?: number;
+  rotationY?: number;
+  post?: PostSettings;
+}
+export interface PostSettings {
+  bloom?: BloomSettings;
+  ao?: AoSettings;
+  dof?: DofSettings;
+  smaa?: boolean;
+  vignette?: number;
+  grain?: number;
+}
+export interface BloomSettings {
+  threshold?: number;
+  strength?: number;
+  radius?: number;
+}
+export interface AoSettings {
+  enabled?: boolean;
+  radius?: number;
+  intensity?: number;
+}
+export interface DofSettings {
+  enabled?: boolean;
+  focusDistance?: number;
+  aperture?: number;
+  focalLength?: number;
 }
 export interface AnimationClip {
   id: Id;

@@ -61,6 +61,25 @@ public sealed class Material
     public bool DoubleSided { get; set; }
     public AlphaMode AlphaMode { get; set; }
     public double? AlphaCutoff { get; set; }
+    public double EmissiveStrength { get; set; } = 1;
+    public double Clearcoat { get; set; }
+    public double ClearcoatRoughness { get; set; }
+    public MaterialTextures? Textures { get; set; }
+}
+
+public sealed class MaterialTextures
+{
+    public TextureRef? BaseColor { get; set; }
+    public TextureRef? Normal { get; set; }
+    public TextureRef? MetallicRoughness { get; set; }
+    public TextureRef? Occlusion { get; set; }
+    public TextureRef? Emissive { get; set; }
+}
+
+public sealed class TextureRef
+{
+    public required string AssetId { get; set; }
+    public int UvSet { get; set; }
 }
 
 public sealed class LightSettings
@@ -92,6 +111,42 @@ public sealed class EnvironmentSettings
     public ToneMappingKind ToneMapping { get; set; } = ToneMappingKind.Linear;
     public double Exposure { get; set; } = 1.0;
     public string Preset { get; set; } = "custom";
+    public string? Hdri { get; set; }
+    public double EnvironmentIntensity { get; set; } = 1;
+    public double RotationY { get; set; }
+    public PostSettings? Post { get; set; }
+}
+
+public sealed class PostSettings
+{
+    public BloomSettings? Bloom { get; set; }
+    public AmbientOcclusionSettings? Ao { get; set; }
+    public DepthOfFieldSettings? Dof { get; set; }
+    public bool Smaa { get; set; } = true;
+    public double Vignette { get; set; }
+    public double Grain { get; set; }
+}
+
+public sealed class BloomSettings
+{
+    public double Threshold { get; set; } = 0.8;
+    public double Strength { get; set; } = 0.35;
+    public double Radius { get; set; } = 0.4;
+}
+
+public sealed class AmbientOcclusionSettings
+{
+    public bool Enabled { get; set; } = true;
+    public double Radius { get; set; } = 0.25;
+    public double Intensity { get; set; } = 1;
+}
+
+public sealed class DepthOfFieldSettings
+{
+    public bool Enabled { get; set; }
+    public double FocusDistance { get; set; } = 0.02;
+    public double Aperture { get; set; } = 0.0001;
+    public double FocalLength { get; set; } = 50;
 }
 
 public sealed class Anchor
@@ -130,7 +185,7 @@ public sealed class SlotReference
 
 public static class SceneSchema
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 }
 
 [JsonConverter(typeof(LowercaseEnumConverter<NodeKind>))]
@@ -146,7 +201,7 @@ public enum AlphaMode { Opaque, Mask, Blend }
 public enum LightKind { Directional, Point, Spot }
 
 [JsonConverter(typeof(LowercaseEnumConverter<ToneMappingKind>))]
-public enum ToneMappingKind { Linear, Aces, Reinhard }
+public enum ToneMappingKind { Linear, Aces, AgX, Reinhard }
 
 [JsonConverter(typeof(LowercaseEnumConverter<CameraKind>))]
 public enum CameraKind { Perspective, Orthographic }

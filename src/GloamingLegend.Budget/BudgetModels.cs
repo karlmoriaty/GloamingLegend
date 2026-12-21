@@ -1,11 +1,68 @@
 namespace GloamingLegend.Budget;
 
+public enum BudgetProfile
+{
+    Interactive,
+    Low,
+    Cinematic,
+}
+
 public sealed record BudgetThresholds
 {
-    public int MaxDrawCalls { get; init; } = 150;
-    public int MaxTriangles { get; init; } = 500_000;
-    public double MaxTextureMib { get; init; } = 128;
+    public BudgetProfile Profile { get; init; } = BudgetProfile.Interactive;
+    public int MaxDrawCalls { get; init; } = 1_500;
+    public int MaxTriangles { get; init; } = 1_500_000;
+    public double MaxTextureMib { get; init; } = 256;
     public double MaxFirstFrameMs { get; init; } = 3_000;
+}
+
+public static class BudgetProfiles
+{
+    /// <summary>D28 budget profiles: interactive (default) 1500 draw calls / 1.5M tris / 256 MiB; low ≤ 300 calls; cinematic relaxed.</summary>
+    public static BudgetThresholds For(BudgetProfile profile)
+    {
+        return profile switch
+        {
+            BudgetProfile.Low => new BudgetThresholds
+            {
+                Profile = BudgetProfile.Low,
+                MaxDrawCalls = 300,
+                MaxTriangles = 300_000,
+                MaxTextureMib = 64,
+                MaxFirstFrameMs = 3_000,
+            },
+            BudgetProfile.Cinematic => new BudgetThresholds
+            {
+                Profile = BudgetProfile.Cinematic,
+                MaxDrawCalls = 4_000,
+                MaxTriangles = 4_000_000,
+                MaxTextureMib = 512,
+                MaxFirstFrameMs = 5_000,
+            },
+            _ => new BudgetThresholds(),
+        };
+    }
+
+    public static BudgetProfile Parse(string value)
+    {
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "interactive" => BudgetProfile.Interactive,
+            "low" => BudgetProfile.Low,
+            "cinematic" => BudgetProfile.Cinematic,
+            _ => throw new ArgumentException($"Unknown budget profile '{value}'; expected interactive, low or cinematic."),
+        };
+    }
+
+    public static string Name(BudgetProfile profile)
+    {
+        return profile switch
+        {
+            BudgetProfile.Low => "low",
+            BudgetProfile.Cinematic => "cinematic",
+            _ => "interactive",
+        };
+    }
 }
 
 public sealed record BudgetMeasurements
@@ -25,6 +82,7 @@ public sealed record MeasuredComparison(string Metric, double Estimated, double 
 public sealed class BudgetReport
 {
     public int SchemaVersion { get; } = 1;
+    public string Profile { get; init; } = "interactive";
     public required string Scene { get; init; }
     public required string Input { get; init; }
     public required long Bytes { get; init; }

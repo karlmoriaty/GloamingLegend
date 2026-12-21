@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import { DemoHost } from "../src/bridge/demoHost";
-import { ErrorCodes, type HelloResult, type WorkbenchSnapshot } from "../src/bridge/protocol";
+import {
+  ErrorCodes,
+  type AuditListDto,
+  type HelloResult,
+  type SceneSnapshotListDto,
+  type SceneSnapshotRestoreDto,
+  type WorkbenchSnapshot,
+} from "../src/bridge/protocol";
 import { buildPrimitiveNode } from "../src/state/placement";
 
 function okSnapshot(host: DemoHost, request: Record<string, unknown>): WorkbenchSnapshot {
@@ -187,11 +194,132 @@ describe("DemoHost", () => {
     expect(unknown.ok).toBe(false);
   });
 
+  it("lists, creates and restores snapshots while recording command audit", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });
+    const created = host.handle({ id: 1, type: "snapshot.create" });
+    expect(created.ok).toBe(true);
+    const snapshots = (created.result as SceneSnapshotListDto).snapshots;
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].reason).toBe("Manual");
+    expect(snapshots[0].files[0].name).toBe("demo.scene.json");
+    expect(snapshots[0].totalBytes).toBeGreaterThan(0);
+
+    okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk-two" } });
+    const restored = host.handle({ id: 2, type: "snapshot.restore", snapshotId: snapshots[0].id });
+    expect(restored.ok).toBe(true);
+    const restoreResult = restored.result as SceneSnapshotRestoreDto;
+    expect(restoreResult.restoredId).toBe(snapshots[0].id);
+    expect(restoreResult.preRestoreId).toBeTruthy();
+    expect(restoreResult.snapshots).toHaveLength(2);
+
+    const after = okSnapshot(host, { type: "scene.snapshot" });
+    const room = after.tree.find((node) => node.id === "room");
+    expect(room?.children.find((node) => node.id === "table")?.name).toBe("desk");
+    expect(after.history.dirty).toBe(false);
+
+    const audit = host.handle({ id: 3, type: "audit.list", limit: 10 });
+    expect(audit.ok).toBe(true);
+    const entries = (audit.result as AuditListDto).entries;
+    expect(entries).toHaveLength(2);
+    expect(entries[0].commandId).toBe("renameNode");
+    expect(entries[0].title).toContain("table");
+    expect(entries[0].afterHash).not.toBe(entries[0].beforeHash);
+    expect(host.handle({ id: 4, type: "snapshot.restore", snapshotId: "missing" }).error?.code).toBe(ErrorCodes.notFound);
+    expect(host.handle({ id: 5, type: "audit.list", limit: 0 }).error?.code).toBe(ErrorCodes.invalidArguments);
+  });
+
+  it("edits schema v2 material and environment fields", () => {
+    const host = new DemoHost();
+    const material = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "emissiveStrength", value: 3 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(material?.emissiveStrength).toBe(3);
+    const coated = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "clearcoat", value: 0.6 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(coated?.clearcoat).toBe(0.6);
+    const roughCoat = okSnapshot(host, {
+      type: "command.execute",
+      command: "setMaterialProperty",
+      args: { materialId: "mat-wood", property: "clearcoatRoughness", value: 0.25 },
+    }).materials.find((item) => item.id === "mat-wood");
+    expect(roughCoat?.clearcoatRoughness).toBe(0.25);
+
+    const world = okSnapshot(host, {
+      type: "command.execute",
+      command: "setEnvironment",
+      args: { hdri: "studio-hdri", environmentIntensity: 1.4, rotationY: 0.5, toneMapping: "agx" },
+    }).world;
+    expect(world).toMatchObject({
+      hdri: "studio-hdri",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+      toneMapping: "agx",
+    });
+
+    const preset = okSnapshot(host, {
+      type: "command.execute",
+      command: "applyLightingPreset",
+      args: { preset: "studio" },
+    }).world;
+    expect(preset).toMatchObject({
+      preset: "studio",
+      toneMapping: "aces",
+      hdri: "studio-hdri",
+      environmentIntensity: 1.4,
+      rotationY: 0.5,
+    });
+  });
+
+  it("moves animation keyframes and trims clip ranges", () => {
+    const host = new DemoHost();
+    const moved = okSnapshot(host, {
+      type: "command.execute",
+      command: "moveAnimationKeyframe",
+      args: { clipId: "lamp-pulse", trackIndex: 0, keyframeIndex: 1, newTime: 3 },
+    });
+    expect(moved.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([0, 3, 4]);
+
+    const badTime = host.handle({
+      id: 1,
+      type: "command.execute",
+      command: "moveAnimationKeyframe",
+      args: { clipId: "lamp-pulse", trackIndex: 0, keyframeIndex: 0, newTime: 9 },
+    });
+    expect(badTime.error?.code).toBe(ErrorCodes.invalidArguments);
+
+    const trimmed = okSnapshot(host, {
+      type: "command.execute",
+      command: "setAnimationClipRange",
+      args: { clipId: "lamp-pulse", start: 1, end: 4 },
+    });
+    expect(trimmed.animations[0].duration).toBe(3);
+    expect(trimmed.animations[0].tracks[0].keyframes.map((keyframe) => keyframe.time)).toEqual([2, 3]);
+
+    const badRange = host.handle({
+      id: 2,
+      type: "command.execute",
+      command: "setAnimationClipRange",
+      args: { clipId: "lamp-pulse", start: 2, end: 2 },
+    });
+    expect(badRange.error?.code).toBe(ErrorCodes.invalidArguments);
+    expect(
+      host.handle({ id: 3, type: "command.execute", command: "setAnimationClipRange", args: { clipId: "missing", start: 0, end: 1 } }).error
+        ?.code,
+    ).toBe(ErrorCodes.commandFailed);
+  });
+
   it("marks saves and reports stable error codes", () => {
     const host = new DemoHost();
     okSnapshot(host, { type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "desk" } });
     expect(okSnapshot(host, { type: "scene.save" }).history.dirty).toBe(false);
 
+    expect(okSnapshot(host, { type: "scene.reload" }).history.dirty).toBe(false);
     expect(host.handle({ id: 1, type: "nope" }).error?.code).toBe(ErrorCodes.unknownRequest);
     expect(host.handle({ id: 1, type: "command.execute", command: "explode", args: {} }).error?.code).toBe(ErrorCodes.unknownCommand);
     expect(host.handle({ id: 1, type: "command.execute", command: "renameNode", args: { nodeId: "table", name: "" } }).error?.code).toBe(

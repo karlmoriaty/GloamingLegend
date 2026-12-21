@@ -31,6 +31,15 @@ internal static class WorkbenchCommandFactory
             "addNode" => CreateAddNode(args),
             "deleteNode" => new DeleteNodeCommand(RequireString(args, "nodeId")),
             "duplicateNode" => new DuplicateNodeCommand(RequireString(args, "nodeId"), RequireString(args, "newId")),
+            "moveAnimationKeyframe" => new MoveAnimationKeyframeCommand(
+                RequireString(args, "clipId"),
+                RequireInt(RequireProperty(args, "trackIndex"), "trackIndex"),
+                RequireInt(RequireProperty(args, "keyframeIndex"), "keyframeIndex"),
+                RequireDouble(RequireProperty(args, "newTime"), "newTime")),
+            "setAnimationClipRange" => new SetAnimationClipRangeCommand(
+                RequireString(args, "clipId"),
+                RequireDouble(RequireProperty(args, "start"), "start"),
+                RequireDouble(RequireProperty(args, "end"), "end")),
             _ => throw new WorkbenchBridgeException(WorkbenchErrorCodes.UnknownCommand, $"未知命令 '{command}'。"),
         };
     }
@@ -49,6 +58,8 @@ internal static class WorkbenchCommandFactory
             MaterialProperty.DoubleSided => RequireBool(value, "value"),
             MaterialProperty.AlphaMode => ParseEnum<AlphaMode>(RequireText(value, "value"), "value"),
             MaterialProperty.AlphaCutoff => value.ValueKind == JsonValueKind.Null ? null : RequireDouble(value, "value"),
+            MaterialProperty.EmissiveStrength or MaterialProperty.Clearcoat or MaterialProperty.ClearcoatRoughness =>
+                RequireDouble(value, "value"),
             _ => throw Invalid($"不支持的材质属性 '{property}'。"),
         };
         return new SetMaterialPropertyCommand(materialId, property, parsed);
@@ -112,6 +123,18 @@ internal static class WorkbenchCommandFactory
         if (args.TryGetProperty("preset", out var preset))
         {
             next.Preset = RequireString(args, "preset");
+        }
+        if (args.TryGetProperty("hdri", out var hdri))
+        {
+            next.Hdri = hdri.ValueKind == JsonValueKind.Null ? null : RequireText(hdri, "hdri");
+        }
+        if (args.TryGetProperty("environmentIntensity", out var environmentIntensity))
+        {
+            next.EnvironmentIntensity = RequireDouble(environmentIntensity, "environmentIntensity");
+        }
+        if (args.TryGetProperty("rotationY", out var rotationY))
+        {
+            next.RotationY = RequireDouble(rotationY, "rotationY");
         }
         return new SetEnvironmentCommand(next);
     }
@@ -286,6 +309,15 @@ internal static class WorkbenchCommandFactory
         if (!args.TryGetProperty("value", out var value))
         {
             throw Invalid("缺少字段 'value'。");
+        }
+        return value;
+    }
+
+    private static JsonElement RequireProperty(JsonElement args, string name)
+    {
+        if (!args.TryGetProperty(name, out var value))
+        {
+            throw Invalid($"缺少字段 '{name}'。");
         }
         return value;
     }

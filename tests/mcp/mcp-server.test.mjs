@@ -171,7 +171,7 @@ test("scene_describe returns summary, sha256 and diagnostics", async () => {
   const result = await callTool("scene_describe", { scene: "artifacts/mcp-tests/scene.scene.json" });
   assert.equal(result.isError, false);
   assert.equal(result.data.sha256, sha256(readFileSync(scenePath)));
-  assert.equal(result.data.schemaVersion, 1);
+  assert.equal(result.data.schemaVersion, 2);
   assert.ok(result.data.nodes.length >= 8);
   assert.ok(result.data.materials.length >= 3);
   assert.ok(Array.isArray(result.data.diagnostics));
@@ -183,7 +183,7 @@ test("scene_describe full=true includes the canonical document", async () => {
     full: true,
   });
   assert.equal(result.isError, false);
-  assert.equal(result.data.document.schemaVersion, 1);
+  assert.equal(result.data.document.schemaVersion, 2);
   assert.ok(Array.isArray(result.data.document.nodes));
 });
 
