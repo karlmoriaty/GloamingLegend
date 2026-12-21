@@ -92,5 +92,23 @@ check("nerf-capture", () => {
   return { status: "ok", trainFrames: result.metrics.trainFrames, testFrames: result.metrics.testFrames, zipBytes: result.metrics.zipBytes };
 });
 
+check("pbr-bake", () => {
+  const result = runJob("pbr", "pbr-bake", { size: 64, maps: ["albedo", "normal", "roughness", "ao"] }, "out/pbr.zip");
+  const file = join(work, "out", "pbr.zip");
+  if (!existsSync(file)) throw new Error("pbr-bake produced no zip");
+  const zip = readFileSync(file);
+  for (const name of ["albedo.png", "normal.png", "roughness.png", "ao.png", "pbr-bake.json"]) {
+    if (!zip.includes(Buffer.from(name))) throw new Error(`zip is missing '${name}'`);
+  }
+  if (result.metrics.mapCount !== 4 || result.metrics.bakeSize !== 64 || result.metrics.maps.join(",") !== "albedo,normal,roughness,ao") {
+    throw new Error(`unexpected metrics ${JSON.stringify(result.metrics)}`);
+  }
+  for (const [map, stats] of Object.entries(result.metrics.bakes ?? {})) {
+    if (!(stats.bytes > 0) || !Number.isFinite(stats.mean)) throw new Error(`bake '${map}' has no pixels`);
+  }
+  const maps = result.metrics.maps;
+  return { status: "ok", bakeSize: result.metrics.bakeSize, maps, zipBytes: result.metrics.zipBytes, bakes: result.metrics.bakes };
+});
+
 writeFileSync(join(work, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 process.exit(failed ? 1 : 0);
