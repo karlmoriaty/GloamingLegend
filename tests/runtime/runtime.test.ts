@@ -3,12 +3,16 @@ import * as THREE from "../../packages/runtime/src/index";
 import {
   AnimationController,
   applyLightingToScene,
+  applyMaterialExtensions,
   chooseCamera,
   normalizeBackendPreference,
   qualitySettings,
   readEnvironment,
+  readMaterialExtensions,
+  readToneMapping,
   RuntimeError,
   selectRenderer,
+  shouldUseImageBasedLighting,
   type BackendFactories,
   type ExperienceRenderer,
   type LightingUpdate,
@@ -64,6 +68,126 @@ describe("readEnvironment", () => {
       ambientColor: [1, 1, 1],
       ambientIntensity: 0.2,
     });
+  });
+});
+
+describe("schema v2 environment and materials", () => {
+  it("reads hdri, environment intensity, rotation and post settings", () => {
+    const group = new THREE.Group();
+    group.userData.gloamingLegend = {
+      environment: {
+        toneMapping: "agx",
+        hdri: "studio-hdri",
+        environmentIntensity: 1.4,
+        rotationY: 0.5,
+        post: {
+          bloom: { threshold: 0.9, strength: 0.5, radius: 0.6 },
+          ao: { enabled: true, radius: 0.3, intensity: 1.2 },
+          dof: { enabled: true, focusDistance: 0.05, aperture: 0.0002, focalLength: 60 },
+          smaa: true,
+          vignette: 0.25,
+          grain: 0.1,
+        },
+      },
+    };
+    const environment = readEnvironment(group);
+    expect(environment.toneMapping).toBe(THREE.AgXToneMapping);
+    expect(environment.hdri).toBe("studio-hdri");
+    expect(environment.environmentIntensity).toBe(1.4);
+    expect(environment.rotationY).toBe(0.5);
+    expect(environment.post).toEqual({
+      bloom: { threshold: 0.9, strength: 0.5, radius: 0.6 },
+      ao: { enabled: true, radius: 0.3, intensity: 1.2 },
+      dof: { enabled: true, focusDistance: 0.05, aperture: 0.0002, focalLength: 60 },
+      smaa: true,
+      vignette: 0.25,
+      grain: 0.1,
+    });
+  });
+
+  it("falls back to post defaults and ignores malformed v2 extras", () => {
+    const group = new THREE.Group();
+    group.userData.gloamingLegend = {
+      environment: {
+        toneMapping: "agx",
+        hdri: 42,
+        environmentIntensity: "bright",
+        rotationY: Number.NaN,
+        post: { bloom: { threshold: 0.7 }, ao: "nope", smaa: false, vignette: 0.4 },
+      },
+    };
+    const environment = readEnvironment(group);
+    expect(environment.toneMapping).toBe(THREE.AgXToneMapping);
+    expect(environment.hdri).toBeUndefined();
+    expect(environment.environmentIntensity).toBeUndefined();
+    expect(environment.rotationY).toBeUndefined();
+    expect(environment.post).toEqual({
+      bloom: { threshold: 0.7, strength: 0.35, radius: 0.4 },
+      smaa: false,
+      vignette: 0.4,
+      grain: 0,
+    });
+  });
+
+  it("maps tone mapping names including agx", () => {
+    expect(readToneMapping("agx")).toBe(THREE.AgXToneMapping);
+    expect(readToneMapping("aces")).toBe(THREE.ACESFilmicToneMapping);
+    expect(readToneMapping("reinhard")).toBe(THREE.ReinhardToneMapping);
+    expect(readToneMapping("linear")).toBe(THREE.LinearToneMapping);
+    expect(readToneMapping("unknown")).toBe(THREE.LinearToneMapping);
+  });
+
+  it("decides when image based lighting is enabled", () => {
+    expect(shouldUseImageBasedLighting({ preset: "custom" })).toBe(false);
+    expect(shouldUseImageBasedLighting({ preset: "studio" })).toBe(true);
+    expect(shouldUseImageBasedLighting({ preset: "custom", hdri: "studio-hdri" })).toBe(true);
+    expect(shouldUseImageBasedLighting({ preset: "custom", toneMapping: "aces" })).toBe(true);
+    expect(shouldUseImageBasedLighting({ preset: "custom", toneMapping: "agx" })).toBe(true);
+    expect(shouldUseImageBasedLighting({ preset: "custom", post: { smaa: true, vignette: 0, grain: 0 } })).toBe(true);
+  });
+
+  it("reads material extensions and upgrades standard materials to physical clearcoat", async () => {
+    const material = new THREE.MeshStandardMaterial({ name: "oak", roughness: 0.6, metalness: 0.1 });
+    material.userData.gloamingLegend = {
+      id: "oak",
+      name: "Oak",
+      emissiveStrength: 3,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.2,
+      textures: {
+        baseColor: { assetId: "oak-albedo", uvSet: 1 },
+        normal: { assetId: "oak-normal" },
+        emissive: { assetId: "", uvSet: 2 },
+      },
+    };
+    expect(readMaterialExtensions(material)).toEqual({
+      emissiveStrength: 3,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.2,
+      textures: {
+        baseColor: { assetId: "oak-albedo", uvSet: 1 },
+        normal: { assetId: "oak-normal", uvSet: 0 },
+      },
+    });
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+    const root = new THREE.Group();
+    root.add(mesh);
+    await applyMaterialExtensions(root);
+    const upgraded = mesh.material as THREE.MeshPhysicalMaterial;
+    expect(upgraded).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+    expect(upgraded.name).toBe("oak");
+    expect(upgraded.roughness).toBe(0.6);
+    expect(upgraded.clearcoat).toBe(0.7);
+    expect(upgraded.clearcoatRoughness).toBe(0.2);
+    expect(upgraded.emissiveIntensity).toBe(3);
+
+    const plain = new THREE.MeshStandardMaterial({ name: "linen" });
+    plain.userData.gloamingLegend = { emissiveStrength: 2 };
+    const plainMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), plain);
+    await applyMaterialExtensions(plainMesh);
+    expect(plainMesh.material).toBe(plain);
+    expect((plainMesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(2);
   });
 });
 

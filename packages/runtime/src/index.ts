@@ -6,6 +6,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import {
   createViewportController,
   type MeasureResult,
@@ -86,7 +87,11 @@ export interface CreateExperienceOptions {
   onMeasure?: (result: MeasureResult) => void;
   gizmo?: boolean;
   onTransformCommit?: (commit: TransformCommit) => void;
+  /** Resolves texture/HDRI asset IDs (scene v2 material slots) to loadable URLs. */
+  resolveAssetUrl?: AssetUrlResolver;
 }
+
+export type AssetUrlResolver = (assetId: string) => string | undefined;
 
 export interface Experience {
   readonly scene: THREE.Scene;
@@ -118,13 +123,45 @@ export interface Experience {
   dispose(): void;
 }
 
-interface EnvironmentSettings {
+export interface BloomSettings {
+  threshold: number;
+  strength: number;
+  radius: number;
+}
+
+export interface AmbientOcclusionSettings {
+  enabled: boolean;
+  radius: number;
+  intensity: number;
+}
+
+export interface DepthOfFieldSettings {
+  enabled: boolean;
+  focusDistance: number;
+  aperture: number;
+  focalLength: number;
+}
+
+export interface PostSettings {
+  bloom?: BloomSettings;
+  ao?: AmbientOcclusionSettings;
+  dof?: DepthOfFieldSettings;
+  smaa: boolean;
+  vignette: number;
+  grain: number;
+}
+
+export interface EnvironmentSettings {
   backgroundColor: [number, number, number];
   ambientColor: [number, number, number];
   ambientIntensity: number;
   toneMapping?: THREE.ToneMapping;
   exposure?: number;
   preset?: string;
+  hdri?: string;
+  environmentIntensity?: number;
+  rotationY?: number;
+  post?: PostSettings;
 }
 
 const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
@@ -132,6 +169,113 @@ const DEFAULT_ENVIRONMENT: EnvironmentSettings = {
   ambientColor: [1, 1, 1],
   ambientIntensity: 0.2,
 };
+
+export type TextureSlot = "baseColor" | "normal" | "metallicRoughness" | "occlusion" | "emissive";
+
+export interface TextureSlotRef {
+  assetId: string;
+  uvSet: number;
+}
+
+export interface MaterialExtensions {
+  emissiveStrength?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  textures?: Partial<Record<TextureSlot, TextureSlotRef>>;
+}
+
+const TEXTURE_SLOTS: TextureSlot[] = ["baseColor", "normal", "metallicRoughness", "occlusion", "emissive"];
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function readPostSettings(value: unknown): PostSettings | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawBloom = readRecord(value.bloom);
+  const rawAo = readRecord(value.ao);
+  const rawDof = readRecord(value.dof);
+  const post: PostSettings = {
+    smaa: readBoolean(value.smaa, true),
+    vignette: readNumber(value.vignette, 0),
+    grain: readNumber(value.grain, 0),
+  };
+  if (isRecord(value.bloom)) {
+    post.bloom = {
+      threshold: readNumber(rawBloom.threshold, 0.8),
+      strength: readNumber(rawBloom.strength, 0.35),
+      radius: readNumber(rawBloom.radius, 0.4),
+    };
+  }
+  if (isRecord(value.ao)) {
+    post.ao = {
+      enabled: readBoolean(rawAo.enabled, true),
+      radius: readNumber(rawAo.radius, 0.25),
+      intensity: readNumber(rawAo.intensity, 1),
+    };
+  }
+  if (isRecord(value.dof)) {
+    post.dof = {
+      enabled: readBoolean(rawDof.enabled, false),
+      focusDistance: readNumber(rawDof.focusDistance, 0.02),
+      aperture: readNumber(rawDof.aperture, 0.0001),
+      focalLength: readNumber(rawDof.focalLength, 50),
+    };
+  }
+  return post;
+}
+
+/**
+ * IBL policy: any preset, v2 post chain, HDRI asset or filmic tone mapping enables image based light.
+ * A legacy custom + linear scene without post keeps the pre-v2 unlit environment so old baselines stay stable.
+ */
+export function shouldUseImageBasedLighting(environment: {
+  hdri?: string;
+  preset?: string;
+  post?: PostSettings;
+  toneMapping?: unknown;
+}): boolean {
+  if (environment.hdri) return true;
+  if ((environment.preset ?? "custom") !== "custom") return true;
+  if (environment.post) return true;
+  return (
+    environment.toneMapping === THREE.ACESFilmicToneMapping ||
+    environment.toneMapping === THREE.AgXToneMapping ||
+    environment.toneMapping === "aces" ||
+    environment.toneMapping === "agx"
+  );
+}
+
+export function readMaterialExtensions(material: THREE.Material): MaterialExtensions {
+  const userData = readRecord(material.userData);
+  const legend = readRecord(userData.gloamingLegend);
+  const result: MaterialExtensions = {};
+  const emissiveStrength = readOptionalNumber(legend.emissiveStrength);
+  if (emissiveStrength !== undefined) result.emissiveStrength = emissiveStrength;
+  const clearcoat = readOptionalNumber(legend.clearcoat);
+  if (clearcoat !== undefined) result.clearcoat = clearcoat;
+  const clearcoatRoughness = readOptionalNumber(legend.clearcoatRoughness);
+  if (clearcoatRoughness !== undefined) result.clearcoatRoughness = clearcoatRoughness;
+  if (isRecord(legend.textures)) {
+    const textures: Partial<Record<TextureSlot, TextureSlotRef>> = {};
+    for (const slot of TEXTURE_SLOTS) {
+      const raw = legend.textures[slot];
+      if (!isRecord(raw) || typeof raw.assetId !== "string" || raw.assetId.length === 0) continue;
+      const uvSet = readOptionalNumber(raw.uvSet);
+      textures[slot] = { assetId: raw.assetId, uvSet: uvSet !== undefined && Number.isInteger(uvSet) && uvSet >= 0 ? uvSet : 0 };
+    }
+    if (Object.keys(textures).length > 0) result.textures = textures;
+  }
+  return result;
+}
 
 export interface ResolvedQualitySettings {
   maxDpr: number;
@@ -254,17 +398,128 @@ export function readEnvironment(source: THREE.Object3D): EnvironmentSettings {
   if (typeof environment.preset === "string") {
     result.preset = environment.preset;
   }
+  if (typeof environment.hdri === "string" && environment.hdri.length > 0) {
+    result.hdri = environment.hdri;
+  }
+  if (typeof environment.environmentIntensity === "number" && Number.isFinite(environment.environmentIntensity)) {
+    result.environmentIntensity = environment.environmentIntensity;
+  }
+  if (typeof environment.rotationY === "number" && Number.isFinite(environment.rotationY)) {
+    result.rotationY = environment.rotationY;
+  }
+  const post = readPostSettings(environment.post);
+  if (post) result.post = post;
   return result;
 }
 
-function readToneMapping(value: unknown): THREE.ToneMapping {
+export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":
       return THREE.ACESFilmicToneMapping;
+    case "agx":
+      return THREE.AgXToneMapping;
     case "reinhard":
       return THREE.ReinhardToneMapping;
     default:
       return THREE.LinearToneMapping;
+  }
+}
+
+export async function applyMaterialExtensions(root: THREE.Object3D, resolveAssetUrl?: AssetUrlResolver): Promise<void> {
+  const entries: Array<{ mesh: THREE.Mesh; material: THREE.Material }> = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) entries.push({ mesh: object, material });
+  });
+  const textureLoader = new THREE.TextureLoader();
+  const cache = new Map<string, THREE.Texture>();
+  const replacements = new Map<THREE.Material, THREE.Material>();
+
+  for (const { mesh, material } of entries) {
+    const extensions = readMaterialExtensions(material);
+    if (Object.keys(extensions).length === 0) continue;
+    const hasClearcoat = (extensions.clearcoat ?? 0) > 0 || (extensions.clearcoatRoughness ?? 0) > 0;
+    let target = replacements.get(material) ?? material;
+    if (hasClearcoat && target instanceof THREE.MeshStandardMaterial && !(target instanceof THREE.MeshPhysicalMaterial)) {
+      const source = target;
+      const physical = new THREE.MeshPhysicalMaterial();
+      physical.name = source.name;
+      physical.userData = source.userData;
+      physical.color.copy(source.color);
+      physical.roughness = source.roughness;
+      physical.metalness = source.metalness;
+      physical.map = source.map;
+      physical.normalMap = source.normalMap;
+      physical.normalScale.copy(source.normalScale);
+      physical.roughnessMap = source.roughnessMap;
+      physical.metalnessMap = source.metalnessMap;
+      physical.aoMap = source.aoMap;
+      physical.aoMapIntensity = source.aoMapIntensity;
+      physical.emissive.copy(source.emissive);
+      physical.emissiveIntensity = source.emissiveIntensity;
+      physical.emissiveMap = source.emissiveMap;
+      physical.alphaMap = source.alphaMap;
+      physical.alphaTest = source.alphaTest;
+      physical.transparent = source.transparent;
+      physical.opacity = source.opacity;
+      physical.side = source.side;
+      physical.depthTest = source.depthTest;
+      physical.depthWrite = source.depthWrite;
+      physical.wireframe = source.wireframe;
+      physical.vertexColors = source.vertexColors;
+      physical.flatShading = source.flatShading;
+      physical.envMap = source.envMap;
+      physical.envMapIntensity = source.envMapIntensity;
+      physical.fog = source.fog;
+      physical.lightMap = source.lightMap;
+      physical.lightMapIntensity = source.lightMapIntensity;
+      physical.displacementMap = source.displacementMap;
+      physical.displacementScale = source.displacementScale;
+      physical.displacementBias = source.displacementBias;
+      replacements.set(material, physical);
+      target = physical;
+    }
+    if (target instanceof THREE.MeshPhysicalMaterial) {
+      if (extensions.clearcoat !== undefined) target.clearcoat = extensions.clearcoat;
+      if (extensions.clearcoatRoughness !== undefined) target.clearcoatRoughness = extensions.clearcoatRoughness;
+    }
+    if (!(target instanceof THREE.MeshStandardMaterial)) continue;
+    if (extensions.emissiveStrength !== undefined) target.emissiveIntensity = extensions.emissiveStrength;
+    if (extensions.textures && resolveAssetUrl) {
+      for (const slot of TEXTURE_SLOTS) {
+        const reference = extensions.textures[slot];
+        if (!reference) continue;
+        const url = resolveAssetUrl(reference.assetId);
+        if (!url) continue;
+        try {
+          let base = cache.get(url);
+          if (!base) {
+            base = await textureLoader.loadAsync(url);
+            cache.set(url, base);
+          }
+          const texture = base.clone();
+          texture.colorSpace = slot === "baseColor" || slot === "emissive" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          texture.channel = reference.uvSet;
+          texture.needsUpdate = true;
+          if (slot === "baseColor") target.map = texture;
+          else if (slot === "normal") target.normalMap = texture;
+          else if (slot === "emissive") target.emissiveMap = texture;
+          else if (slot === "occlusion") target.aoMap = texture;
+          else if (slot === "metallicRoughness") {
+            target.roughnessMap = texture;
+            target.metalnessMap = texture;
+          }
+        } catch {
+          // Missing or undecodable texture assets degrade to the scalar material values.
+        }
+      }
+    }
+    target.needsUpdate = true;
+    if (replacements.has(material) && target !== material) {
+      if (Array.isArray(mesh.material)) mesh.material = mesh.material.map((item) => (item === material ? target : item));
+      else mesh.material = target;
+    }
   }
 }
 
@@ -357,9 +612,11 @@ export interface LightingUpdate {
     backgroundColor: [number, number, number];
     ambientColor: [number, number, number];
     ambientIntensity: number;
-    toneMapping?: "linear" | "aces" | "reinhard";
+    toneMapping?: "linear" | "aces" | "agx" | "reinhard";
     exposure?: number;
     preset?: string;
+    environmentIntensity?: number;
+    rotationY?: number;
   };
   lights: LightingLightUpdate[];
 }
@@ -469,11 +726,13 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     const animation = new AnimationController(gltf.scene, gltf.animations);
     renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
     renderer.toneMappingExposure = environment.exposure ?? 1;
-    if ((environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
-      const generator = new THREE.PMREMGenerator(renderer);
-      scene.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-      generator.dispose();
+    const environmentTexture = await createEnvironmentTexture(renderer, environment, options.resolveAssetUrl);
+    if (environmentTexture) {
+      scene.environment = environmentTexture;
+      scene.environmentIntensity = environment.environmentIntensity ?? 1;
+      scene.environmentRotation.y = environment.rotationY ?? 0;
     }
+    await applyMaterialExtensions(gltf.scene, options.resolveAssetUrl);
     scene.background = new THREE.Color().setRGB(...environment.backgroundColor, THREE.LinearSRGBColorSpace);
     scene.add(gltf.scene);
     if (environment.ambientIntensity > 0) {
@@ -885,7 +1144,11 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         applyLightingToScene(scene, update);
         renderer.toneMapping = readToneMapping(update.environment.toneMapping);
         renderer.toneMappingExposure = update.environment.exposure ?? 1;
-        if ((update.environment.preset ?? "custom") !== "custom" && renderer instanceof THREE.WebGLRenderer) {
+        if (update.environment.environmentIntensity !== undefined) {
+          scene.environmentIntensity = update.environment.environmentIntensity;
+        }
+        if (update.environment.rotationY !== undefined) scene.environmentRotation.y = update.environment.rotationY;
+        if (shouldUseImageBasedLighting(update.environment) && renderer instanceof THREE.WebGLRenderer) {
           const generator = new THREE.PMREMGenerator(renderer);
           const texture = generator.fromScene(new RoomEnvironment(), 0.04).texture;
           if (scene.environment && scene.environment !== texture) scene.environment.dispose();
@@ -935,6 +1198,33 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     renderer.dispose();
     if (error instanceof RuntimeError) throw error;
     throw new RuntimeError("GLR1002", `Scene '${options.sceneUrl}' could not be loaded.`, error);
+  }
+}
+
+async function createEnvironmentTexture(
+  renderer: ExperienceRenderer,
+  environment: EnvironmentSettings,
+  resolveAssetUrl?: AssetUrlResolver,
+): Promise<THREE.Texture | null> {
+  if (!(renderer instanceof THREE.WebGLRenderer)) return null;
+  const useRoomFallback = shouldUseImageBasedLighting(environment);
+  const hdriUrl = environment.hdri && resolveAssetUrl ? resolveAssetUrl(environment.hdri) : undefined;
+  if (!hdriUrl && !useRoomFallback) return null;
+  const generator = new THREE.PMREMGenerator(renderer);
+  try {
+    if (hdriUrl) {
+      try {
+        const equirect = await new RGBELoader().loadAsync(hdriUrl);
+        const target = generator.fromEquirectangular(equirect);
+        equirect.dispose();
+        return target.texture;
+      } catch {
+        return useRoomFallback ? generator.fromScene(new RoomEnvironment(), 0.04).texture : null;
+      }
+    }
+    return useRoomFallback ? generator.fromScene(new RoomEnvironment(), 0.04).texture : null;
+  } finally {
+    generator.dispose();
   }
 }
 
