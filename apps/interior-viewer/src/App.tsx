@@ -31,6 +31,18 @@ const CAMERA_OPTIONS = [
   { value: "camera-plan", label: "Orthographic plan" },
 ];
 
+const ASPECT_OPTIONS = [
+  { value: "auto", label: "Auto", frameClass: "" },
+  { value: "16:9", label: "16:9", frameClass: " aspect-16x9" },
+  { value: "9:16", label: "9:16", frameClass: " aspect-9x16" },
+  { value: "2.39:1", label: "2.39:1", frameClass: " aspect-239x100" },
+] as const;
+type AspectOption = (typeof ASPECT_OPTIONS)[number]["value"];
+interface ClipInfo {
+  id: string;
+  duration: number;
+}
+
 function readBackendPreference(): BackendPreference | undefined {
   const value = new URLSearchParams(window.location.search).get("backend");
   return value === "webgl2" || value === "webgpu" ? value : undefined;
@@ -79,6 +91,11 @@ export function App() {
   const [bookmarks, setBookmarks] = useState<CameraBookmark[]>([]);
   const [section, setSection] = useState<SectionState>(DEFAULT_SECTION);
   const [measureResult, setMeasureResult] = useState<MeasureResult | null>(null);
+  const [aspect, setAspect] = useState<AspectOption>("auto");
+  const [clips, setClips] = useState<ClipInfo[]>([]);
+  const [activeClip, setActiveClip] = useState<string | null>(null);
+  const [clipPlaying, setClipPlaying] = useState(false);
+  const [clipTime, setClipTime] = useState(0);
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
   bookmarksRef.current = bookmarks;
@@ -92,6 +109,10 @@ export function App() {
     setRuntimeError(null);
     setBackend(null);
     setFallbackReason(null);
+    setClips([]);
+    setActiveClip(null);
+    setClipPlaying(false);
+    setClipTime(0);
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
     const backendPreference = readBackendPreference();
@@ -136,6 +157,7 @@ export function App() {
         setBackend(instance.backend);
         setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
+        setClips(instance.animation.listClips());
         postToHost({
           type: "viewer-ready",
           backend: instance.backend,
@@ -277,6 +299,59 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [embedMode]);
 
+  useEffect(() => {
+    if (!activeClip) return;
+    const timer = window.setInterval(() => {
+      const animation = experience.current?.animation;
+      if (!animation || animation.currentClip !== activeClip) return;
+      setClipTime(animation.time);
+      setClipPlaying(!animation.isPaused);
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [activeClip]);
+
+  const selectClip = (next: string | null) => {
+    const animation = experience.current?.animation;
+    setActiveClip(next);
+    setClipPlaying(false);
+    setClipTime(0);
+    if (!animation) return;
+    if (!next) {
+      animation.stop();
+      return;
+    }
+    // Load the clip paused at its first frame so scrubbing works before playback starts.
+    animation.playClip(next, { loop: true });
+    animation.pause();
+  };
+  const playActiveClip = () => {
+    const animation = experience.current?.animation;
+    if (!animation || !activeClip) return;
+    if (animation.currentClip === activeClip) animation.resume();
+    else animation.playClip(activeClip, { loop: true });
+    setClipPlaying(true);
+  };
+  const pauseActiveClip = () => {
+    experience.current?.animation.pause();
+    setClipPlaying(false);
+  };
+  const stopActiveClip = () => {
+    experience.current?.animation.stop();
+    setClipPlaying(false);
+    setClipTime(0);
+  };
+  const seekActiveClip = (time: number) => {
+    const animation = experience.current?.animation;
+    if (!animation || !activeClip) return;
+    if (animation.currentClip !== activeClip) {
+      animation.playClip(activeClip, { loop: true });
+      animation.pause();
+      setClipPlaying(false);
+    }
+    animation.seek(time);
+    setClipTime(time);
+  };
+
   const handleRetry = () => {
     void refetch();
     setReloadKey((value) => value + 1);
@@ -284,6 +359,8 @@ export function App() {
 
   const manifestError = error ? "GLR1010" : null;
   const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
+  const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
+  const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
 
   return (
     <div className={`app-shell${driftMode ? " drift-mode" : ""}${embedMode ? " embed-mode" : ""}`}>
@@ -357,6 +434,63 @@ export function App() {
           </div>
         </section>
 
+        <section className="field-group">
+          <div className="field-label"><span>Aspect frame</span><span className="mono">DIRECTOR</span></div>
+          <div className="quality-grid aspect-grid" role="group" aria-label="Aspect frame">
+            {ASPECT_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`quality-button ${aspect === option.value ? "is-active" : ""}`}
+                aria-pressed={aspect === option.value}
+                onClick={() => setAspect(option.value)}
+                data-testid={`aspect-${option.value}`}
+              >
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+          {clips.length === 0 ? (
+            <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>
+          ) : (
+            <>
+              <select
+                id="clip-select"
+                className="select"
+                value={activeClip ?? ""}
+                onChange={(event) => selectClip(event.target.value || null)}
+                aria-label="Animation clip"
+                data-testid="clip-select"
+              >
+                <option value="">Select clip</option>
+                {clips.map((clip) => (
+                  <option key={clip.id} value={clip.id}>{clip.id} ({clip.duration.toFixed(2)}s)</option>
+                ))}
+              </select>
+              {activeClip && (
+                <div className="director-transport">
+                  <button type="button" className="tool-button" data-testid="clip-toggle" onClick={() => (clipPlaying ? pauseActiveClip() : playActiveClip())}>
+                    {clipPlaying ? "PAUSE" : "PLAY"}
+                  </button>
+                  <button type="button" className="tool-button" data-testid="clip-stop" onClick={stopActiveClip}>STOP</button>
+                  <input
+                    className="tool-range"
+                    data-testid="clip-seek"
+                    type="range"
+                    min={0}
+                    max={clipDuration}
+                    step={0.01}
+                    value={Math.max(0, Math.min(clipTime, clipDuration))}
+                    onChange={(event) => seekActiveClip(Number(event.target.value))}
+                    aria-label="Clip time"
+                  />
+                  <span className="tool-readout" data-testid="clip-time">{clipTime.toFixed(2)}s</span>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
         <div className="rule" />
         <p className="note">DRAG TO ORBIT · SCROLL TO DOLLY<br />All geometry originates in code. No asset was placed by hand.</p>
         {fallbackReason && (
@@ -365,7 +499,7 @@ export function App() {
         <p className="version">runtime 0.5.0 / schema 1</p>
       </aside>
 
-      <main className="viewport-shell">
+      <main className={`viewport-shell${frameClass}`} data-testid="viewport-shell" data-aspect={aspect}>
         {toolsMode && (
           <ViewportTools
             experience={experience.current}

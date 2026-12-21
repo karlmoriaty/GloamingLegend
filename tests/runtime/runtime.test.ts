@@ -379,6 +379,26 @@ describe("AnimationController", () => {
     expect(controller.clipNames).toEqual(["idle", "walk"]);
     expect(new AnimationController(new THREE.Group(), []).clipNames).toEqual([]);
   });
+
+  it("reports clip durations and pause state for director controls", () => {
+    const controller = new AnimationController(new THREE.Group(), [
+      new THREE.AnimationClip("idle", 1, []),
+      new THREE.AnimationClip("walk", 2, []),
+    ]);
+    expect(controller.listClips()).toEqual([{ id: "idle", duration: 1 }, { id: "walk", duration: 2 }]);
+    expect(controller.duration).toBe(0);
+    expect(controller.isPaused).toBe(false);
+    expect(controller.playClip("walk")).toBe(true);
+    expect(controller.duration).toBe(2);
+    expect(controller.isPaused).toBe(false);
+    controller.pause();
+    expect(controller.isPaused).toBe(true);
+    controller.resume();
+    expect(controller.isPaused).toBe(false);
+    controller.stop();
+    expect(controller.duration).toBe(0);
+    expect(controller.listClips()).toHaveLength(2);
+  });
 });
 
 describe("applyLightingToScene", () => {
