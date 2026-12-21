@@ -10,6 +10,7 @@ import {
   readEnvironment,
   readMaterialExtensions,
   readToneMapping,
+  resolvePostSettings,
   RuntimeError,
   selectRenderer,
   shouldUseImageBasedLighting,
@@ -188,6 +189,42 @@ describe("schema v2 environment and materials", () => {
     await applyMaterialExtensions(plainMesh);
     expect(plainMesh.material).toBe(plain);
     expect((plainMesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(2);
+  });
+});
+
+describe("resolvePostSettings", () => {
+  const fullPost = {
+    bloom: { threshold: 0.8, strength: 0.35, radius: 0.4 },
+    ao: { enabled: true, radius: 0.25, intensity: 1 },
+    dof: { enabled: true, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 },
+    smaa: true,
+    vignette: 0.2,
+    grain: 0.1,
+  };
+
+  it("disables post when absent or on low quality", () => {
+    expect(resolvePostSettings({ post: undefined }, "high")).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
+    expect(resolvePostSettings({ post: fullPost }, "low")).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
+  });
+
+  it("keeps bloom, SMAA, vignette and grain on medium while dropping AO and DOF", () => {
+    const medium = resolvePostSettings({ post: fullPost }, "medium");
+    expect(medium).toEqual({ enabled: true, bloom: fullPost.bloom, smaa: true, vignette: 0.2, grain: 0.1 });
+    expect(medium.ao).toBeUndefined();
+    expect(medium.dof).toBeUndefined();
+  });
+
+  it("enables configured AO and DOF passes on high", () => {
+    const high = resolvePostSettings({ post: fullPost }, "high");
+    expect(high.enabled).toBe(true);
+    expect(high.ao).toEqual(fullPost.ao);
+    expect(high.dof).toEqual(fullPost.dof);
+    const disabled = resolvePostSettings(
+      { post: { ...fullPost, ao: { ...fullPost.ao, enabled: false }, dof: { ...fullPost.dof, enabled: false } } },
+      "high",
+    );
+    expect(disabled.ao).toBeUndefined();
+    expect(disabled.dof).toBeUndefined();
   });
 });
 

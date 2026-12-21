@@ -7,6 +7,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
+import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import {
   createViewportController,
   type MeasureResult,
@@ -275,6 +283,39 @@ export function readMaterialExtensions(material: THREE.Material): MaterialExtens
     if (Object.keys(textures).length > 0) result.textures = textures;
   }
   return result;
+}
+
+export interface ResolvedPostSettings {
+  enabled: boolean;
+  bloom?: BloomSettings;
+  ao?: AmbientOcclusionSettings;
+  dof?: DepthOfFieldSettings;
+  smaa: boolean;
+  vignette: number;
+  grain: number;
+}
+
+/**
+ * Resolves which post-processing passes run for a scene environment and quality tier.
+ * Low quality disables the chain; medium keeps bloom/SMAA/vignette/grain and drops AO/DOF.
+ */
+export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post">, quality: QualityTier): ResolvedPostSettings {
+  const post = environment.post;
+  if (!post || quality === "low") {
+    return { enabled: false, smaa: false, vignette: 0, grain: 0 };
+  }
+  const resolved: ResolvedPostSettings = {
+    enabled: true,
+    smaa: post.smaa,
+    vignette: post.vignette,
+    grain: post.grain,
+  };
+  if (post.bloom) resolved.bloom = { ...post.bloom };
+  if (quality !== "medium") {
+    if (post.ao?.enabled) resolved.ao = { ...post.ao };
+    if (post.dof?.enabled) resolved.dof = { ...post.dof };
+  }
+  return resolved;
 }
 
 export interface ResolvedQualitySettings {
@@ -686,6 +727,114 @@ export function chooseCamera(root: THREE.Object3D, requestedId?: string): THREE.
   return selected.camera;
 }
 
+interface PostPipeline {
+  render(deltaSeconds: number): void;
+  setSize(width: number, height: number): void;
+  setPixelRatio(pixelRatio: number): void;
+  dispose(): void;
+}
+
+const VignetteGrainShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    intensity: { value: 0 },
+    grain: { value: 0 },
+    time: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float intensity;
+    uniform float grain;
+    uniform float time;
+    varying vec2 vUv;
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453);
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float dist = length(vUv - 0.5);
+      float vignette = smoothstep(0.85, 0.35, dist);
+      color.rgb *= mix(1.0, vignette, clamp(intensity, 0.0, 1.0));
+      float noise = hash(vUv * vec2(1920.0, 1080.0)) - 0.5;
+      color.rgb += noise * grain;
+      gl_FragColor = color;
+    }
+  `,
+};
+
+/**
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> SSAO -> Bokeh -> Bloom -> Vignette/Grain -> SMAA -> OutputPass.
+ * Returns null when post is absent/disabled or quality is low. WebGPU keeps the direct render path.
+ */
+function createPostPipeline(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  environment: EnvironmentSettings,
+  quality: QualityTier,
+): PostPipeline | null {
+  const settings = resolvePostSettings(environment, quality);
+  if (!settings.enabled) return null;
+  const width = Math.max(1, renderer.domElement.width);
+  const height = Math.max(1, renderer.domElement.height);
+  const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.addPass(new RenderPass(scene, camera));
+  if (settings.ao) {
+    const ssao = new SSAOPass(scene, camera, width, height);
+    ssao.kernelRadius = Math.max(0.05, settings.ao.radius * 8);
+    ssao.minDistance = 0.0005;
+    ssao.maxDistance = Math.max(0.01, settings.ao.intensity * 0.1);
+    composer.addPass(ssao);
+  }
+  if (settings.dof) {
+    const bokeh = new BokehPass(scene, camera, {
+      focus: Math.max(0.01, settings.dof.focusDistance),
+      aperture: settings.dof.aperture,
+      maxblur: 0.01,
+    });
+    composer.addPass(bokeh);
+  }
+  if (settings.bloom && settings.bloom.strength > 0) {
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), settings.bloom.strength, settings.bloom.radius, settings.bloom.threshold));
+  }
+  const vignetteGrain = new ShaderPass(VignetteGrainShader);
+  const uniforms = vignetteGrain.uniforms as {
+    intensity: { value: number };
+    grain: { value: number };
+    time: { value: number };
+  };
+  uniforms.intensity.value = settings.vignette;
+  uniforms.grain.value = settings.grain;
+  if (settings.vignette > 0 || settings.grain > 0) composer.addPass(vignetteGrain);
+  if (settings.smaa) composer.addPass(new SMAAPass());
+  composer.addPass(new OutputPass());
+  let elapsed = 0;
+  return {
+    render(deltaSeconds: number) {
+      elapsed += deltaSeconds;
+      uniforms.time.value = elapsed;
+      composer.render();
+    },
+    setSize(nextWidth: number, nextHeight: number) {
+      composer.setSize(Math.max(1, nextWidth), Math.max(1, nextHeight));
+    },
+    setPixelRatio(pixelRatio: number) {
+      composer.setPixelRatio(pixelRatio);
+    },
+    dispose() {
+      composer.dispose();
+    },
+  };
+}
+
 export async function createExperience(options: CreateExperienceOptions): Promise<Experience> {
   const firstFrameStarted = performance.now();
   if (!options.container) throw new RuntimeError("GLR1003", "A container element is required.");
@@ -716,6 +865,8 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   let disposed = false;
   let controls: OrbitControls | null = null;
   let resizeObserver: ResizeObserver | null = null;
+  const postState: { pipeline: PostPipeline | null } = { pipeline: null };
+  let currentQuality: QualityTier = quality;
   let camera: THREE.Camera;
 
   try {
@@ -939,11 +1090,25 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     };
     canvas.addEventListener("webglcontextlost", contextLost);
 
+    const rebuildPostPipeline = () => {
+      postState.pipeline?.dispose();
+      postState.pipeline = null;
+      if (renderer instanceof THREE.WebGLRenderer) {
+        postState.pipeline = createPostPipeline(renderer, scene, camera, environment, currentQuality);
+        renderer.info.autoReset = postState.pipeline === null;
+        if (postState.pipeline) {
+          postState.pipeline.setPixelRatio(dpr());
+          postState.pipeline.setSize(options.container.clientWidth, options.container.clientHeight);
+        }
+      }
+    };
     const resize = () => {
       const width = Math.max(1, options.container.clientWidth);
       const height = Math.max(1, options.container.clientHeight);
       renderer.setPixelRatio(dpr());
       renderer.setSize(width, height, false);
+      postState.pipeline?.setPixelRatio(dpr());
+      postState.pipeline?.setSize(width, height);
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
@@ -951,10 +1116,18 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     };
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(options.container);
+    rebuildPostPipeline();
 
     let lastTime = 0;
     const frameTimes: number[] = [];
-    let currentQuality = quality;
+    const renderFrame = (deltaSeconds: number) => {
+      if (postState.pipeline) {
+        if (renderer instanceof THREE.WebGLRenderer) renderer.info.reset();
+        postState.pipeline.render(deltaSeconds);
+      } else {
+        renderer.render(scene, camera);
+      }
+    };
     const renderLoop = () => {
       if (disposed) return;
       const now = performance.now();
@@ -967,7 +1140,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       lastTime = now;
       if (!playing) controls?.update();
       for (const entry of selectionHelpers) entry.helper.update();
-      renderer.render(scene, camera);
+      renderFrame(deltaSeconds);
     };
     renderer.setAnimationLoop(renderLoop);
 
@@ -1137,6 +1310,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, nextSettings.maxDpr));
         if (renderer.shadowMap) renderer.shadowMap.enabled = nextSettings.shadows;
         applyShadows(scene, nextSettings.shadows);
+        rebuildPostPipeline();
         resize();
       },
       applyLighting(update) {
@@ -1180,13 +1354,16 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         canvas.removeEventListener("pointercancel", endLook);
         canvas.removeEventListener("contextmenu", preventContextMenu);
         canvas.removeEventListener("webglcontextlost", contextLost);
+        postState.pipeline?.dispose();
+        postState.pipeline = null;
+        if (renderer instanceof THREE.WebGLRenderer) renderer.info.autoReset = true;
         disposeScene(scene);
         renderer.dispose();
         canvas.remove();
       },
     };
 
-    renderer.render(scene, camera);
+    renderFrame(0);
     firstFrameMs = performance.now() - firstFrameStarted;
     options.onReady?.(experience);
     return experience;
@@ -1194,6 +1371,9 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     disposed = true;
     resizeObserver?.disconnect();
     controls?.dispose();
+    postState.pipeline?.dispose();
+    postState.pipeline = null;
+    if (renderer instanceof THREE.WebGLRenderer) renderer.info.autoReset = true;
     canvas.remove();
     renderer.dispose();
     if (error instanceof RuntimeError) throw error;
