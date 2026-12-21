@@ -256,11 +256,16 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px s
 .log-level { color: var(--muted); }
 .log-line.is-warn .log-level, .log-line.is-warn .log-text { color: var(--amber); }
 .log-line.is-error .log-level, .log-line.is-error .log-text { color: var(--danger); }
-.timeline-view { display: flex; flex-direction: column; gap: 6px; height: 100%; }
-.timeline-ruler { display: flex; justify-content: space-between; padding: 2px 0 4px 78px; font: 8px var(--mono); color: var(--faint); border-bottom: 1px solid var(--line); }
-.timeline-tracks { display: flex; flex-direction: column; gap: 4px; }
-.timeline-track { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 10px; color: var(--muted); }
-.timeline-lane { height: 16px; border: 1px solid var(--line); background: repeating-linear-gradient(90deg, rgba(233, 229, 218, 0.05) 0 1px, transparent 1px 64px); }
+.timeline-view { display: flex; flex-direction: column; gap: 10px; height: 100%; overflow-y: auto; }
+.timeline-clip { padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.timeline-clip:last-child { border-bottom: 0; }
+.timeline-clip-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 3px; }
+.timeline-clip-head strong { font-size: 11px; font-weight: 600; }
+.timeline-ruler { display: flex; justify-content: space-between; padding: 2px 0 4px 170px; font: 8px var(--mono); color: var(--faint); border-bottom: 1px solid var(--line); }
+.timeline-track { display: grid; grid-template-columns: 162px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 4px; }
+.timeline-track-name { font: 9px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-lane { position: relative; height: 16px; border: 1px solid var(--line); background: repeating-linear-gradient(90deg, rgba(233, 229, 218, 0.05) 0 1px, transparent 1px 64px); }
+.timeline-key { position: absolute; top: 50%; width: 7px; height: 7px; background: var(--amber); transform: translate(-50%, -50%) rotate(45deg); }
 .blender-view { display: flex; flex-direction: column; gap: 8px; }
 .blender-head { display: flex; flex-direction: column; gap: 2px; }
 .blender-head strong { font-size: 12px; }

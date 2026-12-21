@@ -444,17 +444,19 @@ jobs:
           }
           Get-Content $log
 
-      - name: Desktop workbench smoke (M10-B)
+      - name: Desktop workbench smoke (M10)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force artifacts/m10 | Out-Null
+          New-Item -ItemType Directory -Force artifacts/m10/workbench-scene | Out-Null
+          Copy-Item samples/InteriorScene/interior.scene.cs artifacts/m10/workbench-scene/
+          Copy-Item samples/InteriorScene/interior.scene.designer.cs artifacts/m10/workbench-scene/
           $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
           $log = "artifacts/m10/workbench-smoke.log"
           $process = Start-Process -FilePath $exe -ArgumentList @(
-            "--scene", "samples/InteriorScene/interior.scene.cs",
+            "--scene", "artifacts/m10/workbench-scene/interior.scene.cs",
             "--output", "artifacts/m10/workbench-preview/interior.glb",
             "--model-output", "artifacts/m10/workbench-preview/interior.model.json",
-            "--workbench-smoke", "--smoke-log", $log
+            "--workbench-save-smoke", "--smoke-log", $log
           ) -PassThru
           if (-not $process.WaitForExit(150000)) {
             $process.Kill()
@@ -463,6 +465,9 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Desktop workbench smoke failed with exit code $($process.ExitCode)." }
           if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS workbench ready")) {
             throw "Desktop workbench smoke did not report PASS workbench ready."
+          }
+          if ((Get-Content $log) -notmatch "saveVerified=True") {
+            throw "Desktop workbench smoke did not verify the Designer save path."
           }
           Get-Content $log
 

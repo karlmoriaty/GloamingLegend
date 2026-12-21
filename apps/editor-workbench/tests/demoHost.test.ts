@@ -50,6 +50,11 @@ describe("DemoHost", () => {
     expect(snapshot.selection).toBeNull();
     expect(snapshot.materials.map((material) => material.id)).toEqual(["mat-floor", "mat-wall", "mat-wood"]);
     expect(snapshot.world.toneMapping).toBe("linear");
+    expect(snapshot.animations).toHaveLength(1);
+    expect(snapshot.animations[0]).toMatchObject({ id: "lamp-pulse", name: "Lamp pulse", duration: 4 });
+    expect(snapshot.animations[0].tracks[0].nodeId).toBe("lamp");
+    expect(snapshot.animations[0].tracks[0].keyframes).toHaveLength(3);
+    expect(snapshot.problems).toEqual([]);
     expect(snapshot.history).toMatchObject({ undoCount: 0, redoCount: 0, dirty: false, canUndo: false, canRedo: false });
     const ids = flattenIds(snapshot.tree);
     expect(ids).toEqual(["room", "floor", "wall-back", "table", "lamp", "anchor-door", "sun", "camera-main"]);

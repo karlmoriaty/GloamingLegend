@@ -9,7 +9,40 @@ const store = useWorkbench();
 const ui = computed(() => store.state.ui);
 const snapshot = computed(() => store.state.snapshot);
 const logs = computed(() => ui.value.logs);
-const problems = computed(() => logs.value.filter((entry) => entry.level !== "info"));
+const animations = computed(() => snapshot.value?.animations ?? []);
+
+interface ProblemRow {
+  key: string;
+  level: string;
+  time: string;
+  label: string;
+  text: string;
+}
+
+const problems = computed<ProblemRow[]>(() => [
+  ...(snapshot.value?.problems ?? []).map((item, index) => ({
+    key: `diag-${index}`,
+    level: item.severity === "warning" ? "warn" : "error",
+    time: "scene",
+    label: item.code,
+    text: `${item.path ? `${item.path} · ` : ""}${item.message}`,
+  })),
+  ...logs.value
+    .filter((entry) => entry.level !== "info")
+    .map((entry) => ({
+      key: `log-${entry.id}`,
+      level: entry.level,
+      time: entry.time,
+      label: entry.level.toUpperCase(),
+      text: entry.text,
+    })),
+]);
+
+function keyframeLeft(time: number, duration: number): string {
+  if (!(duration > 0)) return "0%";
+  const percent = Math.min(100, Math.max(0, (time / duration) * 100));
+  return `${percent}%`;
+}
 
 const tabs: Array<{ id: BottomTabId; label: string }> = [
   { id: "content", label: "Content Drawer" },
@@ -95,16 +128,33 @@ function tabBadge(id: BottomTabId): number | null {
       </div>
 
       <div v-else-if="ui.bottomTab === 'timeline'" class="timeline-view" data-testid="timeline-view">
-        <div class="timeline-ruler" aria-hidden="true">
-          <span v-for="tick in 9" :key="tick">{{ ((tick - 1) * 0.5).toFixed(1) }}s</span>
-        </div>
-        <div class="timeline-tracks" aria-hidden="true">
-          <div v-for="name in ['相机', '灯光', '物体', '事件']" :key="name" class="timeline-track">
-            <span>{{ name }}</span>
-            <div class="timeline-lane"></div>
-          </div>
-        </div>
-        <p class="hint-text">时间线数据（SceneDocument.Animations）与 4 轨编辑将在 M10-B 接入；当前显示空轨道。</p>
+        <template v-if="animations.length > 0">
+          <section v-for="clip in animations" :key="clip.id" class="timeline-clip" :data-testid="`timeline-clip-${clip.id}`">
+            <header class="timeline-clip-head">
+              <strong>{{ clip.name }}</strong>
+              <span class="mono">{{ clip.id }} · {{ clip.duration.toFixed(2) }}s · {{ clip.tracks.length }} 轨 · {{ clip.tracks.reduce((total, track) => total + track.keyframes.length, 0) }} 关键帧</span>
+            </header>
+            <div class="timeline-ruler" aria-hidden="true">
+              <span>0.0s</span>
+              <span>{{ (clip.duration / 2).toFixed(1) }}s</span>
+              <span>{{ clip.duration.toFixed(1) }}s</span>
+            </div>
+            <div v-for="(track, trackIndex) in clip.tracks" :key="`${clip.id}-${trackIndex}`" class="timeline-track">
+              <span class="timeline-track-name">{{ track.nodeId }} · {{ track.property }}</span>
+              <div class="timeline-lane">
+                <span
+                  v-for="(keyframe, keyframeIndex) in track.keyframes"
+                  :key="keyframeIndex"
+                  class="timeline-key"
+                  :data-testid="`timeline-key-${clip.id}-${trackIndex}-${keyframeIndex}`"
+                  :style="{ left: keyframeLeft(keyframe.time, clip.duration) }"
+                  :title="`${keyframe.time}s · [${keyframe.value.join(', ')}]`"
+                ></span>
+              </div>
+            </div>
+          </section>
+        </template>
+        <p v-else class="panel-empty" data-testid="timeline-empty">当前场景没有动画片段（SceneDocument.Animations 为空）。</p>
       </div>
 
       <div v-else-if="ui.bottomTab === 'blender'" class="blender-view" data-testid="blender-view">
@@ -123,9 +173,9 @@ function tabBadge(id: BottomTabId): number | null {
 
       <div v-else class="problems-view" data-testid="problems-view">
         <ol class="log-list">
-          <li v-for="entry in problems" :key="entry.id" class="log-line" :class="`is-${entry.level}`">
+          <li v-for="entry in problems" :key="entry.key" class="log-line" :class="`is-${entry.level}`">
             <span class="log-time">{{ entry.time }}</span>
-            <span class="log-level">{{ entry.level.toUpperCase() }}</span>
+            <span class="log-level">{{ entry.label }}</span>
             <span class="log-text">{{ entry.text }}</span>
           </li>
           <li v-if="problems.length === 0" class="panel-empty">没有发现问题</li>

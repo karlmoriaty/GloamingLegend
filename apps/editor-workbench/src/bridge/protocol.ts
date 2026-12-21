@@ -133,6 +133,31 @@ export interface SceneSummaryDto {
   schemaVersion: number;
 }
 
+export interface AnimationKeyframeDto {
+  time: number;
+  value: number[];
+}
+
+export interface AnimationTrackDto {
+  nodeId: string;
+  property: "translation" | "rotation" | "scale" | string;
+  keyframes: AnimationKeyframeDto[];
+}
+
+export interface AnimationClipDto {
+  id: string;
+  name: string;
+  duration: number;
+  tracks: AnimationTrackDto[];
+}
+
+export interface ProblemDto {
+  code: string;
+  severity: string;
+  path: string;
+  message: string;
+}
+
 export interface WorkbenchSnapshot {
   protocolVersion: number;
   scene: SceneSummaryDto;
@@ -140,6 +165,8 @@ export interface WorkbenchSnapshot {
   nodeCount: number;
   materials: MaterialDto[];
   world: WorldSettingsDto;
+  animations: AnimationClipDto[];
+  problems: ProblemDto[];
   selection: SelectionDto | null;
   history: HistoryDto;
 }

@@ -226,6 +226,10 @@ public sealed class WorkbenchBridge
             : document.Nodes.FirstOrDefault(node => string.Equals(node.Id, _selectedNodeId, StringComparison.Ordinal));
         var tree = SceneTreeBuilder.Build(document).Select(ToTreeNodeDto).ToList();
         var materials = document.Materials.Select(ToMaterialDto).ToList();
+        var animations = document.Animations.Select(ToAnimationClipDto).ToList();
+        var problems = SceneValidator.Validate(document).Diagnostics
+            .Select(item => new WorkbenchProblemDto(item.Code, KindText(item.Severity), item.Path ?? string.Empty, item.Message))
+            .ToList();
         var current = ComputeDocumentJson();
         var dirty = current is null || !string.Equals(current, _savedJson, StringComparison.Ordinal);
         var history = new WorkbenchHistoryDto(
@@ -242,6 +246,8 @@ public sealed class WorkbenchBridge
             document.Nodes.Count,
             materials,
             ToWorldDto(document.Environment),
+            animations,
+            problems,
             selected is null ? null : BuildSelection(document, selected),
             history);
     }
@@ -259,7 +265,7 @@ public sealed class WorkbenchBridge
         {
             return SceneJsonSerializer.Serialize(_store.Document);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or NotSupportedException or SceneValidationException)
         {
             return null;
         }
@@ -329,6 +335,18 @@ public sealed class WorkbenchBridge
             KindText(node.Kind),
             node.Opaque,
             node.Children.Select(ToTreeNodeDto).ToList());
+    }
+
+    private static WorkbenchAnimationClipDto ToAnimationClipDto(AnimationClip clip)
+    {
+        return new WorkbenchAnimationClipDto(
+            clip.Id,
+            clip.Name,
+            clip.Duration,
+            clip.Tracks.Select(track => new WorkbenchAnimationTrackDto(
+                track.NodeId,
+                KindText(track.Property),
+                track.Keyframes.Select(keyframe => new WorkbenchAnimationKeyframeDto(keyframe.Time, keyframe.Value.ToArray())).ToList())).ToList());
     }
 
     private static WorkbenchMaterialDto ToMaterialDto(Material material)

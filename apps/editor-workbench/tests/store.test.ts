@@ -24,6 +24,9 @@ describe("workbench store", () => {
     expect(store.state.ui.demo).toBe(true);
     expect(store.state.hello?.protocolVersion).toBe(1);
     expect(store.state.snapshot?.nodeCount).toBe(8);
+    expect(store.state.snapshot?.animations.length).toBe(1);
+    expect(store.state.snapshot?.animations[0].id).toBe("lamp-pulse");
+    expect(store.state.snapshot?.problems).toEqual([]);
     expect(store.state.ui.logs.some((entry) => entry.text.includes("工作台已连接"))).toBe(true);
     store.dispose();
   });

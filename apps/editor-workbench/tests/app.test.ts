@@ -147,7 +147,12 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="output-log"]').text()).toContain("工作台已连接");
 
     await wrapper.find('[data-testid="tab-timeline"]').trigger("click");
-    expect(wrapper.find('[data-testid="timeline-view"]').text()).toContain("时间线");
+    const timeline = wrapper.find('[data-testid="timeline-view"]');
+    expect(timeline.text()).toContain("Lamp pulse");
+    expect(timeline.text()).toContain("lamp-pulse");
+    expect(timeline.text()).toContain("lamp · translation");
+    expect(wrapper.findAll('.timeline-key')).toHaveLength(3);
+    expect(wrapper.find('[data-testid="timeline-empty"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="tab-blender"]').trigger("click");
     expect(wrapper.find('[data-testid="blender-view"]').text()).toContain("Blender 基线 4.5 LTS");

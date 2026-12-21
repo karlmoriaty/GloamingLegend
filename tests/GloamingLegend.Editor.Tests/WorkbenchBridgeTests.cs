@@ -65,6 +65,56 @@ public sealed class WorkbenchBridgeTests
         Assert.False(history.GetProperty("dirty").GetBoolean());
         Assert.False(history.GetProperty("canUndo").GetBoolean());
         Assert.Equal(EditorCommandBus.Capacity, history.GetProperty("capacity").GetInt32());
+
+        var animations = snapshot.GetProperty("animations");
+        Assert.Equal(1, animations.GetArrayLength());
+        var clip = animations[0];
+        Assert.Equal("lamp-pulse", clip.GetProperty("id").GetString());
+        Assert.Equal("Lamp pulse", clip.GetProperty("name").GetString());
+        Assert.Equal(4, clip.GetProperty("duration").GetDouble());
+        var track = clip.GetProperty("tracks")[0];
+        Assert.Equal("light", track.GetProperty("nodeId").GetString());
+        Assert.Equal("translation", track.GetProperty("property").GetString());
+        Assert.Equal(2, track.GetProperty("keyframes").GetArrayLength());
+        Assert.Equal([0, 1, 0], track.GetProperty("keyframes")[1].GetProperty("value").EnumerateArray().Select(item => item.GetDouble()));
+
+        var problems = snapshot.GetProperty("problems");
+        Assert.Equal(JsonValueKind.Array, problems.ValueKind);
+        Assert.Equal(0, problems.GetArrayLength());
+    }
+
+    [Fact]
+    public void SnapshotReportsValidationProblems()
+    {
+        var document = CreateScene();
+        document.Nodes = document.Nodes
+            .Select(node => node.Id == "room" ? CloneWithGhostMaterial(node) : node)
+            .ToList();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bridge = new WorkbenchBridge(store);
+        var problems = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}").GetProperty("problems");
+        Assert.True(problems.GetArrayLength() > 0);
+        var first = problems.EnumerateArray().First();
+        Assert.Equal("error", first.GetProperty("severity").GetString());
+        Assert.Contains("materialId", first.GetProperty("path").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(first.GetProperty("code").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(first.GetProperty("message").GetString()));
+    }
+
+    private static SceneNode CloneWithGhostMaterial(SceneNode node)
+    {
+        return new SceneNode
+        {
+            Id = node.Id,
+            Name = node.Name,
+            Kind = node.Kind,
+            ParentId = node.ParentId,
+            Transform = node.Transform,
+            Geometry = node.Geometry,
+            MaterialId = "ghost-material",
+            Opaque = node.Opaque,
+        };
     }
 
     [Fact]
@@ -376,6 +426,28 @@ public sealed class WorkbenchBridgeTests
                 new Material { Id = "linen", Name = "linen", Roughness = 1 },
             ],
             Environment = new EnvironmentSettings(),
+            Animations =
+            [
+                new AnimationClip
+                {
+                    Id = "lamp-pulse",
+                    Name = "Lamp pulse",
+                    Duration = 4,
+                    Tracks =
+                    [
+                        new AnimationTrack
+                        {
+                            NodeId = "light",
+                            Property = AnimationProperty.Translation,
+                            Keyframes =
+                            [
+                                new AnimationKeyframe { Time = 0, Value = [0, 0, 0] },
+                                new AnimationKeyframe { Time = 4, Value = [0, 1, 0] },
+                            ],
+                        },
+                    ],
+                },
+            ],
         };
     }
 }

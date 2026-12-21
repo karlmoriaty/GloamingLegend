@@ -1,6 +1,6 @@
-# M10 编辑器工作台 v2 契约 v0.1（M10-A / M10-B 已实现）
+# M10 编辑器工作台 v2 契约 v0.1（M10-A/B/C 完成，M10-D 收尾中）
 
-> 状态：**进行中** —— M10-A（前端工程骨架 + 消息桥）与 M10-B（Desktop 薄宿主接线 + 冒烟）已实现；M10-C–E 待做
+> 状态：**进行中** —— M10-A/B/C 已完成，M10-D 部分完成（默认已切工作台，旧壳功能迁移待续），阶段验收报告见 [M10-Acceptance-Report-v0.1](M10-Acceptance-Report-v0.1.md)
 > 上游：引擎改造方案 v0.1 §4.1、ADR-051（D22）、ADR-052（工作台消息桥）
 > 分支：`feat/m10-editor-workbench`
 > 估算：M10 全量 40–60 人天（方案 v0.1 切片表）
@@ -11,9 +11,9 @@
 | --- | --- | --- |
 | **M10-A** | `apps/editor-workbench`（Vue 3 + TS + Vite）骨架、桥接协议 v1、C# `WorkbenchBridge`、Editor 测试与前端测试 | **已完成**（2026-12-21） |
 | **M10-B** | Desktop 薄宿主接线：`--workbench` / `--workbench-smoke`、WebView2 加载工作台 + 双虚拟主机映射、桥接真实 `SceneDocumentStore` / 命令总线 / DesignerWriter 保存回调、`scene.loaded` 事件与视口重载 | **已完成**（2026-12-21，冒烟 PASS） |
-| M10-C | 面板完整化：视口同 DOM 评估、Timeline 数据、Content Drawer 资产拖入、Blender 作业 / Problems 真实数据、命令面板全量命令 | 待做 |
-| M10-D | 旧 M3–M5 编辑器测试迁移到新层并全绿；禁用入口清零；右键 / 拖拽 / 快捷键清单 100% | 待做 |
-| M10-E | 编辑器冒烟 PASS + 验收报告 `M10-Acceptance-Report-v0.1.md` | 待做 |
+| **M10-C** | 快照扩展 `animations` / `problems`（SceneValidator 诊断）；Timeline 面板渲染片段/轨道/关键帧；Problems 合并场景诊断与运行日志；DemoHost 增加演示片段；视口同 DOM 评估结论：M10 保留 iframe | **已完成**（2026-12-21） |
+| **M10-D** | 默认启动切到工作台，`--legacy-shell`/旧 smoke 参数保留 WPF 壳；`--workbench-save-smoke` 验证保存/撤销/重做全链路；M3–M5 旧冒烟在 legacy 模式回归全绿 | **部分完成**：默认切换与保存链路已完成；旧壳功能（快照中心/审计/Drift/NativeHost/Timeline 编辑）迁入工作台 UI 与旧壳移除待续 |
+| **M10-E** | 阶段验收报告 `M10-Acceptance-Report-v0.1.md`（列明完成项、证据与剩余项） | **已产出（阶段验收）**；M10 出口完整达成待 M10-D 收尾 |
 
 ## 1. 目标
 
@@ -56,10 +56,32 @@ WPF 退为薄宿主；现有命令总线、SceneDocument、快照、Designer 写
   CI 把工作台构建提前到 Desktop 构建之前，并新增 `Desktop workbench smoke (M10-B)` 步骤。
 - Desktop 测试新增 2 个（`--workbench` 参数解析、缺失资产报错），共 13/13。
 
+**做（M10-C / M10-D 本轮）**：
+
+- 快照新增 `animations`（clip / track / keyframe 只读投影）与 `problems`
+  （`SceneValidator.Validate(document)` 诊断列表）；桥接 `ComputeDocumentJson`
+  容忍非法文档（校验异常返回 null → 视为脏）并照常返回 `problems`。
+- Timeline 面板：渲染片段名/时长/轨数/关键帧数、每条轨道（`nodeId · property`）与
+  按时间比例定位的关键帧标记；无片段时显示空态。Problems 面板：合并场景诊断
+  （code/severity/path/message）与运行期 warn/error 日志；页签徽标同步计数。
+- DemoHost 增加 `lamp-pulse` 演示片段（lamp · translation，3 个关键帧）。
+- Desktop 默认启动进入工作台模式（无 legacy 参数时）；`--legacy-shell` 或任一旧
+  smoke 参数（`--smoke`/`--editor-smoke`/`--native-host-smoke`/`--drift-smoke`/
+  `--timeline-smoke`）回到 WPF 旧壳。
+- 新增 `--workbench-save-smoke`：在临时场景副本上走
+  Details 改名 → 断言脏 → 点保存（`DesignerWriter.Write` 写回 designer 文件并清脏）
+  → 断言文件含新名称 → 撤销（恢复原名且再次变脏）→ 重做（回到已保存状态且干净）。
+- 修复工作台冒烟定时器 250ms 重入（`_workbenchSmokeBusy` 互斥），避免并发 ticks
+  重复执行保存/撤销步骤。
+- 视口同 DOM 评估：保留 iframe 承载 `interior-viewer?embed=1`（跨虚拟主机同源策略
+  清晰、现有 viewer 不改动）；同 DOM 合并推迟到 M11 视口升级时再评估，理由记入验收报告。
+
 **不做（留待后续切片）**：
 
-- 不迁移 M3–M5 编辑器测试（M10-D），不清理旧 WPF 禁用入口（M10-D）；
-  旧 WPF 壳在非 `--workbench` 调用下仍为默认路径，直至 M10-D 切换默认并迁移测试。
+- 不把快照中心 / 审计 / Drift / NativeHost / Timeline 编辑迁入工作台 UI（M10-D 续做）；
+  不删除旧 WPF 壳代码（保留为 `--legacy-shell` 与旧冒烟兼容路径）。
+- 不新增 Playwright 交互清单 E2E（右键环视 / 拖拽 gizmo 由 runtime+viewer 单测与
+  M9-D E2E 覆盖；工作台内交互由 Vitest App 集成测试 + WebView2 真机冒烟覆盖）。
 - 不接入真实 CLI 构建 / 截图 / 快照中心 / Designer 写回 / Blender 作业（M10-B/C）。
 - 不修改 Scene Schema、GLB 字节、runtime 与 viewer 渲染输出。
 

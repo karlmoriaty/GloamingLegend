@@ -53,6 +53,10 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     （`workbench.gloaming.local`）与内嵌视口（`workbench-viewer.gloaming.local`），
     保存回调复用 `DesignerWriter.Write`；`LoadModel` 成功后 `MarkSaved()` 并推送
     `scene.loaded`。
+13. **快照扩展（M10-C）**：快照新增 `animations`（clip / track / keyframe 只读投影）
+    与 `problems`（`SceneValidator` 诊断）；工作台 Timeline 与 Problems 面板消费这些
+    字段，不新增写命令。Desktop 默认启动切到工作台（M10-D），旧 WPF 壳由
+    `--legacy-shell` 或旧 smoke 参数启用。
 
 ## 后果
 

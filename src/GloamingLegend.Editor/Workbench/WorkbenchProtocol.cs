@@ -109,6 +109,14 @@ public sealed record WorkbenchWorldDto(
 
 public sealed record WorkbenchHistoryDto(int UndoCount, int RedoCount, int Capacity, bool Dirty, bool CanUndo, bool CanRedo);
 
+public sealed record WorkbenchAnimationKeyframeDto(double Time, IReadOnlyList<double> Value);
+
+public sealed record WorkbenchAnimationTrackDto(string NodeId, string Property, IReadOnlyList<WorkbenchAnimationKeyframeDto> Keyframes);
+
+public sealed record WorkbenchAnimationClipDto(string Id, string Name, double Duration, IReadOnlyList<WorkbenchAnimationTrackDto> Tracks);
+
+public sealed record WorkbenchProblemDto(string Code, string Severity, string Path, string Message);
+
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,
     WorkbenchSceneDto Scene,
@@ -116,6 +124,8 @@ public sealed record WorkbenchSnapshotDto(
     int NodeCount,
     IReadOnlyList<WorkbenchMaterialDto> Materials,
     WorkbenchWorldDto World,
+    IReadOnlyList<WorkbenchAnimationClipDto> Animations,
+    IReadOnlyList<WorkbenchProblemDto> Problems,
     WorkbenchSelectionDto? Selection,
     WorkbenchHistoryDto History);
 

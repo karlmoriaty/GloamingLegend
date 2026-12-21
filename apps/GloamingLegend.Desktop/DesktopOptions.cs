@@ -15,6 +15,8 @@ public sealed record DesktopOptions
     public required string WorkbenchSourcePath { get; init; }
     public bool WorkbenchMode { get; init; }
     public bool WorkbenchSmoke { get; init; }
+    public bool WorkbenchSaveSmoke { get; init; }
+    public bool LegacyShell { get; init; }
     public bool SmokeTest { get; init; }
     public bool EditorSmokeTest { get; init; }
     public bool NativeHostSmoke { get; init; }
@@ -38,6 +40,8 @@ public sealed record DesktopOptions
         var timelineSmoke = false;
         var workbenchMode = false;
         var workbenchSmoke = false;
+        var workbenchSaveSmoke = false;
+        var legacyShell = false;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -79,6 +83,14 @@ public sealed record DesktopOptions
                     workbenchSmoke = true;
                     workbenchMode = true;
                     break;
+                case "--workbench-save-smoke":
+                    workbenchSaveSmoke = true;
+                    workbenchSmoke = true;
+                    workbenchMode = true;
+                    break;
+                case "--legacy-shell":
+                    legacyShell = true;
+                    break;
                 case "--workbench-dir":
                     workbenchDir = Next(args, ref index, "--workbench-dir");
                     break;
@@ -88,6 +100,11 @@ public sealed record DesktopOptions
                 default:
                     throw new ArgumentException($"Unknown option '{args[index]}'.");
             }
+        }
+
+        if (!workbenchMode && !legacyShell && !smoke && !editorSmoke && !nativeHostSmoke && !driftSmoke && !timelineSmoke)
+        {
+            workbenchMode = true;
         }
 
         var baseDirectory = AppContext.BaseDirectory;
@@ -132,6 +149,8 @@ public sealed record DesktopOptions
             WorkbenchSourcePath = workbench,
             WorkbenchMode = workbenchMode,
             WorkbenchSmoke = workbenchSmoke,
+            WorkbenchSaveSmoke = workbenchSaveSmoke,
+            LegacyShell = legacyShell,
             SmokeTest = smoke,
             EditorSmokeTest = editorSmoke,
             NativeHostSmoke = nativeHostSmoke,

@@ -5,6 +5,7 @@ import {
   ErrorCodes,
   WORKBENCH_PROTOCOL_VERSION,
   type AlphaMode,
+  type AnimationClipDto,
   type CameraDto,
   type CameraKind,
   type GeometryDto,
@@ -43,6 +44,7 @@ interface DemoDocument {
   nodes: DemoNode[];
   materials: MaterialDto[];
   world: WorldSettingsDto;
+  animations: AnimationClipDto[];
 }
 
 class HostError extends Error {
@@ -253,6 +255,24 @@ function createInitialDocument(): DemoDocument {
       exposure: 1,
       preset: "custom",
     },
+    animations: [
+      {
+        id: "lamp-pulse",
+        name: "Lamp pulse",
+        duration: 4,
+        tracks: [
+          {
+            nodeId: "lamp",
+            property: "translation",
+            keyframes: [
+              { time: 0, value: [0, 2.2, 0.2] },
+              { time: 2, value: [0, 2.35, 0.2] },
+              { time: 4, value: [0, 2.2, 0.2] },
+            ],
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -691,6 +711,8 @@ export class DemoHost {
       nodeCount: document.nodes.length,
       materials: clone(document.materials),
       world: clone(document.world),
+      animations: clone(document.animations),
+      problems: [],
       selection: selected ? buildSelection(document, selected) : null,
       history: {
         undoCount: this.undoStack.length,

@@ -128,6 +128,9 @@
 - CI 新增 Editor workbench typecheck / test / build 步骤；SPDX allowlist 加入工作台与桥接 30 个文件。
 - 新增 Desktop 工作台宿主模式 `--workbench` 与 `--workbench-smoke`：整窗 WebView2 托管 Vue 工作台（`workbench.gloaming.local`）并内嵌保真视口（`workbench-viewer.gloaming.local`），`WorkbenchBridge` 接真实 `SceneDocumentStore` / 命令总线，`scene.save` 回调复用 `DesignerWriter.Write`；场景构建完成后推送 `scene.loaded` 事件刷新快照并重载视口；Desktop csproj 复制 `apps/editor-workbench/dist` 到输出 `workbench/`；Desktop 测试新增 2 个（13/13）。
 - 工作台桥接新增宿主事件通道（`scene.loaded`）与视口重载（`viewerReloadKey`）；修复场景尚未构建完成时首次快照 `GLW1005` 导致连接态被误清的问题；工作台 Vitest 72/72；`--workbench-smoke` 实测 `PASS workbench ready nodes=10 selected=room editorReadyMs=4844 backend="WebGPU"`，旧 `--editor-smoke` 保持 PASS；CI 新增 Desktop workbench smoke 步骤并把工作台构建提前到 Desktop 构建之前；M10 契约与 ADR-052 更新。
+- 工作台快照新增 `animations`（片段/轨道/关键帧只读投影）与 `problems`（SceneValidator 诊断）；Timeline 面板渲染片段/轨道/关键帧标记（空场景显示空态），Problems 面板合并场景诊断与运行日志；DemoHost 增加 `lamp-pulse` 演示片段；桥接容忍非法文档并照常返回诊断；Editor 测试 40/40。
+- Desktop 默认启动切到工作台模式（`--legacy-shell` 或旧 smoke 参数回到 WPF 壳）；新增 `--workbench-save-smoke`：在临时场景副本上验证 改名→脏标记→保存（DesignerWriter 写回 designer 文件并清脏）→撤销→重做 全链路，实测 `PASS workbench ready nodes=10 selected=room editorReadyMs=6982 saveVerified=True backend="WebGPU"`；修复工作台冒烟定时器 250ms 重入；Desktop 测试 14/14；CI workbench 冒烟改用临时场景副本并校验 `saveVerified=True`。
+- 新增 M10 阶段验收报告 `docs/milestones/M10-Acceptance-Report-v0.1.md`：列明 M10-A/B/C 完成项、M10-D 剩余项与证据。
 
 ### Fixed
 

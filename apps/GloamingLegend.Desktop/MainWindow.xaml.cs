@@ -44,6 +44,8 @@ public partial class MainWindow : Window
     private WorkbenchBridge? _workbenchBridge;
     private bool _workbenchReady;
     private bool _workbenchSmokePrepared;
+    private bool _workbenchSmokeBusy;
+    private bool _workbenchSaveVerified;
     private int _workbenchBridgeRequests;
     private string _workbenchDiag = "not-started";
     private bool _suppressInspector;
@@ -469,6 +471,20 @@ public partial class MainWindow : Window
 
     private async Task CheckWorkbenchSmokeAsync()
     {
+        if (_smokeFinished || _workbenchSmokeBusy) return;
+        _workbenchSmokeBusy = true;
+        try
+        {
+            await CheckWorkbenchSmokeCoreAsync();
+        }
+        finally
+        {
+            _workbenchSmokeBusy = false;
+        }
+    }
+
+    private async Task CheckWorkbenchSmokeCoreAsync()
+    {
         if (_smokeFinished) return;
         if (DateTime.UtcNow - _smokeStarted > TimeSpan.FromSeconds(90))
         {
@@ -531,25 +547,87 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException("rename command did not reach the document");
             }
-            if (!_workbenchBridge.IsDirty) throw new InvalidOperationException("bridge did not mark the document dirty");
+            if (!_workbenchBridge.IsDirty)
+            {
+                var dirtyText = (await ExecuteWorkbenchScriptAsync(
+                    "document.querySelector('[data-testid=\\\"status-dirty\\\"]')?.textContent || ''")).Trim('"');
+                var recentLogs = (await ExecuteWorkbenchScriptAsync(
+                    "Array.from(document.querySelectorAll('.log-line')).slice(-4).map(item => item.textContent).join(' | ')")).Trim('"');
+                throw new InvalidOperationException(
+                    $"bridge did not mark the document dirty (name={CurrentName()} selected={selectedId} dirtyText={dirtyText} logs={recentLogs})");
+            }
 
             var undoScript =
                 "(() => { const button = document.querySelector('[data-testid=\\\"tool-undo\\\"]'); " +
                 "if (!button || button.disabled) return false; button.click(); return true; })()";
-            if ((await ExecuteWorkbenchScriptAsync(undoScript)).Trim('"') != "true")
+            var redoScript =
+                "(() => { const button = document.querySelector('[data-testid=\\\"tool-redo\\\"]'); " +
+                "if (!button || button.disabled) return false; button.click(); return true; })()";
+            string? CurrentName() => _store.RequireDocument().Nodes.FirstOrDefault(item => string.Equals(item.Id, selectedId, StringComparison.Ordinal))?.Name;
+
+            if (_options.WorkbenchSaveSmoke)
             {
-                throw new InvalidOperationException("undo button was not available");
+                var designerPath = Path.ChangeExtension(_options.ScenePath, ".designer.cs");
+                var beforeSave = File.Exists(designerPath) ? File.ReadAllText(designerPath) : null;
+                var saveScript =
+                    "(() => { const button = document.querySelector('[data-testid=\\\"tool-save\\\"]'); " +
+                    "if (!button) return false; button.click(); return true; })()";
+                if ((await ExecuteWorkbenchScriptAsync(saveScript)).Trim('"') != "true")
+                {
+                    throw new InvalidOperationException("save button was not available");
+                }
+                await Task.Delay(450);
+                if (_workbenchBridge.IsDirty) throw new InvalidOperationException("save did not clear the dirty flag");
+                var afterSave = File.Exists(designerPath) ? File.ReadAllText(designerPath) : null;
+                if (afterSave is null || string.Equals(beforeSave, afterSave, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("save did not update the designer file");
+                }
+                if (!afterSave.Contains(smokeName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("designer file does not contain the renamed node");
+                }
+                _workbenchSaveVerified = true;
+
+                if ((await ExecuteWorkbenchScriptAsync(undoScript)).Trim('"') != "true")
+                {
+                    throw new InvalidOperationException("undo button was not available after save");
+                }
+                await Task.Delay(300);
+                if (!string.Equals(CurrentName(), originalName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("undo after save did not restore the node name");
+                }
+                if (!_workbenchBridge.IsDirty) throw new InvalidOperationException("undo past a save did not mark the document dirty");
+
+                if ((await ExecuteWorkbenchScriptAsync(redoScript)).Trim('"') != "true")
+                {
+                    throw new InvalidOperationException("redo button was not available");
+                }
+                await Task.Delay(300);
+                if (!string.Equals(CurrentName(), smokeName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("redo did not reapply the rename");
+                }
+                if (_workbenchBridge.IsDirty) throw new InvalidOperationException("redo back to the saved state was not clean");
             }
-            await Task.Delay(300);
-            var restored = _store.RequireDocument().Nodes.FirstOrDefault(item => string.Equals(item.Id, selectedId, StringComparison.Ordinal))?.Name;
-            if (!string.Equals(restored, originalName, StringComparison.Ordinal))
+            else
             {
-                throw new InvalidOperationException("undo did not restore the node name");
+                if ((await ExecuteWorkbenchScriptAsync(undoScript)).Trim('"') != "true")
+                {
+                    throw new InvalidOperationException("undo button was not available");
+                }
+                await Task.Delay(300);
+                if (!string.Equals(CurrentName(), originalName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("undo did not restore the node name");
+                }
+                if (_workbenchBridge.IsDirty) throw new InvalidOperationException("dirty state was not cleared after undo");
             }
-            if (_workbenchBridge.IsDirty) throw new InvalidOperationException("dirty state was not cleared after undo");
 
             var editorReadyMs = Math.Round((DateTime.UtcNow - _startedAt).TotalMilliseconds, 1);
-            await FinishWorkbenchSmokeAsync(true, $"workbench ready nodes={nodeCount} selected={selectedId} editorReadyMs={editorReadyMs:0}");
+            var saveDetail = _options.WorkbenchSaveSmoke ? $" saveVerified={_workbenchSaveVerified}" : string.Empty;
+            await FinishWorkbenchSmokeAsync(true, $"workbench ready nodes={nodeCount} selected={selectedId} editorReadyMs={editorReadyMs:0}{saveDetail}");
         }
         catch (Exception exception)
         {
