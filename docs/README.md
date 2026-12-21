@@ -8,6 +8,12 @@
 - [示例：hello-cube](../examples/hello-cube/README.md)：最小合法场景与构建命令。
 - [示例：interior-tour](../examples/interior-tour/README.md)：完整室内场景与运行方式。
 
+## 规划
+
+- [引擎改造方案 v0.1（草案）](GloamingLegend-Overhaul-Plan-v0.1.md)：写实质感、UE / Unity 式编辑器、Blender / BlenderNeRF 集成、物理一体与 Merry Christmas 验收基准。
+- [PRD v0.4.1](GloamingLegend-PRD-v0.4.md)：M1–M9 的需求与决策基线。
+- [Decisions v0.2](GloamingLegend-Decisions-v0.2.md)：D1–D21 决策记录。
+
 ## 参考
 
 - [API 参考](guide/api.md)：runtime、CLI、Scene Schema 与 MCP 工具。
