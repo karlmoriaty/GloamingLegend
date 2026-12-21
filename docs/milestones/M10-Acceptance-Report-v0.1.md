@@ -81,3 +81,16 @@ WebView2 冒烟验证。**M10 出口尚未 100% 达成**：旧 WPF 壳的功能�
   由 `SetCameraProperty(kind)` 非法中间态测试覆盖。
 - `WorkbenchBridge.ComputeDocumentJson` 未捕获 `SceneValidationException`；M10-C
   修复后非法文档仍可返回快照与 `problems`。
+
+## 7. 附录：2026-12-22 收尾切片（分支 `feat/m10-d-closeout`）
+
+在阶段验收之后交付的 M10-D 切片（提交 `7ee3960`、`e80bb33`、`0e8c442`、`a12ead0`）：
+
+| 切片 | 交付 | 验证 |
+| --- | --- | --- |
+| 快照中心 + 命令审计 | 桥接 `snapshot.list` / `snapshot.create` / `snapshot.restore` / `audit.list`；Desktop 回调 `SnapshotStore` / `CommandLog`；工作台“快照”“命令审计”页签（创建/恢复/刷新）；DemoHost 对等实现；场景数据（快照、Designer 快照、命令日志）迁到场景目录 `.gloaming/` | Editor 42→45/45、工作台 Vitest 80/80、`--workbench-save-smoke` 真机 PASS |
+| Timeline 编辑 | `moveAnimationKeyframe` / `setAnimationClipRange` 命令接入桥接；面板支持选中关键帧改时间、片段范围裁剪与撤销重做 | Editor 43/43、工作台单测 + Playwright 用例通过 |
+| 交互清单 E2E | `playwright.workbench.config.ts`（vite preview 4174）+ `tests/e2e/workbench.spec.ts` 5 用例（改名/撤销/重做/保存；Q/W/E/R、F、Ctrl+K、Ctrl+Space、Alt+P/Esc、Ctrl+D、Delete 快捷键；时间线编辑；快照创建/恢复 + 审计；菜单命令），CI 接入 | 本地 5/5 通过（5.1s） |
+| `scene.reload` 与菜单诚实化 | 桥接 `scene.reload`（Desktop 重读已构建模型，DemoHost 返回快照）；工作台 `reloadScene`；菜单/命令面板“重新加载场景模型”，构建项改为 watch 自动构建说明 | Editor 44/44、工作台单测通过 |
+
+**M10 出口更新对照**：编辑器冒烟 PASS（继续满足）；快捷键清单由 23 个映射单测 + App 集成测试 + Playwright 5 用例共同覆盖（满足）；右键环视 / gizmo 拖拽仍由 runtime/viewer 单测与 E2E 承载，不在工作台演示宿主 E2E 内。**仍未完成**：Native Draft 视口与双后端 Drift 入口迁入工作台；旧 WPF 壳代码、`--legacy-shell` 与旧 smoke 路径未移除（“禁用入口清零”仅通过默认隐藏达成，未通过删除达成）。

@@ -1,6 +1,6 @@
-# M10 编辑器工作台 v2 契约 v0.1（M10-A/B/C 完成，M10-D 收尾中）
+# M10 编辑器工作台 v2 契约 v0.1（M10-A/B/C 完成，M10-D 收尾切片已交付，旧壳残留待办）
 
-> 状态：**进行中** —— M10-A/B/C 已完成，M10-D 部分完成（默认已切工作台，旧壳功能迁移待续），阶段验收报告见 [M10-Acceptance-Report-v0.1](M10-Acceptance-Report-v0.1.md)
+> 状态：**收尾中（功能主体完成）** —— M10-A/B/C 与 M10-D 的桥接/面板/E2E 收尾切片已完成；仅剩 Native Draft 视口与双后端 Drift 入口迁入、旧 WPF 壳与 legacy 冒烟移除。阶段验收报告见 [M10-Acceptance-Report-v0.1](M10-Acceptance-Report-v0.1.md)
 > 上游：引擎改造方案 v0.1 §4.1、ADR-051（D22）、ADR-052（工作台消息桥）
 > 分支：`feat/m10-editor-workbench`
 > 估算：M10 全量 40–60 人天（方案 v0.1 切片表）
@@ -12,8 +12,17 @@
 | **M10-A** | `apps/editor-workbench`（Vue 3 + TS + Vite）骨架、桥接协议 v1、C# `WorkbenchBridge`、Editor 测试与前端测试 | **已完成**（2026-12-21） |
 | **M10-B** | Desktop 薄宿主接线：`--workbench` / `--workbench-smoke`、WebView2 加载工作台 + 双虚拟主机映射、桥接真实 `SceneDocumentStore` / 命令总线 / DesignerWriter 保存回调、`scene.loaded` 事件与视口重载 | **已完成**（2026-12-21，冒烟 PASS） |
 | **M10-C** | 快照扩展 `animations` / `problems`（SceneValidator 诊断）；Timeline 面板渲染片段/轨道/关键帧；Problems 合并场景诊断与运行日志；DemoHost 增加演示片段；视口同 DOM 评估结论：M10 保留 iframe | **已完成**（2026-12-21） |
-| **M10-D** | 默认启动切到工作台，`--legacy-shell`/旧 smoke 参数保留 WPF 壳；`--workbench-save-smoke` 验证保存/撤销/重做全链路；M3–M5 旧冒烟在 legacy 模式回归全绿 | **部分完成**：默认切换与保存链路已完成；旧壳功能（快照中心/审计/Drift/NativeHost/Timeline 编辑）迁入工作台 UI 与旧壳移除待续 |
-| **M10-E** | 阶段验收报告 `M10-Acceptance-Report-v0.1.md`（列明完成项、证据与剩余项） | **已产出（阶段验收）**；M10 出口完整达成待 M10-D 收尾 |
+| **M10-D** | 默认启动切到工作台，`--legacy-shell`/旧 smoke 参数保留 WPF 壳；`--workbench-save-smoke` 验证保存/撤销/重做全链路；M3–M5 旧冒烟在 legacy 模式回归全绿。**2026-12-22 收尾切片**：快照中心（list/create/restore）、命令审计、Timeline 关键帧/片段范围编辑、`scene.reload`、Playwright 交互清单 E2E、场景数据迁到场景目录 `.gloaming/` | **功能主体完成**；剩余：Native Draft 视口 / 双后端 Drift 入口未迁入工作台，旧 WPF 壳代码与 `--legacy-shell`、旧 smoke 路径未移除 |
+| **M10-E** | 验收报告 `M10-Acceptance-Report-v0.1.md`（含 2026-12-22 收尾切片附录） | **已产出（阶段验收）**；M10 出口“100%”仍差旧壳移除与两项功能迁移 |
+
+### M10-D 收尾切片（2026-12-22，分支 `feat/m10-d-closeout`）
+
+- 桥接新增 `snapshot.list` / `snapshot.create` / `snapshot.restore`、`audit.list`、`scene.reload`；Desktop 宿主接入 `SnapshotStore` / `CommandLog`，快照、Designer 快照与命令日志统一落在场景目录 `.gloaming/`（工作空间内，已 gitignore）。
+- 工作台底部新增“快照”“命令审计”页签：快照列表/创建/恢复、命令审计列表（最新在前、刷新）；DemoHost 同步实现。
+- Timeline 新增关键帧选中编辑（`moveAnimationKeyframe`）与片段范围裁剪（`setAnimationClipRange`），命令工厂 / 快照刷新 / 撤销重做贯通。
+- 菜单栏与命令面板：修正误导性的“重新加载快照”为“重新加载场景模型”（`scene.reload`），构建占位项改为如实说明 watch 自动构建；新增创建快照 / 快照中心 / 命令审计入口。
+- 新增 `playwright.workbench.config.ts` + `tests/e2e/workbench.spec.ts`（5 用例：撤销/重做/保存、快捷键清单、时间线编辑、快照/审计、菜单命令），CI 步骤 `Workbench interaction checklist E2E (M10-D)`。
+- 旧 `--editor-smoke` / `--timeline-smoke` 在 legacy 模式回归 PASS；`--workbench-save-smoke` 真机 WebView2 回归 `saveVerified=True`。
 
 ## 1. 目标
 
