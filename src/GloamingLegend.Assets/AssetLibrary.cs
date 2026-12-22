@@ -1,5 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -180,6 +181,79 @@ public sealed class AssetLibrary
         }
         Save(records.Values);
         return imported;
+    }
+
+    /// <summary>
+    /// Imports 3D Gaussian Splatting assets (.ply or .spz) into the library under splat/{id}/{name}.
+    /// PLY files must start with the 'ply' magic line; SPZ files must be gzip-compressed with an 'NGSP' header.
+    /// </summary>
+    public IReadOnlyList<AssetRecord> ImportSplats(IEnumerable<string> sourcePaths)
+    {
+        var records = Load().ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
+        var imported = new List<AssetRecord>();
+        foreach (var source in sourcePaths.Select(Path.GetFullPath))
+        {
+            if (!File.Exists(source)) throw new AssetException("GL6002", $"Asset '{source}' was not found.");
+            var extension = Path.GetExtension(source).ToLowerInvariant();
+            if (extension is not (".ply" or ".spz"))
+            {
+                throw new AssetException("GL6002", $"Unsupported splat format '{extension}'; import PLY or SPZ.");
+            }
+            var bytes = File.ReadAllBytes(source);
+            ValidateSplat(bytes, extension, source);
+            var name = Path.GetFileName(source);
+            var id = CreateGuid(name);
+            var relativePath = $"splat/{id}/{name}";
+            var destination = Path.Combine(RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(destination) && !records.ContainsKey(id))
+            {
+                throw new AssetException("GL6003", $"Asset destination '{relativePath}' exists without a manifest record.");
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var hash = Sha256(bytes);
+            if (records.TryGetValue(id, out var existing)
+                && string.Equals(existing.Sha256, hash, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(destination))
+            {
+                imported.Add(existing);
+                continue;
+            }
+            WriteAtomically(destination, bytes);
+            var record = new AssetRecord(id, Path.GetFileNameWithoutExtension(name), extension[1..],
+                relativePath.Replace('\\', '/'), hash, bytes.LongLength, DateTimeOffset.UtcNow,
+                records.TryGetValue(id, out var previous) ? previous.Variants : null);
+            records[id] = record;
+            imported.Add(record);
+        }
+        Save(records.Values);
+        return imported;
+    }
+
+    private static void ValidateSplat(byte[] bytes, string extension, string source)
+    {
+        if (extension == ".ply")
+        {
+            if (bytes.Length < 3 || bytes[0] != (byte)'p' || bytes[1] != (byte)'l' || bytes[2] != (byte)'y')
+            {
+                throw new AssetException("GL6002", $"Splat PLY '{Path.GetFileName(source)}' is missing the 'ply' header.");
+            }
+            return;
+        }
+        var header = new byte[4];
+        try
+        {
+            using var compressed = new MemoryStream(bytes, writable: false);
+            using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
+            gzip.ReadExactly(header, 0, header.Length);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
+        {
+            throw new AssetException("GL6002", $"Splat SPZ '{Path.GetFileName(source)}' is not a valid gzip stream with a 16-byte header.", exception);
+        }
+        if (header[0] != (byte)'N' || header[1] != (byte)'G' || header[2] != (byte)'S' || header[3] != (byte)'P')
+        {
+            throw new AssetException("GL6002", $"Splat SPZ '{Path.GetFileName(source)}' has an unexpected magic; expected NGSP.");
+        }
     }
 
     public IReadOnlyList<string> Verify(SceneDocument scene)

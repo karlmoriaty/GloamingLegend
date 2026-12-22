@@ -11,10 +11,11 @@ internal static class AssetsCli
 {
     internal static int Run(string[] args, TextWriter output)
     {
-        if (args.Length == 0) throw new ArgumentException("asset requires import|list|verify|optimize|textures|variant.");
+        if (args.Length == 0) throw new ArgumentException("asset requires import|import-splat|list|verify|optimize|textures|variant.");
         return args[0] switch
         {
             "import" => Import(args.Skip(1).ToArray(), output),
+            "import-splat" => ImportSplat(args.Skip(1).ToArray(), output),
             "list" => List(args.Skip(1).ToArray(), output),
             "verify" => Verify(args.Skip(1).ToArray(), output),
             "optimize" => Optimize(args.Skip(1).ToArray(), output),
@@ -55,6 +56,42 @@ internal static class AssetsCli
         foreach (var asset in imported)
         {
             output.WriteLine($"{asset.Id}  {asset.Name}  {asset.Size} bytes  {asset.RelativePath}");
+        }
+        output.WriteLine($"Library: {library.RootDirectory}");
+        return 0;
+    }
+
+    private static int ImportSplat(string[] args, TextWriter output)
+    {
+        var files = new List<string>();
+        string? libraryRoot = null;
+        for (var index = 0; index < args.Length; index++)
+        {
+            switch (args[index])
+            {
+                case "--library":
+                    libraryRoot = RequireValue(args, ref index, "--library");
+                    break;
+                case "--json":
+                    break;
+                default:
+                    if (args[index].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException($"Unknown option '{args[index]}'.");
+                    }
+                    files.Add(args[index]);
+                    break;
+            }
+        }
+        if (files.Count == 0) throw new ArgumentException("asset import-splat requires at least one PLY/SPZ file.");
+        libraryRoot ??= AssetLibrary.FindRoot(Environment.CurrentDirectory)
+            ?? Path.Combine(Environment.CurrentDirectory, "assets", "library");
+        var library = new AssetLibrary(libraryRoot);
+        var imported = library.ImportSplats(files);
+        output.WriteLine($"Imported: {imported.Count}");
+        foreach (var asset in imported)
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{asset.Id}  {asset.Name}  {asset.Kind}  {asset.Size} bytes  {asset.RelativePath}"));
         }
         output.WriteLine($"Library: {library.RootDirectory}");
         return 0;
