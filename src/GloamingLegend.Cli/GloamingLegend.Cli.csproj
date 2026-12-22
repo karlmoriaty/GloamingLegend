@@ -8,6 +8,7 @@
     <ProjectReference Include="..\GloamingLegend.Blender\GloamingLegend.Blender.csproj" />
     <ProjectReference Include="..\GloamingLegend.SceneHost\GloamingLegend.SceneHost.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\GloamingLegend.Budget\GloamingLegend.Budget.csproj" />
+    <ProjectReference Include="..\GloamingLegend.Physics\GloamingLegend.Physics.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

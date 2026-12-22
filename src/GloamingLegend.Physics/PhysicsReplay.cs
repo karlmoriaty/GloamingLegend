@@ -1,0 +1,622 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace GloamingLegend.Physics;
+
+public enum ReplayCommandKind
+{
+    SetVelocity,
+    ApplyImpulse,
+    MoveKinematic,
+    SetGravity,
+    RemoveBody,
+}
+
+public sealed record ReplayBody(
+    PhysicsShapeKind Shape,
+    PhysicsMotionType Motion,
+    IReadOnlyList<float> Parameters,
+    Vec3 Position,
+    Quat Rotation,
+    float Friction = 0.5f,
+    float Restitution = 0f);
+
+public sealed record ReplayCommand(
+    int Step,
+    ReplayCommandKind Kind,
+    int BodyIndex,
+    Vec3 Value,
+    Quat Rotation = default);
+
+public sealed class ReplayDefinition
+{
+    public const int CurrentVersion = 1;
+    public const int MaxSteps = 100_000;
+
+    public int Version { get; set; } = CurrentVersion;
+
+    public float FixedDeltaSeconds { get; set; } = PhysicsWorld.DefaultFixedDeltaSeconds;
+
+    public int Steps { get; set; }
+
+    public Vec3 Gravity { get; set; } = new(0f, -9.81f, 0f);
+
+    public List<ReplayBody> Bodies { get; } = [];
+
+    public List<ReplayCommand> Commands { get; } = [];
+}
+
+public sealed record ReplayBodyState(int Index, Vec3 Position, Quat Rotation, Vec3 LinearVelocity, bool Active, bool Removed);
+
+public sealed class ReplayResult
+{
+    public int Steps { get; init; }
+
+    public int CommandsApplied { get; init; }
+
+    public bool Deterministic { get; init; }
+
+    public string StateHash { get; init; } = string.Empty;
+
+    public IReadOnlyList<ReplayBodyState> FinalBodies { get; init; } = [];
+}
+
+/// <summary>Runs a deterministic fixed-step Jolt replay twice and compares the resulting state hashes.</summary>
+public static class ReplayRunner
+{
+    public static ReplayResult RunVerified(ReplayDefinition definition)
+    {
+        var first = Run(definition);
+        var second = Run(definition);
+        if (!string.Equals(first.StateHash, second.StateHash, StringComparison.Ordinal))
+        {
+            throw new PhysicsException("PHY2001", $"Replay is not deterministic: {first.StateHash} != {second.StateHash}.");
+        }
+        return new ReplayResult
+        {
+            Steps = first.Steps,
+            CommandsApplied = first.CommandsApplied,
+            Deterministic = true,
+            StateHash = first.StateHash,
+            FinalBodies = first.FinalBodies,
+        };
+    }
+
+    public static ReplayResult Run(ReplayDefinition definition)
+    {
+        Validate(definition);
+        using var world = new PhysicsWorld(definition.Gravity);
+        var bodyIds = new List<int>(definition.Bodies.Count);
+        var removed = new bool[definition.Bodies.Count];
+        var states = new ReplayBodyState[definition.Bodies.Count];
+        try
+        {
+            for (var index = 0; index < definition.Bodies.Count; index += 1)
+            {
+                var body = definition.Bodies[index];
+                var bodyId = AddBody(world, body);
+                bodyIds.Add(bodyId);
+                states[index] = ReadState(world, bodyId, index)!;
+            }
+
+            var commands = definition.Commands
+                .GroupBy(command => command.Step)
+                .ToDictionary(group => group.Key, group => group.ToArray());
+            var applied = 0;
+            for (var step = 0; step < definition.Steps; step += 1)
+            {
+                if (commands.TryGetValue(step, out var due))
+                {
+                    foreach (var command in due)
+                    {
+                        Apply(world, bodyIds, removed, states, command);
+                        applied += 1;
+                    }
+                }
+                world.Step(definition.FixedDeltaSeconds);
+                for (var index = 0; index < bodyIds.Count; index += 1)
+                {
+                    if (!removed[index] && states[index] is not null)
+                    {
+                        states[index] = ReadState(world, bodyIds[index], index)!;
+                    }
+                }
+            }
+            return new ReplayResult
+            {
+                Steps = definition.Steps,
+                CommandsApplied = applied,
+                Deterministic = false,
+                StateHash = ComputeStateHash(definition, bodyIds.Count, states),
+                FinalBodies = states!,
+            };
+        }
+        catch (PhysicsException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not ObjectDisposedException)
+        {
+            throw new PhysicsException("PHY1001", $"Replay failed: {exception.Message}");
+        }
+    }
+
+    private static int AddBody(PhysicsWorld world, ReplayBody body)
+    {
+        var parameters = body.Parameters;
+        return (body.Shape, body.Motion) switch
+        {
+            (PhysicsShapeKind.Plane, PhysicsMotionType.Static) => world.AddGround(body.Position.Y),
+            (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
+            (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution),
+            (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
+            _ => throw new PhysicsException("PHY2002", "Plane bodies must use static motion."),
+        };
+    }
+
+    private static void Apply(PhysicsWorld world, List<int> bodyIds, bool[] removed, ReplayBodyState[] states, ReplayCommand command)
+    {
+        if (command.Kind == ReplayCommandKind.SetGravity)
+        {
+            if (!IsFinite(command.Value))
+            {
+                throw new PhysicsException("PHY2002", "setGravity requires a finite value.");
+            }
+            world.SetGravity(command.Value);
+            return;
+        }
+        if (command.BodyIndex < 0 || command.BodyIndex >= bodyIds.Count)
+        {
+            throw new PhysicsException("PHY2002", $"Command step {command.Step} references body {command.BodyIndex}, which does not exist.");
+        }
+        if (removed[command.BodyIndex])
+        {
+            throw new PhysicsException("PHY2002", $"Command step {command.Step} targets body {command.BodyIndex}, which was already removed.");
+        }
+        var bodyId = bodyIds[command.BodyIndex];
+        var applied = command.Kind switch
+        {
+            ReplayCommandKind.SetVelocity => world.SetLinearVelocity(bodyId, command.Value),
+            ReplayCommandKind.ApplyImpulse => world.ApplyImpulse(bodyId, command.Value),
+            ReplayCommandKind.MoveKinematic => world.MoveKinematic(bodyId, command.Value, IsIdentity(command.Rotation) ? Quat.Identity : command.Rotation),
+            ReplayCommandKind.RemoveBody => world.TryRemoveBody(bodyId),
+            _ => false,
+        };
+        if (!applied)
+        {
+            throw new PhysicsException("PHY2002", $"Command {command.Kind} at step {command.Step} could not be applied to body {command.BodyIndex}.");
+        }
+        if (command.Kind == ReplayCommandKind.RemoveBody)
+        {
+            removed[command.BodyIndex] = true;
+            states[command.BodyIndex] = states[command.BodyIndex] with { Removed = true };
+        }
+    }
+
+    private static ReplayBodyState? ReadState(PhysicsWorld world, int bodyId, int index)
+    {
+        var transform = world.GetTransform(bodyId);
+        var velocity = world.GetLinearVelocity(bodyId);
+        if (transform is null || velocity is null)
+        {
+            return null;
+        }
+        return new ReplayBodyState(index, transform.Value.Position, transform.Value.Rotation, velocity.Value, world.IsActive(bodyId), false);
+    }
+
+    private static void Validate(ReplayDefinition definition)
+    {
+        if (definition.Version != ReplayDefinition.CurrentVersion)
+        {
+            throw new PhysicsException("PHY2002", $"Unsupported replay version {definition.Version}; expected {ReplayDefinition.CurrentVersion}.");
+        }
+        if (!float.IsFinite(definition.FixedDeltaSeconds) || definition.FixedDeltaSeconds <= 0f || definition.FixedDeltaSeconds > 0.25f)
+        {
+            throw new PhysicsException("PHY2002", "Replay fixedDeltaSeconds must be finite and within (0, 0.25].");
+        }
+        if (definition.Steps < 0 || definition.Steps > ReplayDefinition.MaxSteps)
+        {
+            throw new PhysicsException("PHY2002", $"Replay steps must be within 0..{ReplayDefinition.MaxSteps}.");
+        }
+        if (definition.Bodies.Count == 0)
+        {
+            throw new PhysicsException("PHY2002", "Replay requires at least one body.");
+        }
+        if (!IsFinite(definition.Gravity))
+        {
+            throw new PhysicsException("PHY2002", "Replay gravity must be finite.");
+        }
+        foreach (var command in definition.Commands)
+        {
+            if (command.Step < 0 || command.Step >= Math.Max(1, definition.Steps))
+            {
+                throw new PhysicsException("PHY2002", $"Command step {command.Step} is outside 0..{Math.Max(1, definition.Steps) - 1}.");
+            }
+        }
+    }
+
+    internal static string ComputeStateHash(ReplayDefinition definition, int bodyCount, ReplayBodyState[] states)
+    {
+        var builder = new StringBuilder();
+        builder.Append("v").Append(ReplayDefinition.CurrentVersion).Append(";steps=").Append(definition.Steps.ToString(CultureInfo.InvariantCulture))
+            .Append(";dt=").Append(definition.FixedDeltaSeconds.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+        for (var index = 0; index < bodyCount; index += 1)
+        {
+            var state = states[index];
+            builder.Append(index.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(Format(state.Position)).Append('|').Append(Format(state.Rotation)).Append('|').Append(Format(state.LinearVelocity)).Append('|')
+                .Append(state.Active ? '1' : '0').Append(state.Removed ? '1' : '0').Append('\n');
+        }
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static string Format(Vec3 value) => string.Create(CultureInfo.InvariantCulture, $"{value.X:R},{value.Y:R},{value.Z:R}");
+
+    private static string Format(Quat value) => string.Create(CultureInfo.InvariantCulture, $"{value.X:R},{value.Y:R},{value.Z:R},{value.W:R}");
+
+    private static bool IsIdentity(Quat value) => value == default || value == Quat.Identity;
+
+    internal static bool IsFinite(Vec3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+}
+
+/// <summary>Canonical JSON reader/writer for physics replays (AOT-safe JsonNode based, no reflection serialization).</summary>
+public static class ReplayJson
+{
+    public static ReplayDefinition Parse(string json)
+    {
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(json);
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or ArgumentException)
+        {
+            throw new PhysicsException("PHY2002", $"Replay JSON is invalid: {exception.Message}");
+        }
+        var obj = root as JsonObject ?? throw new PhysicsException("PHY2002", "Replay root must be a JSON object.");
+        var definition = new ReplayDefinition
+        {
+            Version = ReadInt(obj, "version", ReplayDefinition.CurrentVersion),
+            FixedDeltaSeconds = ReadFloat(obj, "fixedDeltaSeconds", PhysicsWorld.DefaultFixedDeltaSeconds),
+            Steps = ReadInt(obj, "steps", -1),
+            Gravity = ReadVec3(obj["gravity"], "gravity", new Vec3(0f, -9.81f, 0f)),
+        };
+        if (definition.Version != ReplayDefinition.CurrentVersion)
+        {
+            throw new PhysicsException("PHY2002", $"Unsupported replay version {definition.Version}; expected {ReplayDefinition.CurrentVersion}.");
+        }
+        if (definition.Steps < 0)
+        {
+            throw new PhysicsException("PHY2002", "Replay JSON requires a non-negative integer 'steps'.");
+        }
+        if (obj["bodies"] is not JsonArray bodies || bodies.Count == 0)
+        {
+            throw new PhysicsException("PHY2002", "Replay JSON requires a non-empty 'bodies' array.");
+        }
+        foreach (var node in bodies)
+        {
+            var body = node as JsonObject ?? throw new PhysicsException("PHY2002", "Each replay body must be an object.");
+            var shape = ParseShape(ReadString(body, "shape"));
+            var motion = ParseMotion(ReadString(body, "motion"));
+            var parameters = ReadFloatArray(body["params"], $"bodies[{definition.Bodies.Count}].params");
+            ValidateShape(shape, motion, parameters);
+            definition.Bodies.Add(new ReplayBody(
+                shape,
+                motion,
+                parameters,
+                ReadVec3(body["position"], "position", null),
+                ReadQuat(body["rotation"], Quat.Identity),
+                ReadFloat(body, "friction", 0.5f),
+                ReadFloat(body, "restitution", 0f)));
+        }
+        if (obj["commands"] is JsonNode commandNode)
+        {
+            if (commandNode is not JsonArray commands)
+            {
+                throw new PhysicsException("PHY2002", "Replay 'commands' must be an array.");
+            }
+            foreach (var node in commands)
+            {
+                var command = node as JsonObject ?? throw new PhysicsException("PHY2002", "Each replay command must be an object.");
+                var kind = ParseCommandKind(ReadString(command, "kind"));
+                var step = ReadInt(command, "step", -1);
+                var bodyIndex = kind == ReplayCommandKind.SetGravity ? -1 : ReadInt(command, "body", -1);
+                if (kind != ReplayCommandKind.SetGravity && (bodyIndex < 0 || bodyIndex >= definition.Bodies.Count))
+                {
+                    throw new PhysicsException("PHY2002", $"Replay command body index {bodyIndex} is out of range.");
+                }
+                var value = kind == ReplayCommandKind.RemoveBody ? Vec3.Zero : ReadVec3(command["value"], "value", null);
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity)));
+            }
+        }
+        // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
+        if (definition.Steps > 0)
+        {
+            foreach (var command in definition.Commands)
+            {
+                if (command.Step < 0 || command.Step >= definition.Steps)
+                {
+                    throw new PhysicsException("PHY2002", $"Replay command step {command.Step} is outside 0..{definition.Steps - 1}.");
+                }
+            }
+        }
+        else if (definition.Commands.Count > 0)
+        {
+            throw new PhysicsException("PHY2002", "A zero-step replay cannot contain commands.");
+        }
+        return definition;
+    }
+
+    public static string Write(ReplayDefinition definition)
+    {
+        var bodies = new JsonArray();
+        foreach (var body in definition.Bodies)
+        {
+            var parameters = new JsonArray();
+            foreach (var value in body.Parameters)
+            {
+                parameters.Add(value);
+            }
+            bodies.Add(new JsonObject
+            {
+                ["shape"] = ShapeName(body.Shape),
+                ["motion"] = MotionName(body.Motion),
+                ["params"] = parameters,
+                ["position"] = WriteVec3(body.Position),
+                ["rotation"] = WriteQuat(body.Rotation),
+                ["friction"] = body.Friction,
+                ["restitution"] = body.Restitution,
+            });
+        }
+        var commands = new JsonArray();
+        foreach (var command in definition.Commands)
+        {
+            var item = new JsonObject
+            {
+                ["step"] = command.Step,
+                ["kind"] = CommandName(command.Kind),
+            };
+            if (command.Kind != ReplayCommandKind.SetGravity)
+            {
+                item["body"] = command.BodyIndex;
+            }
+            if (command.Kind != ReplayCommandKind.RemoveBody)
+            {
+                item["value"] = WriteVec3(command.Value);
+            }
+            if (command.Kind == ReplayCommandKind.MoveKinematic)
+            {
+                item["rotation"] = WriteQuat(IsIdentityQuat(command.Rotation) ? Quat.Identity : command.Rotation);
+            }
+            commands.Add(item);
+        }
+        var root = new JsonObject
+        {
+            ["version"] = definition.Version,
+            ["fixedDeltaSeconds"] = definition.FixedDeltaSeconds,
+            ["steps"] = definition.Steps,
+            ["gravity"] = WriteVec3(definition.Gravity),
+            ["bodies"] = bodies,
+            ["commands"] = commands,
+        };
+        return root.ToJsonString();
+    }
+
+    public static string WriteResult(ReplayResult result)
+    {
+        var bodies = new JsonArray();
+        foreach (var body in result.FinalBodies)
+        {
+            bodies.Add(new JsonObject
+            {
+                ["index"] = body.Index,
+                ["position"] = WriteVec3(body.Position),
+                ["rotation"] = WriteQuat(body.Rotation),
+                ["linearVelocity"] = WriteVec3(body.LinearVelocity),
+                ["active"] = body.Active,
+                ["removed"] = body.Removed,
+            });
+        }
+        var root = new JsonObject
+        {
+            ["steps"] = result.Steps,
+            ["commandsApplied"] = result.CommandsApplied,
+            ["deterministic"] = result.Deterministic,
+            ["stateHash"] = result.StateHash,
+            ["bodies"] = bodies,
+        };
+        return root.ToJsonString();
+    }
+
+    private static void ValidateShape(PhysicsShapeKind shape, PhysicsMotionType motion, float[] parameters)
+    {
+        var valid = shape switch
+        {
+            PhysicsShapeKind.Box => parameters.Length == 3 && parameters[0] > 0f && parameters[1] > 0f && parameters[2] > 0f,
+            PhysicsShapeKind.Sphere => parameters.Length == 1 && parameters[0] > 0f,
+            PhysicsShapeKind.Capsule => parameters.Length == 2 && parameters[0] > 0f && parameters[1] > 0f,
+            PhysicsShapeKind.Plane => parameters.Length == 0 && motion == PhysicsMotionType.Static,
+            _ => false,
+        };
+        if (!valid)
+        {
+            var detail = shape == PhysicsShapeKind.Plane ? "plane needs params [] and static motion" : "shape parameters are invalid";
+            throw new PhysicsException("PHY2002", $"Replay body {shape}/{motion} is invalid: {detail}.");
+        }
+    }
+
+    private static JsonObject WriteVec3(Vec3 value) => new() { ["x"] = value.X, ["y"] = value.Y, ["z"] = value.Z };
+
+    private static JsonObject WriteQuat(Quat value) => new() { ["x"] = value.X, ["y"] = value.Y, ["z"] = value.Z, ["w"] = value.W };
+
+    private static Vec3 ReadVec3(JsonNode? node, string name, Vec3? fallback)
+    {
+        if (node is null)
+        {
+            return fallback ?? throw new PhysicsException("PHY2002", $"Replay field '{name}' is required.");
+        }
+        if (node is not JsonObject obj)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be an object with x, y, z.");
+        }
+        return new Vec3(ReadFloat(obj, "x", float.NaN, name), ReadFloat(obj, "y", float.NaN, name), ReadFloat(obj, "z", float.NaN, name));
+    }
+
+    private static Quat ReadQuat(JsonNode? node, Quat fallback)
+    {
+        if (node is null)
+        {
+            return fallback;
+        }
+        if (node is not JsonObject obj)
+        {
+            throw new PhysicsException("PHY2002", "Replay rotation must be an object with x, y, z, w.");
+        }
+        return new Quat(ReadFloat(obj, "x", float.NaN, "rotation"), ReadFloat(obj, "y", float.NaN, "rotation"), ReadFloat(obj, "z", float.NaN, "rotation"), ReadFloat(obj, "w", float.NaN, "rotation"));
+    }
+
+    private static float[] ReadFloatArray(JsonNode? node, string name)
+    {
+        if (node is null)
+        {
+            return [];
+        }
+        if (node is not JsonArray array)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be an array of numbers.");
+        }
+        var values = new float[array.Count];
+        for (var index = 0; index < array.Count; index += 1)
+        {
+            values[index] = ConvertFloat(array[index], name);
+        }
+        return values;
+    }
+
+    private static int ReadInt(JsonObject obj, string name, int fallback)
+    {
+        if (!obj.TryGetPropertyValue(name, out var node) || node is null)
+        {
+            return fallback;
+        }
+        try
+        {
+            return node.GetValue<int>();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or FormatException)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be an integer.");
+        }
+    }
+
+    private static float ReadFloat(JsonObject obj, string name, float fallback, string? prefix = null)
+    {
+        if (!obj.TryGetPropertyValue(name, out var node) || node is null)
+        {
+            if (float.IsNaN(fallback) && prefix is not null)
+            {
+                throw new PhysicsException("PHY2002", $"Replay field '{prefix}.{name}' is required.");
+            }
+            return fallback;
+        }
+        return ConvertFloat(node, prefix is null ? name : $"{prefix}.{name}");
+    }
+
+    private static float ConvertFloat(JsonNode? node, string name)
+    {
+        if (node is null)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be a number.");
+        }
+        try
+        {
+            var value = node.GetValue<float>();
+            if (!float.IsFinite(value))
+            {
+                throw new PhysicsException("PHY2002", $"Replay field '{name}' must be finite.");
+            }
+            return value;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or FormatException)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be a number.");
+        }
+    }
+
+    private static string ReadString(JsonObject obj, string name)
+    {
+        if (!obj.TryGetPropertyValue(name, out var node) || node is null)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' is required.");
+        }
+        try
+        {
+            return node.GetValue<string>();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or FormatException)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be a string.");
+        }
+    }
+
+    private static PhysicsShapeKind ParseShape(string value) => value switch
+    {
+        "box" => PhysicsShapeKind.Box,
+        "sphere" => PhysicsShapeKind.Sphere,
+        "capsule" => PhysicsShapeKind.Capsule,
+        "plane" => PhysicsShapeKind.Plane,
+        _ => throw new PhysicsException("PHY2002", $"Unknown replay shape '{value}'."),
+    };
+
+    private static PhysicsMotionType ParseMotion(string value) => value switch
+    {
+        "static" => PhysicsMotionType.Static,
+        "dynamic" => PhysicsMotionType.Dynamic,
+        "kinematic" => PhysicsMotionType.Kinematic,
+        _ => throw new PhysicsException("PHY2002", $"Unknown replay motion '{value}'."),
+    };
+
+    private static ReplayCommandKind ParseCommandKind(string value) => value switch
+    {
+        "setVelocity" => ReplayCommandKind.SetVelocity,
+        "applyImpulse" => ReplayCommandKind.ApplyImpulse,
+        "moveKinematic" => ReplayCommandKind.MoveKinematic,
+        "setGravity" => ReplayCommandKind.SetGravity,
+        "removeBody" => ReplayCommandKind.RemoveBody,
+        _ => throw new PhysicsException("PHY2002", $"Unknown replay command '{value}'."),
+    };
+
+    private static string ShapeName(PhysicsShapeKind value) => value switch
+    {
+        PhysicsShapeKind.Box => "box",
+        PhysicsShapeKind.Sphere => "sphere",
+        PhysicsShapeKind.Capsule => "capsule",
+        PhysicsShapeKind.Plane => "plane",
+        _ => throw new PhysicsException("PHY2002", $"Unknown shape {value}."),
+    };
+
+    private static string MotionName(PhysicsMotionType value) => value switch
+    {
+        PhysicsMotionType.Static => "static",
+        PhysicsMotionType.Dynamic => "dynamic",
+        PhysicsMotionType.Kinematic => "kinematic",
+        _ => throw new PhysicsException("PHY2002", $"Unknown motion {value}."),
+    };
+
+    private static string CommandName(ReplayCommandKind value) => value switch
+    {
+        ReplayCommandKind.SetVelocity => "setVelocity",
+        ReplayCommandKind.ApplyImpulse => "applyImpulse",
+        ReplayCommandKind.MoveKinematic => "moveKinematic",
+        ReplayCommandKind.SetGravity => "setGravity",
+        ReplayCommandKind.RemoveBody => "removeBody",
+        _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
+    };
+
+    private static bool IsIdentityQuat(Quat value) => value == default || value == Quat.Identity;
+}

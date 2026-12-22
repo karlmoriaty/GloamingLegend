@@ -1,0 +1,123 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using GloamingLegend.Physics;
+using Xunit;
+
+namespace GloamingLegend.Physics.Tests;
+
+public sealed class ReplayTests
+{
+    private const string SampleReplay = """
+    {
+      "version": 1,
+      "fixedDeltaSeconds": 0.016666668,
+      "steps": 180,
+      "gravity": { "x": 0, "y": -9.81, "z": 0 },
+      "bodies": [
+        { "shape": "plane", "motion": "static", "params": [], "position": { "x": 0, "y": 0, "z": 0 } },
+        { "shape": "sphere", "motion": "dynamic", "params": [0.5], "position": { "x": 0, "y": 2, "z": 0 }, "friction": 0.5, "restitution": 0.1 },
+        { "shape": "box", "motion": "kinematic", "params": [0.5, 0.5, 0.5], "position": { "x": 8, "y": 3, "z": 0 } }
+      ],
+      "commands": [
+        { "step": 0, "kind": "setVelocity", "body": 1, "value": { "x": 0.25, "y": 0, "z": 0 } },
+        { "step": 30, "kind": "applyImpulse", "body": 1, "value": { "x": 0.1, "y": 0, "z": 0 } },
+        { "step": 60, "kind": "moveKinematic", "body": 2, "value": { "x": 8, "y": 3, "z": 1 }, "rotation": { "x": 0, "y": 0, "z": 0, "w": 1 } },
+        { "step": 90, "kind": "removeBody", "body": 2 },
+        { "step": 120, "kind": "setGravity", "value": { "x": 0, "y": -5, "z": 0 } }
+      ]
+    }
+    """;
+
+    [Fact]
+    public void CanonicalJsonRoundTripsAndIsStable()
+    {
+        var definition = ReplayJson.Parse(SampleReplay);
+        Assert.Equal(3, definition.Bodies.Count);
+        Assert.Equal(5, definition.Commands.Count);
+        Assert.Equal(PhysicsShapeKind.Plane, definition.Bodies[0].Shape);
+        Assert.Equal(PhysicsMotionType.Dynamic, definition.Bodies[1].Motion);
+        Assert.Equal(ReplayCommandKind.MoveKinematic, definition.Commands[2].Kind);
+        var canonical = ReplayJson.Write(definition);
+        var again = ReplayJson.Write(ReplayJson.Parse(canonical));
+        Assert.Equal(canonical, again);
+        Assert.DoesNotContain("\n", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"shape\":\"sphere\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"kind\":\"setGravity\"", canonical, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReplayRunsDeterministicallyAndAppliesEveryCommand()
+    {
+        var definition = ReplayJson.Parse(SampleReplay);
+        var first = ReplayRunner.Run(definition);
+        var second = ReplayRunner.Run(definition);
+        Assert.Equal(first.StateHash, second.StateHash);
+        Assert.Equal(64, first.StateHash.Length);
+        Assert.Equal(180, first.Steps);
+        Assert.Equal(5, first.CommandsApplied);
+        Assert.False(first.Deterministic);
+
+        var sphere = first.FinalBodies[1];
+        Assert.False(sphere.Removed);
+        Assert.InRange(sphere.Position.Y, 0.4f, 0.65f);
+        Assert.True(sphere.Position.X > 0.15f, $"initial velocity/impulse should move the sphere along +X, got {sphere.Position.X}");
+        var kinematic = first.FinalBodies[2];
+        Assert.True(kinematic.Removed);
+        Assert.InRange(kinematic.Position.X, 7.95f, 8.05f);
+
+        var verified = ReplayRunner.RunVerified(definition);
+        Assert.True(verified.Deterministic);
+        Assert.Equal(first.StateHash, verified.StateHash);
+        var json = ReplayJson.WriteResult(verified);
+        Assert.Contains("\"deterministic\":true", json, StringComparison.Ordinal);
+        Assert.Contains("\"removed\":true", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CapsuleReplayAndZeroStepReplayWork()
+    {
+        var zero = new ReplayDefinition { Steps = 0 };
+        zero.Bodies.Add(new ReplayBody(PhysicsShapeKind.Capsule, PhysicsMotionType.Dynamic, [0.3f, 0.6f], new Vec3(0f, 2f, 0f), new Quat(0f, 0f, 0.38268343f, 0.92387953f)));
+        var result = ReplayRunner.RunVerified(zero);
+        Assert.True(result.Deterministic);
+        Assert.Equal(0, result.Steps);
+        Assert.Equal(0, result.CommandsApplied);
+        Assert.Single(result.FinalBodies);
+        Assert.False(result.FinalBodies[0].Removed);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[]}")]
+    [InlineData("{\"version\":1,\"steps\":-1,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"cone\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"plane\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":\"oops\",\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}],\"commands\":[{\"step\":10,\"kind\":\"setVelocity\",\"body\":0,\"value\":{\"x\":1,\"y\":0,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}],\"commands\":[{\"step\":0,\"kind\":\"explode\",\"body\":0,\"value\":{\"x\":1,\"y\":0,\"z\":0}}]}")]
+    [InlineData("{\"version\":2,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    public void MalformedReplaysAreRejectedWithPHY2002(string json)
+    {
+        var error = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(json));
+        Assert.Equal("PHY2002", error.Code);
+    }
+
+    [Fact]
+    public void RuntimeValidationRejectsBadCommandsAndNonFiniteGravity()
+    {
+        var definition = ReplayJson.Parse(SampleReplay);
+        definition.Steps = 10;
+        var invalid = Assert.Throws<PhysicsException>(() => ReplayRunner.Run(definition));
+        Assert.Equal("PHY2002", invalid.Code);
+
+        var badGravity = ReplayJson.Parse(SampleReplay);
+        badGravity.Gravity = new Vec3(0f, float.NaN, 0f);
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayRunner.Run(badGravity)).Code);
+
+        var removedTwice = ReplayJson.Parse(SampleReplay);
+        removedTwice.Commands.Add(new ReplayCommand(95, ReplayCommandKind.ApplyImpulse, 2, new Vec3(1f, 0f, 0f)));
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayRunner.Run(removedTwice)).Code);
+    }
+}
