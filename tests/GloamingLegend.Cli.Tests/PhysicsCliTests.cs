@@ -217,7 +217,7 @@ public sealed class PhysicsCliTests
         {
           "schemaVersion": 2, "id": "physics-component", "name": "Physics Component",
           "nodes": [
-            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [2, 2, 2] }, "transform": { "translation": [0, 4, 0] }, "physicsBody": { "motion": "dynamic", "friction": 0.3, "restitution": 0.8 } }
+            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [2, 2, 2] }, "transform": { "translation": [0, 4, 0] }, "physicsBody": { "motion": "dynamic", "friction": 0.3, "restitution": 0.8, "linearDamping": 0.25, "angularDamping": 0.5 } }
           ],
           "materials": [], "environment": {}
         }
@@ -237,6 +237,11 @@ public sealed class PhysicsCliTests
         Assert.Equal(4f, crate.Position.Y);
         Assert.Equal(0.3f, crate.Friction);
         Assert.Equal(0.8f, crate.Restitution);
+        Assert.Equal(0.25f, crate.LinearDamping);
+        Assert.Equal(0.5f, crate.AngularDamping);
+        var emittedBody = JsonNode.Parse(File.ReadAllText(replayPath))!["bodies"]![0]!;
+        Assert.Equal(0.25f, emittedBody["linearDamping"]!.GetValue<float>());
+        Assert.Equal(0.5f, emittedBody["angularDamping"]!.GetValue<float>());
     }
 
     [Fact]

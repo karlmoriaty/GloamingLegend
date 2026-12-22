@@ -147,6 +147,8 @@ export interface PhysicsBody {
   motion?: "static" | "dynamic" | "kinematic";
   friction?: number;
   restitution?: number;
+  linearDamping?: number;
+  angularDamping?: number;
 }
 export interface Anchor {
   name: Id;

@@ -152,11 +152,19 @@ internal static class SceneCanonicalJsonWriter
             {
                 writer.WriteNumber("friction", Normalize(physicsBody.Friction));
             }
-            if (physicsBody.Restitution != 0)
-            {
-                writer.WriteNumber("restitution", Normalize(physicsBody.Restitution));
-            }
-            writer.WriteEndObject();
+                    if (physicsBody.Restitution != 0)
+                    {
+                        writer.WriteNumber("restitution", Normalize(physicsBody.Restitution));
+                    }
+                    if (physicsBody.LinearDamping != 0.05)
+                    {
+                        writer.WriteNumber("linearDamping", Normalize(physicsBody.LinearDamping));
+                    }
+                    if (physicsBody.AngularDamping != 0.05)
+                    {
+                        writer.WriteNumber("angularDamping", Normalize(physicsBody.AngularDamping));
+                    }
+                    writer.WriteEndObject();
         }
         if (node.Tags.Count > 0)
         {

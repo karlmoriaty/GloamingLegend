@@ -29,7 +29,9 @@ public sealed record ReplayBody(
     Vec3 Position,
     Quat Rotation,
     float Friction = 0.5f,
-    float Restitution = 0f);
+    float Restitution = 0f,
+    float LinearDamping = 0.05f,
+    float AngularDamping = 0.05f);
 
 public sealed record ReplayCommand(
     int Step,
@@ -163,7 +165,7 @@ public static class ReplayRunner
     private static int AddBody(PhysicsWorld world, ReplayBody body)
     {
         var parameters = body.Parameters;
-        return (body.Shape, body.Motion) switch
+        var bodyId = (body.Shape, body.Motion) switch
         {
             (PhysicsShapeKind.Plane, PhysicsMotionType.Static) => world.AddGround(body.Position.Y),
             (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
@@ -171,6 +173,11 @@ public static class ReplayRunner
             (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
             _ => throw new PhysicsException("PHY2002", "Plane bodies must use static motion."),
         };
+        if (body.Motion != PhysicsMotionType.Static)
+        {
+            world.SetDamping(bodyId, body.LinearDamping, body.AngularDamping);
+        }
+        return bodyId;
     }
 
     private static void Apply(PhysicsWorld world, List<int> bodyIds, bool[] removed, ReplayBodyState[] states, ReplayCommand command)
@@ -371,6 +378,12 @@ public static class ReplayJson
             var motion = ParseMotion(ReadString(body, "motion"));
             var parameters = ReadFloatArray(body["params"], $"bodies[{definition.Bodies.Count}].params");
             ValidateShape(shape, motion, parameters);
+            var linearDamping = ReadFloat(body, "linearDamping", 0.05f);
+            var angularDamping = ReadFloat(body, "angularDamping", 0.05f);
+            if (!float.IsFinite(linearDamping) || !float.IsFinite(angularDamping) || linearDamping < 0f || angularDamping < 0f || linearDamping > 100f || angularDamping > 100f)
+            {
+                throw new PhysicsException("PHY2002", "Replay body damping must be within 0 and 100.");
+            }
             definition.Bodies.Add(new ReplayBody(
                 shape,
                 motion,
@@ -378,7 +391,9 @@ public static class ReplayJson
                 ReadVec3(body["position"], "position", null),
                 ReadQuat(body["rotation"], Quat.Identity),
                 ReadFloat(body, "friction", 0.5f),
-                ReadFloat(body, "restitution", 0f)));
+                ReadFloat(body, "restitution", 0f),
+                linearDamping,
+                angularDamping));
         }
         if (obj["commands"] is JsonNode commandNode)
         {
@@ -481,16 +496,19 @@ public static class ReplayJson
             {
                 parameters.Add((JsonNode)JsonValue.Create(value)!);
             }
-            bodies.Add((JsonNode)new JsonObject
-            {
-                ["shape"] = ShapeName(body.Shape),
-                ["motion"] = MotionName(body.Motion),
-                ["params"] = parameters,
-                ["position"] = WriteVec3(body.Position),
-                ["rotation"] = WriteQuat(body.Rotation),
-                ["friction"] = body.Friction,
-                ["restitution"] = body.Restitution,
-            });
+        var item = new JsonObject
+        {
+            ["shape"] = ShapeName(body.Shape),
+            ["motion"] = MotionName(body.Motion),
+            ["params"] = parameters,
+            ["position"] = WriteVec3(body.Position),
+            ["rotation"] = WriteQuat(body.Rotation),
+            ["friction"] = body.Friction,
+            ["restitution"] = body.Restitution,
+        };
+        if (Math.Abs(body.LinearDamping - 0.05f) > 1e-6f) item["linearDamping"] = body.LinearDamping;
+        if (Math.Abs(body.AngularDamping - 0.05f) > 1e-6f) item["angularDamping"] = body.AngularDamping;
+        bodies.Add((JsonNode)item);
         }
         var commands = new JsonArray();
         foreach (var command in definition.Commands)

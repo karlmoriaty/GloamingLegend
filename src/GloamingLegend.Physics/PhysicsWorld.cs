@@ -271,6 +271,16 @@ public sealed class PhysicsWorld : IDisposable
             return PhysicsNative.gj_world_apply_torque(handle, bodyId, torque.X, torque.Y, torque.Z) == 1;
         }
 
+        public bool SetDamping(int bodyId, float linearDamping, float angularDamping)
+        {
+            var handle = RequireHandle();
+            if (!float.IsFinite(linearDamping) || !float.IsFinite(angularDamping) || linearDamping < 0f || angularDamping < 0f || linearDamping > 100f || angularDamping > 100f)
+            {
+                throw new PhysicsException("PHY1002", "Damping must be within 0 and 100.");
+            }
+            return PhysicsNative.gj_world_set_body_damping(handle, bodyId, linearDamping, angularDamping) == 1;
+        }
+
         public PhysicsTransform? GetTransform(int bodyId)
     {
         var handle = RequireHandle();
