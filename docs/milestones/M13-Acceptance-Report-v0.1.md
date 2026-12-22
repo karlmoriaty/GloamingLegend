@@ -54,7 +54,7 @@
 
 点约束（球铰，同分支）：新增 `gj_world_add_point_constraint(world, body1, body2, worldPoint1, worldPoint2)`（世界空间 `PointConstraintSettings`，`BodyLockWrite` 双锁）与托管 `AddPointConstraint(bodyA, bodyB, worldPointA, worldPointB)`；`ConstraintTests` 新增单摆用例（静态锚点 + 动态球，球心距支点约 1 m 摆动 120 步后半径保持 0.85–1.15 m，移除约束 30 步后自由下落半径 > 1.2 m），Physics 测试 **30/30 通过**；重建 DLL 1,426,432 字节，SHA-256 `94b8466b61b2f581d70afb49ed1b7affaa485603af239ffc410f91cef652f299`，仍仅依赖 `KERNEL32.dll`。
 
-回放约束命令（同分支）：回放 JSON 新增 `addDistanceConstraint`（`body/bodyB/value/pointB/minDistance/maxDistance`）与 `addPointConstraint`（`body/bodyB/value/pointB`）的解析、规范化写出与执行；`ReplayTests` 新增绳约束回放（两球反向 2 m/s、60 步后距离保持 1.85–2.15 m）与单摆回放（点约束 90 步后半径 0.85–1.15 m）确定性验证，以及 3 种畸形约束命令（bodyB 越界、负 maxDistance、缺 pointB）报 `PHY2002`；Physics 测试 **31/31 通过**。
+回放约束命令（同分支）：回放 JSON 新增 `addDistanceConstraint`（`body/bodyB/value/pointB/minDistance/maxDistance`）与 `addPointConstraint`（`body/bodyB/value/pointB`）的解析、规范化写出与执行；`ReplayTests` 新增绳约束回放（两球反向 2 m/s、60 步后距离保持 1.85–2.15 m）与单摆回放（点约束 90 步后半径 0.85–1.15 m）确定性验证，以及 3 种畸形约束命令（bodyB 越界、负 maxDistance、缺 pointB）报 `PHY2002`；Physics 测试 **31/31 通过**。铰链回放命令 `addHingeConstraint`（需 `axis`，零轴/缺 axis 报 `PHY2002`）随后加入：`ReplayCanCreateHingeConstraint` 用重力下门板 30 步验证半径 0.42–0.58 m、y < −0.2、z ∈ [−0.05, 0.05] 与规范化往返稳定，Physics 测试 **33/33 通过**。
 
 铰链约束（同分支）：新增 `gj_world_add_hinge_constraint(world, body1, body2, worldPoint1, worldPoint2, worldAxis)`（世界空间 `HingeConstraintSettings`，轴归一化、自动取垂直法向轴、默认 ±π 全旋转）与托管 `AddHingeConstraint`；`ConstraintTests` 新增重力下门板绕 Z 轴铰链摆下用例（锚点不与门板重叠，30 步后门中心距转轴 0.42–0.58 m、y < −0.2、z 保持在 ±0.05、四元数 z 分量 \|qz\| > 0.1；移除约束后计数归零）及同刚体/零轴/NaN 轴/不存在刚体校验；Physics 测试 **32/32 通过**；重建 DLL 1,428,480 字节，SHA-256 `ea2b66154cff8304db7f6971d1851835427b599495362a7fc1fe861724eaa524`，仅依赖 `KERNEL32.dll`。
 
