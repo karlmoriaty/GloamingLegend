@@ -1,0 +1,126 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace GloamingLegend.Physics;
+
+/// <summary>Managed mirror of the C ABI exported by native/jolt/gloaming_jolt.cpp.</summary>
+internal static class PhysicsNative
+{
+    private const string LibraryName = "gloaming_jolt";
+
+    static PhysicsNative()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(PhysicsNative).Assembly, Resolve);
+    }
+
+    internal static bool IsAvailable
+    {
+        get
+        {
+            try
+            {
+                return gj_version() >= 1;
+            }
+            catch (Exception exception) when (exception is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+    }
+
+    internal static IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
+        {
+            return IntPtr.Zero;
+        }
+        foreach (var candidate in CandidatePaths())
+        {
+            if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle))
+            {
+                return handle;
+            }
+        }
+        return NativeLibrary.TryLoad(LibraryName, assembly, searchPath, out var fallback) ? fallback : IntPtr.Zero;
+    }
+
+    internal static string DescribeMissing()
+    {
+        var candidates = string.Join("; ", CandidatePaths());
+        return $"Jolt native library '{LibraryName}' was not found. Build it with tools/build-jolt-native.ps1 or set GLOAMING_JOLT_DLL. Probed: {candidates}";
+    }
+
+    private static IEnumerable<string> CandidatePaths()
+    {
+        var explicitPath = Environment.GetEnvironmentVariable("GLOAMING_JOLT_DLL");
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            yield return explicitPath;
+        }
+        var fileName = OperatingSystem.IsWindows() ? "gloaming_jolt.dll" : "libgloaming_jolt.so";
+        yield return Path.Combine(AppContext.BaseDirectory, fileName);
+        yield return Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", fileName);
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var depth = 0; depth < 10 && directory is not null; depth += 1, directory = directory.Parent)
+        {
+            yield return Path.Combine(directory.FullName, "artifacts", "m13", "native", fileName);
+            yield return Path.Combine(directory.FullName, "native", "jolt", "bin", fileName);
+        }
+    }
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint gj_version();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr gj_last_error();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr gj_world_create(float gx, float gy, float gz);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void gj_world_destroy(IntPtr world);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void gj_world_set_gravity(IntPtr world, float gx, float gy, float gz);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void gj_world_step(IntPtr world, float deltaTime);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_body(IntPtr world, int shape, float[] shapeParams, int motion, float[] position, float[] rotation, float friction, float restitution);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_remove_body(IntPtr world, int bodyId);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_set_linear_velocity(IntPtr world, int bodyId, float x, float y, float z);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_apply_impulse(IntPtr world, int bodyId, float x, float y, float z);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_get_transform(IntPtr world, int bodyId, float[] position, float[] rotation);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_get_linear_velocity(IntPtr world, int bodyId, float[] velocity);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_is_active(IntPtr world, int bodyId);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint gj_world_body_count(IntPtr world);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_cast_ray(IntPtr world, float[] origin, float[] direction, float maxDistance, uint layerMask, out float distance, out int bodyId);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_move_kinematic(IntPtr world, int bodyId, float[] position, float[] rotation);
+
+    internal static string LastError()
+    {
+        var pointer = gj_last_error();
+        return pointer == IntPtr.Zero ? string.Empty : (Marshal.PtrToStringUTF8(pointer) ?? string.Empty);
+    }
+}

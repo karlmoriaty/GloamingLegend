@@ -1,0 +1,407 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+// C ABI surface over Jolt Physics for GloamingLegend (M13).
+// The managed wrapper src/GloamingLegend.Physics/JoltNative.cs mirrors these exports.
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/RegisterTypes.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/PlaneShape.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <mutex>
+
+#ifdef _WIN32
+#define GJ_EXPORT extern "C" __declspec(dllexport)
+#else
+#define GJ_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+using namespace JPH;
+
+namespace {
+
+constexpr ObjectLayer kLayerNonMoving = 0;
+constexpr ObjectLayer kLayerMoving = 1;
+constexpr uint kNumLayers = 2;
+constexpr uint kMaxBodies = 4096;
+constexpr uint kMaxBodyPairs = 8192;
+constexpr uint kMaxContactConstraints = 4096;
+constexpr int kShapeBox = 0;
+constexpr int kShapeSphere = 1;
+constexpr int kShapeCapsule = 2;
+constexpr int kShapePlane = 3;
+constexpr int kMotionStatic = 0;
+constexpr int kMotionDynamic = 1;
+constexpr int kMotionKinematic = 2;
+
+thread_local char g_last_error[512] = "";
+
+void set_error(const char *inFormat, ...) {
+    va_list args;
+    va_start(args, inFormat);
+    vsnprintf(g_last_error, sizeof(g_last_error), inFormat, args);
+    va_end(args);
+}
+
+void trace_silent(const char *, ...) {}
+
+std::once_flag g_register_once;
+
+struct BroadPhaseTable final : public BroadPhaseLayerInterface {
+    BroadPhaseLayer mObjectToBroadPhase[kNumLayers];
+    BroadPhaseTable() {
+        mObjectToBroadPhase[kLayerNonMoving] = BroadPhaseLayer(0);
+        mObjectToBroadPhase[kLayerMoving] = BroadPhaseLayer(1);
+    }
+    uint GetNumBroadPhaseLayers() const override { return 2; }
+    BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer inLayer) const override { return mObjectToBroadPhase[inLayer]; }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char *GetBroadPhaseLayerName(BroadPhaseLayer inLayer) const override {
+        return ((BroadPhaseLayer::Type)inLayer) == 0 ? "NON_MOVING" : "MOVING";
+    }
+#endif
+};
+
+struct ObjectVsBroadPhaseFilter final : public ObjectVsBroadPhaseLayerFilter {
+    bool ShouldCollide(ObjectLayer inLayer1, BroadPhaseLayer inLayer2) const override {
+        if (inLayer1 == kLayerNonMoving) return ((BroadPhaseLayer::Type)inLayer2) == 1;
+        return true;
+    }
+};
+
+struct ObjectPairFilter final : public ObjectLayerPairFilter {
+    bool ShouldCollide(ObjectLayer inLayer1, ObjectLayer inLayer2) const override {
+        if (inLayer1 == kLayerNonMoving) return inLayer2 == kLayerMoving;
+        return true;
+    }
+};
+
+struct RayLayerMaskFilter final : public ObjectLayerFilter {
+    uint32_t mMask;
+    explicit RayLayerMaskFilter(uint32_t inMask) : mMask(inMask) {}
+    bool ShouldCollide(ObjectLayer inLayer) const override { return (mMask & (1u << inLayer)) != 0; }
+};
+
+struct World {
+    TempAllocatorImpl mTemp;
+    JobSystemSingleThreaded mJobs;
+    BroadPhaseTable mBroadPhase;
+    ObjectVsBroadPhaseFilter mObjectVsBroadPhase;
+    ObjectPairFilter mObjectPair;
+    PhysicsSystem mPhysics;
+
+    World(float inGx, float inGy, float inGz)
+        : mTemp(16 * 1024 * 1024), mJobs(1024) {
+        mPhysics.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, mBroadPhase, mObjectVsBroadPhase, mObjectPair);
+        mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
+    }
+
+    ~World() {
+        BodyInterface &bodies = mPhysics.GetBodyInterface();
+        BodyIDVector ids;
+        mPhysics.GetBodies(ids);
+        for (const BodyID &id : ids) {
+            bodies.RemoveBody(id);
+            bodies.DestroyBody(id);
+        }
+    }
+};
+
+bool valid_world(const World *inWorld) {
+    if (inWorld == nullptr) {
+        set_error("world handle is null");
+        return false;
+    }
+    return true;
+}
+
+Quat sanitize_quat(const float *inQuat) {
+    if (inQuat == nullptr) return Quat::sIdentity();
+    Quat q(inQuat[0], inQuat[1], inQuat[2], inQuat[3]);
+    if (!std::isfinite(q.GetX()) || !std::isfinite(q.GetY()) || !std::isfinite(q.GetZ()) || !std::isfinite(q.GetW()) || q.LengthSq() < 1e-8f) {
+        return Quat::sIdentity();
+    }
+    return q.Normalized();
+}
+
+} // namespace
+
+GJ_EXPORT uint32_t gj_version() {
+    return 1;
+}
+
+GJ_EXPORT const char *gj_last_error() {
+    return g_last_error;
+}
+
+GJ_EXPORT void *gj_world_create(float inGx, float inGy, float inGz) {
+    std::call_once(g_register_once, []() {
+        RegisterDefaultAllocator();
+        Trace = trace_silent;
+        Factory::sInstance = new Factory();
+        RegisterTypes();
+    });
+    if (!std::isfinite(inGx) || !std::isfinite(inGy) || !std::isfinite(inGz)) {
+        set_error("gravity must be finite");
+        return nullptr;
+    }
+    World *world = new (std::nothrow) World(inGx, inGy, inGz);
+    if (world == nullptr) {
+        set_error("failed to allocate Jolt world");
+        return nullptr;
+    }
+    return world;
+}
+
+GJ_EXPORT void gj_world_destroy(void *inWorld) {
+    delete static_cast<World *>(inWorld);
+}
+
+GJ_EXPORT void gj_world_set_gravity(void *inWorld, float inGx, float inGy, float inGz) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world) || !std::isfinite(inGx) || !std::isfinite(inGy) || !std::isfinite(inGz)) {
+        set_error("invalid gravity or world");
+        return;
+    }
+    world->mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
+    BodyIDVector ids;
+    world->mPhysics.GetBodies(ids);
+    if (!ids.empty()) {
+        world->mPhysics.GetBodyInterface().ActivateBodies(ids.data(), static_cast<int>(ids.size()));
+    }
+}
+
+GJ_EXPORT void gj_world_step(void *inWorld, float inDeltaTime) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return;
+    if (!std::isfinite(inDeltaTime) || inDeltaTime <= 0.0f || inDeltaTime > 0.25f) {
+        set_error("delta time must be within (0, 0.25]");
+        return;
+    }
+    world->mPhysics.Update(inDeltaTime, 1, &world->mTemp, &world->mJobs);
+}
+
+GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float *inParams, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inParams == nullptr || inPosition == nullptr) {
+        set_error("shape params and position are required");
+        return -1;
+    }
+    for (int index = 0; index < 3; ++index) {
+        if (!std::isfinite(inPosition[index])) {
+            set_error("body position must be finite");
+            return -1;
+        }
+    }
+    if (!std::isfinite(inFriction) || inFriction < 0.0f || !std::isfinite(inRestitution) || inRestitution < 0.0f || inRestitution > 1.0f) {
+        set_error("friction must be >= 0 and restitution within [0, 1]");
+        return -1;
+    }
+    ShapeSettings::ShapeResult result;
+    switch (inShape) {
+        case kShapeBox: {
+            if (!(inParams[0] > 0.0f) || !(inParams[1] > 0.0f) || !(inParams[2] > 0.0f)) {
+                set_error("box half extents must be positive");
+                return -1;
+            }
+            BoxShapeSettings settings(Vec3(inParams[0], inParams[1], inParams[2]));
+            result = settings.Create();
+            break;
+        }
+        case kShapeSphere: {
+            if (!(inParams[0] > 0.0f)) {
+                set_error("sphere radius must be positive");
+                return -1;
+            }
+            SphereShapeSettings settings(inParams[0]);
+            result = settings.Create();
+            break;
+        }
+        case kShapeCapsule: {
+            if (!(inParams[0] > 0.0f) || !(inParams[1] > 0.0f)) {
+                set_error("capsule radius and half height of cylinder must be positive");
+                return -1;
+            }
+            CapsuleShapeSettings settings(inParams[1], inParams[0]);
+            result = settings.Create();
+            break;
+        }
+        case kShapePlane: {
+            PlaneShapeSettings settings(Plane(Vec3::sAxisY(), 0.0f));
+            result = settings.Create();
+            break;
+        }
+        default:
+            set_error("unknown shape type %d", inShape);
+            return -1;
+    }
+    if (result.HasError()) {
+        set_error("shape creation failed: %s", result.GetError().c_str());
+        return -1;
+    }
+    EMotionType motion = EMotionType::Static;
+    ObjectLayer layer = kLayerNonMoving;
+    if (inShape == kShapePlane || inMotion == kMotionStatic) {
+        motion = EMotionType::Static;
+    } else if (inMotion == kMotionDynamic) {
+        motion = EMotionType::Dynamic;
+        layer = kLayerMoving;
+    } else if (inMotion == kMotionKinematic) {
+        motion = EMotionType::Kinematic;
+        layer = kLayerMoving;
+    } else {
+        set_error("unknown motion type %d", inMotion);
+        return -1;
+    }
+    ShapeRefC shape = result.Get();
+    BodyCreationSettings settings(shape, RVec3(inPosition[0], inPosition[1], inPosition[2]), sanitize_quat(inRotation), motion, layer);
+    settings.mFriction = inFriction;
+    settings.mRestitution = inRestitution;
+    settings.mAllowSleeping = true;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id = bodies.CreateAndAddBody(settings, motion == EMotionType::Static ? EActivation::DontActivate : EActivation::Activate);
+    if (id.IsInvalid()) {
+        set_error("Jolt refused to create the body (capacity %u)", kMaxBodies);
+        return -1;
+    }
+    return static_cast<int32_t>(id.GetIndexAndSequenceNumber());
+}
+
+GJ_EXPORT int32_t gj_world_remove_body(void *inWorld, int32_t inBodyId) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    bodies.RemoveBody(id);
+    bodies.DestroyBody(id);
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_set_linear_velocity(void *inWorld, int32_t inBodyId, float inX, float inY, float inZ) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    if (!std::isfinite(inX) || !std::isfinite(inY) || !std::isfinite(inZ)) {
+        set_error("velocity must be finite");
+        return 0;
+    }
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    bodies.SetLinearVelocity(id, Vec3(inX, inY, inZ));
+    bodies.ActivateBody(id);
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_apply_impulse(void *inWorld, int32_t inBodyId, float inX, float inY, float inZ) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    if (!std::isfinite(inX) || !std::isfinite(inY) || !std::isfinite(inZ)) {
+        set_error("impulse must be finite");
+        return 0;
+    }
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    bodies.AddImpulse(id, Vec3(inX, inY, inZ));
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_get_transform(void *inWorld, int32_t inBodyId, float *outPosition, float *outRotation) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world) || outPosition == nullptr || outRotation == nullptr) return 0;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    const RVec3 position = bodies.GetPosition(id);
+    const Quat rotation = bodies.GetRotation(id);
+    outPosition[0] = static_cast<float>(position.GetX());
+    outPosition[1] = static_cast<float>(position.GetY());
+    outPosition[2] = static_cast<float>(position.GetZ());
+    outRotation[0] = rotation.GetX();
+    outRotation[1] = rotation.GetY();
+    outRotation[2] = rotation.GetZ();
+    outRotation[3] = rotation.GetW();
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_get_linear_velocity(void *inWorld, int32_t inBodyId, float *outVelocity) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world) || outVelocity == nullptr) return 0;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    const Vec3 velocity = bodies.GetLinearVelocity(id);
+    outVelocity[0] = velocity.GetX();
+    outVelocity[1] = velocity.GetY();
+    outVelocity[2] = velocity.GetZ();
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_is_active(void *inWorld, int32_t inBodyId) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    return bodies.IsActive(id) ? 1 : 0;
+}
+
+GJ_EXPORT uint32_t gj_world_body_count(void *inWorld) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    return world->mPhysics.GetNumBodies();
+}
+
+GJ_EXPORT int32_t gj_world_cast_ray(void *inWorld, const float *inOrigin, const float *inDirection, float inMaxDistance, uint32_t inLayerMask, float *outDistance, int32_t *outBodyId) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world) || inOrigin == nullptr || inDirection == nullptr) return 0;
+    if (!std::isfinite(inMaxDistance) || inMaxDistance <= 0.0f) {
+        set_error("max distance must be positive");
+        return 0;
+    }
+    Vec3 direction(inDirection[0], inDirection[1], inDirection[2]);
+    const float length_sq = direction.LengthSq();
+    if (!std::isfinite(length_sq) || length_sq < 1e-12f) {
+        set_error("ray direction must be non-zero");
+        return 0;
+    }
+    direction = direction / std::sqrt(length_sq) * inMaxDistance;
+    RayCastResult hit;
+    RayLayerMaskFilter layer_filter(inLayerMask);
+    const NarrowPhaseQuery &query = world->mPhysics.GetNarrowPhaseQuery();
+    if (!query.CastRay(RRayCast(RVec3(inOrigin[0], inOrigin[1], inOrigin[2]), direction), hit, BroadPhaseLayerFilter(), layer_filter)) {
+        return 0;
+    }
+    if (outDistance != nullptr) *outDistance = hit.mFraction * inMaxDistance;
+    if (outBodyId != nullptr) *outBodyId = static_cast<int32_t>(hit.mBodyID.GetIndexAndSequenceNumber());
+    return 1;
+}
+
+GJ_EXPORT int32_t gj_world_move_kinematic(void *inWorld, int32_t inBodyId, const float *inPosition, const float *inRotation) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world) || inPosition == nullptr) return 0;
+    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+    BodyID id(static_cast<uint32>(inBodyId));
+    if (!bodies.IsAdded(id)) return 0;
+    bodies.MoveKinematic(id, RVec3(inPosition[0], inPosition[1], inPosition[2]), sanitize_quat(inRotation), 1.0f / 60.0f);
+    return 1;
+}

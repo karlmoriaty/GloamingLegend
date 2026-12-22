@@ -1,0 +1,46 @@
+# M13 物理子系统契约 v0.1（Jolt Physics）
+
+> 状态：**部分完成（仅 M13-A 原生内核 + C# 封装）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进可用；`physics` schema、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
+
+## 1. 目标（摘自 Overhaul Plan §4.4）
+
+- 物理作为同一引擎的可插拔子系统，与 SceneModel、资产库、碰撞代理（`_col_convex` / `_col_trimesh`）、编辑器、运行时、MCP、预算共用场景描述。
+- 后端固定为 **Jolt Physics**（C++ / MIT），接入形态：
+  - Windows x64 C ABI 动态库 → C# P/Invoke（编辑器与无头仿真）
+  - Emscripten WASM → Web 运行时（备选 Bullet WASM，若 Jolt WASM 路线受阻）
+- 范围：刚体（static / dynamic / kinematic）、碰撞体复用 `_col_*`、摩擦/弹性、约束与关节、角色控制器、射线/重叠查询、触发器、碰撞层、固定步长 60 Hz + 插值、确定性回放、sleeping。
+- 场景层：Schema v2 `physics` 段（gravity、solver 设置、刚体/碰撞体组件）；编辑器碰撞体线框；PIE 运行/暂停/单步。
+- 出口：物理单测（落体 / 堆叠 / 关节误差阈值）；用物理模块复现 Merry Christmas 礼盒碎粒、糖果珠、零重力片段。
+
+## 2. 切片与状态
+
+| 切片 | 内容 | 状态 |
+| --- | --- | --- |
+| M13-A | 原生内核：固定 Jolt 源码 commit `44fbfa7b3fa6727daf7b1200c8e238bbe99a71c8`（Jolt 5.7.0，MIT，仅构建期下载到 `artifacts/m13`，不 vendor 进仓库）；`native/jolt/gloaming_jolt.cpp` 导出 C ABI；`native/jolt/CMakeLists.txt` 包装构建静态 Jolt + `gloaming_jolt.dll`；`tools/build-jolt-native.ps1` 自动拉取并构建（MSVC 静态运行库，DLL 仅依赖 `KERNEL32.dll`）；`tools/build-jolt-native.ps1` 在 CI 的测试步骤前执行 | 完成 |
+| M13-A（托管） | `GloamingLegend.Physics`：`PhysicsWorld`（box/sphere/capsule/无限地面 plane、static/dynamic/kinematic、摩擦/弹性、线速度/冲量、重力、射线查询 + 层掩码 `Static`/`Moving`、运动学 `MoveKinematic`、移除/计数/句柄释放）、`FixedStepClock`（60 Hz 累加器 + 插值 alpha + 防螺旋 cap）、`PHY1000/1001/1002` 错误码、原生加载候选路径（`GLOAMING_JOLT_DLL`、输出目录、`artifacts/m13/native`） | 完成 |
+| M13-B | Schema v2 `physics` 段（gravity/solver/刚体组件）；`_col_*` 碰撞代理自动映射到物理体；collision layers / triggers / joints | 未开始 |
+| M13-C | 编辑器物理面板 + 碰撞线框；PIE 运行/暂停/单步；确定性回放文件格式与回放验证 | 未开始 |
+| M13-D | Web 运行时 WASM 版（Emscripten）；`@gloaminglegend/runtime` 物理步进与角色控制器 | 未开始（本机无 `emcc`） |
+| M13-E | Merry Christmas 礼盒碎粒、糖果珠、零重力片段（依赖 M15 场景与 M13-B/C/D） | 未开始 |
+
+## 3. 关键决策与边界
+
+1. **确定性优先**：世界使用单线程 `JobSystemSingleThreaded` 与 `TempAllocatorImpl`（16 MiB，预分配），调用方以固定步长（默认 1/60 s）驱动；托管的 `FixedStepClock` 负责帧时间累加、最大步数截断与插值 alpha。
+2. **ABI 边界**：C ABI 仅暴露 POD 参数与不透明 `world` 句柄；Jolt 对象生命周期完全封装在 DLL 内，托管侧不持有 Jolt 指针。非法输入先由托管层校验，再由原生层二次校验并写入线程局部 `gj_last_error`。
+3. **构建隔离**：Jolt 源码与构建产物只存在于 `artifacts/m13/`（gitignore）；仓库仅提交 `native/jolt` 源码与 `tools/build-jolt-native.ps1`。CI 每次从固定 commit 拉取并构建（MSVC + Ninja + 静态运行库），本机无 MSVC 时脚本自动回退到默认 CMake 工具链（MinGW GCC 已验证）。
+4. **层模型**：层 0 = 静态（`NON_MOVING`）、层 1 = 运动（`MOVING`）；静态与静态不碰撞，运动与所有层碰撞；射线层掩码直接映射 `1 << layer`。
+
+## 4. 当前 C ABI（`native/jolt/gloaming_jolt.cpp`）
+
+- 生命周期：`gj_version`、`gj_last_error`、`gj_world_create(gx,gy,gz)`、`gj_world_destroy`、`gj_world_set_gravity`、`gj_world_step(dt)`
+- 刚体：`gj_world_add_body(shape, params, motion, pos, rot(x,y,z,w), friction, restitution)`、`gj_world_remove_body`、`gj_world_body_count`、`gj_world_set_linear_velocity`、`gj_world_apply_impulse`、`gj_world_move_kinematic`
+- 查询：`gj_world_get_transform`、`gj_world_get_linear_velocity`、`gj_world_is_active`、`gj_world_cast_ray(origin, dir, maxDist, layerMask, outDist, outBody)`
+
+形状枚举：`0=Box(hx,hy,hz)`、`1=Sphere(radius)`、`2=Capsule(radius, cylinderHalfHeight)`、`3=Plane(无限地面, +Y)`。运动枚举：`0=Static`、`1=Dynamic`、`2=Kinematic`。刚体上限 4096，body pairs 8192，contact constraints 4096。
+
+## 5. 明确不做（本轮 / 本切片）
+
+- 三角网格碰撞体、凸包碰撞体、关节/约束、角色控制器、触发器事件、sleeping 事件回调。
+- WASM 运行时与 Web 侧物理。
+- Schema v2 `physics` 段与 `_col_*` 自动装配（M13-B）。
+- 编辑器物理面板、碰撞线框与 PIE 物理单步（M13-C）。
