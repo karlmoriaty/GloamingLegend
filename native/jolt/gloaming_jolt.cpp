@@ -12,6 +12,9 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Constraints/Constraint.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
@@ -26,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <vector>
 
 #ifdef _WIN32
 #define GJ_EXPORT extern "C" __declspec(dllexport)
@@ -99,6 +103,12 @@ struct RayLayerMaskFilter final : public ObjectLayerFilter {
     bool ShouldCollide(ObjectLayer inLayer) const override { return (mMask & (1u << inLayer)) != 0; }
 };
 
+struct ConstraintEntry {
+    Ref<Constraint> mConstraint;
+    uint32 mBody1 = 0;
+    uint32 mBody2 = 0;
+};
+
 struct World {
     TempAllocatorImpl mTemp;
     JobSystemSingleThreaded mJobs;
@@ -106,6 +116,7 @@ struct World {
     ObjectVsBroadPhaseFilter mObjectVsBroadPhase;
     ObjectPairFilter mObjectPair;
     PhysicsSystem mPhysics;
+    std::vector<ConstraintEntry> mConstraints;
 
     World(float inGx, float inGy, float inGz)
         : mTemp(16 * 1024 * 1024), mJobs(1024) {
@@ -113,7 +124,22 @@ struct World {
         mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
     }
 
+    void removeConstraintsForBody(uint32 inBodyId) {
+        for (ConstraintEntry &entry : mConstraints) {
+            if (entry.mConstraint != nullptr && (entry.mBody1 == inBodyId || entry.mBody2 == inBodyId)) {
+                mPhysics.RemoveConstraint(entry.mConstraint);
+                entry.mConstraint = nullptr;
+            }
+        }
+    }
+
     ~World() {
+        for (ConstraintEntry &entry : mConstraints) {
+            if (entry.mConstraint != nullptr) {
+                mPhysics.RemoveConstraint(entry.mConstraint);
+                entry.mConstraint = nullptr;
+            }
+        }
         BodyInterface &bodies = mPhysics.GetBodyInterface();
         BodyIDVector ids;
         mPhysics.GetBodies(ids);
@@ -291,6 +317,7 @@ GJ_EXPORT int32_t gj_world_remove_body(void *inWorld, int32_t inBodyId) {
     BodyInterface &bodies = world->mPhysics.GetBodyInterface();
     BodyID id(static_cast<uint32>(inBodyId));
     if (!bodies.IsAdded(id)) return 0;
+    world->removeConstraintsForBody(id.GetIndexAndSequenceNumber());
     bodies.RemoveBody(id);
     bodies.DestroyBody(id);
     return 1;
@@ -404,4 +431,77 @@ GJ_EXPORT int32_t gj_world_move_kinematic(void *inWorld, int32_t inBodyId, const
     if (!bodies.IsAdded(id)) return 0;
     bodies.MoveKinematic(id, RVec3(inPosition[0], inPosition[1], inPosition[2]), sanitize_quat(inRotation), 1.0f / 60.0f);
     return 1;
+}
+
+GJ_EXPORT int32_t gj_world_add_distance_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, float inMinDistance, float inMaxDistance) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inPoint1 == nullptr || inPoint2 == nullptr) {
+        set_error("constraint world points are required");
+        return -1;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis])) {
+            set_error("constraint world points must be finite");
+            return -1;
+        }
+    }
+    if (!std::isfinite(inMinDistance) || !std::isfinite(inMaxDistance) || inMinDistance < 0.0f || inMaxDistance < inMinDistance) {
+        set_error("distance limits must satisfy 0 <= min <= max");
+        return -1;
+    }
+    if (inBody1 == inBody2) {
+        set_error("distance constraint requires two different bodies");
+        return -1;
+    }
+    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
+    BodyID id1(static_cast<uint32>(inBody1));
+    BodyID id2(static_cast<uint32>(inBody2));
+    {
+        BodyLockWrite lock1(lock_interface, id1);
+        if (!lock1.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody1);
+            return -1;
+        }
+        BodyLockWrite lock2(lock_interface, id2);
+        if (!lock2.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody2);
+            return -1;
+        }
+        DistanceConstraintSettings settings;
+        settings.mSpace = EConstraintSpace::WorldSpace;
+        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+        settings.mMinDistance = inMinDistance;
+        settings.mMaxDistance = inMaxDistance;
+        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
+        world->mPhysics.AddConstraint(constraint);
+        ConstraintEntry entry;
+        entry.mConstraint = constraint;
+        entry.mBody1 = id1.GetIndexAndSequenceNumber();
+        entry.mBody2 = id2.GetIndexAndSequenceNumber();
+        world->mConstraints.push_back(entry);
+        return static_cast<int32_t>(world->mConstraints.size());
+    }
+}
+
+GJ_EXPORT int32_t gj_world_remove_constraint(void *inWorld, int32_t inConstraintId) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    if (inConstraintId < 1 || static_cast<size_t>(inConstraintId) > world->mConstraints.size()) return 0;
+    ConstraintEntry &entry = world->mConstraints[static_cast<size_t>(inConstraintId - 1)];
+    if (entry.mConstraint == nullptr) return 0;
+    world->mPhysics.RemoveConstraint(entry.mConstraint);
+    entry.mConstraint = nullptr;
+    return 1;
+}
+
+GJ_EXPORT uint32_t gj_world_constraint_count(void *inWorld) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return 0;
+    uint32_t count = 0;
+    for (const ConstraintEntry &entry : world->mConstraints) {
+        if (entry.mConstraint != nullptr) ++count;
+    }
+    return count;
 }

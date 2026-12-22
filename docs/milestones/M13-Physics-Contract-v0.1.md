@@ -1,6 +1,6 @@
 # M13 物理子系统契约 v0.1（Jolt Physics）
 
-> 状态：**部分完成（M13-A 原生内核 + C# 封装，M13-C 确定性回放 + CLI 已实现）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进、可复现回放 JSON 与 `gloaming physics simulate` 可用；`physics` schema、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
+> 状态：**部分完成（M13-A 原生内核 + C# 封装，M13-B 距离约束已实现，M13-C 确定性回放 + CLI 已实现）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进、距离约束（rope）、可复现回放 JSON 与 `gloaming physics simulate` 可用；`physics` schema、其他关节类型、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
 
 ## 1. 目标（摘自 Overhaul Plan §4.4）
 
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | M13-A | 原生内核：固定 Jolt 源码 commit `44fbfa7b3fa6727daf7b1200c8e238bbe99a71c8`（Jolt 5.7.0，MIT，仅构建期下载到 `artifacts/m13`，不 vendor 进仓库）；`native/jolt/gloaming_jolt.cpp` 导出 C ABI；`native/jolt/CMakeLists.txt` 包装构建静态 Jolt + `gloaming_jolt.dll`；`tools/build-jolt-native.ps1` 自动拉取并构建（MSVC 静态运行库，DLL 仅依赖 `KERNEL32.dll`）；`tools/build-jolt-native.ps1` 在 CI 的测试步骤前执行 | 完成 |
 | M13-A（托管） | `GloamingLegend.Physics`：`PhysicsWorld`（box/sphere/capsule/无限地面 plane、static/dynamic/kinematic、摩擦/弹性、线速度/冲量、重力、射线查询 + 层掩码 `Static`/`Moving`、运动学 `MoveKinematic`、移除/计数/句柄释放）、`FixedStepClock`（60 Hz 累加器 + 插值 alpha + 防螺旋 cap）、`PHY1000/1001/1002` 错误码、原生加载候选路径（`GLOAMING_JOLT_DLL`、输出目录、`artifacts/m13/native`） | 完成 |
-| M13-B | Schema v2 `physics` 段（gravity/solver/刚体组件）；`_col_*` 碰撞代理自动映射到物理体；collision layers / triggers / joints | 未开始 |
+| M13-B | 距离约束（rope）：`AddDistanceConstraint(bodyA, bodyB, worldPointA, worldPointB, minDistance, maxDistance)` / `TryRemoveConstraint` / `ConstraintCount`；移除刚体自动清理其约束；Schema v2 `physics` 段（gravity/solver/刚体组件）、`_col_*` 碰撞代理自动映射、collision layers / triggers / 其他关节类型 | **部分完成**（仅距离约束） |
 | M13-C | 确定性回放文件格式（`ReplayDefinition` v1 JSON：gravity/steps/fixedDeltaSeconds/bodies/commands）、`ReplayRunner.RunVerified`（两次独立运行比较 SHA-256 状态哈希，漂移报 `PHY2001`）、CLI `gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；编辑器物理面板 + 碰撞线框与 PIE 运行/暂停/单步仍未开始 | **部分完成** |
 | M13-D | Web 运行时 WASM 版（Emscripten）；`@gloaminglegend/runtime` 物理步进与角色控制器 | 未开始（本机无 `emcc`） |
 | M13-E | Merry Christmas 礼盒碎粒、糖果珠、零重力片段（依赖 M15 场景与 M13-B/C/D） | 未开始 |
@@ -37,6 +37,8 @@
 - 查询：`gj_world_get_transform`、`gj_world_get_linear_velocity`、`gj_world_is_active`、`gj_world_cast_ray(origin, dir, maxDist, layerMask, outDist, outBody)`
 
 形状枚举：`0=Box(hx,hy,hz)`、`1=Sphere(radius)`、`2=Capsule(radius, cylinderHalfHeight)`、`3=Plane(无限地面, +Y)`。运动枚举：`0=Static`、`1=Dynamic`、`2=Kinematic`。刚体上限 4096，body pairs 8192，contact constraints 4096。
+
+约束（M13-B 部分）：`gj_world_add_distance_constraint(world, body1, body2, worldPoint1[3], worldPoint2[3], minDistance, maxDistance)` 返回 1 起始的约束 id（世界空间 DistanceConstraint，`0 <= min <= max`，刚体必须存在且不同）；`gj_world_remove_constraint(id)` 返回 1/0；`gj_world_constraint_count(world)` 返回活动约束数；移除刚体或销毁世界时自动移除相关约束。
 
 ## 5. 回放 JSON 与 CLI（M13-C 部分）
 

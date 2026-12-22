@@ -43,4 +43,13 @@
 | `src/GloamingLegend.Cli/PhysicsCli.cs` + CLI 分发/帮助/项目引用 | `gloaming physics simulate <replay.json> [--json] [--output <result.json>]`，默认执行两次运行并比较状态哈希；错误码 1（物理/回放）、2（参数/文件） | `GloamingLegend.Cli.Tests` **60/60 通过**（新增 `PhysicsCliTests` 3 项：JSON + 结果文件、非法回放/缺失文件/未知子命令退出码、帮助文本）；本机真实运行：`physics simulate artifacts/m13/replay-sample.json --json` 输出 `deterministic:true`、`stateHash cce3d662…`、球体 120 步后停在 `y=0.4860388`、`active=false`，退出码 0 |
 | 文档 / CHANGELOG | 契约补充回放 JSON 格式与 CLI 语义、验收报告追加本节 | `node tools/check-docs.mjs` 通过 |
 
-已知限制：本机未完成 CLI Native AOT 发布（缺本地平台链接器前置条件），AOT 兼容性交由 CI `Publish CLI and SceneHost (win-x64 Native AOT)` 步骤验证；编辑器/PIE 物理步进、回放文件与场景文件 `physics` 段的关联仍未实现。
+已知限制：本机未完成 CLI Native AOT 发布（缺本地平台链接器前置条件），AOT 兼容性交由 CI `Publish CLI and SceneHost (win-x64 Native AOT)` 步骤验证（后续 CI 已通过）；编辑器/PIE 物理步进、回放文件与场景文件 `physics` 段的关联仍未实现。
+
+## 5. 追加切片：距离约束（分支 `feat/m13-distance-constraint`）
+
+| 交付 | 说明 | 验证 |
+| --- | --- | --- |
+| 原生 `native/jolt/gloaming_jolt.cpp` | `World` 维护 `ConstraintEntry` 列表（`Ref<Constraint>` + 两刚体 id）；`gj_world_add_distance_constraint` 用 `BodyLockWrite` 锁定两个刚体并创建世界空间 `DistanceConstraintSettings`（`mMinDistance/mMaxDistance`）；`gj_world_remove_constraint`、`gj_world_constraint_count`；`gj_world_remove_body` 与 `~World` 自动移除相关/全部约束 | 本机 MSVC 重建 `gloaming_jolt.dll`：1,424,896 字节，SHA-256 `a50855ca608cfde7cf6f40c4a785a2a67a68b029b0b55418d07c5205a0847f5a`，仅依赖 `KERNEL32.dll` |
+| 托管 `GloamingLegend.Physics` | `PhysicsWorld.AddDistanceConstraint` / `TryRemoveConstraint` / `ConstraintCount`；非法输入（同刚体、负距离、min>max、NaN 点、对象不存在）分别抛 `PHY1002`/`PHY1001` | `GloamingLegend.Physics.Tests` **29/29 通过**（新增 `ConstraintTests` 3 项：绳长 2 m 约束下相向/反向速度均保持距离 1.85–2.15 m、移除约束后 0.5s 内自由分离 > 2.4 m；移除刚体自动清理约束；非法输入与未知约束 id 校验） |
+
+已知限制：仅距离约束（rope）一种关节；点约束/铰链/滑动/六自由度/弹簧参数未暴露；约束尚未进入回放 JSON 命令或场景 `physics` schema；编辑器/PIE 无约束可视化。
