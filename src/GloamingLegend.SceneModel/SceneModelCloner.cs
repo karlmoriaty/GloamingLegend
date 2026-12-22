@@ -121,6 +121,12 @@ internal static class SceneModelCloner
                 Xmag = source.Camera.Xmag,
                 Ymag = source.Camera.Ymag,
             },
+            PhysicsBody = source.PhysicsBody is null ? null : new PhysicsBodySettings
+            {
+                Motion = source.PhysicsBody.Motion,
+                Friction = source.PhysicsBody.Friction,
+                Restitution = source.PhysicsBody.Restitution,
+            },
             Tags = source.Tags.ToList().AsReadOnly(),
             Opaque = source.Opaque,
             Anchors = source.Anchors.Select(anchor => new Anchor

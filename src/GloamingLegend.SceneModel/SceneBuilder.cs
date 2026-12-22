@@ -162,6 +162,12 @@ public sealed class NodeBuilder
     public NodeBuilder Scale(double x, double y, double z) { Value.Transform.Scale = [x, y, z]; return this; }
     public NodeBuilder UniformScale(double value) => Scale(value, value, value);
 
+    public NodeBuilder PhysicsBody(PhysicsMotionKind motion, double friction = 0.5, double restitution = 0)
+    {
+        Value.PhysicsBody = new PhysicsBodySettings { Motion = motion, Friction = friction, Restitution = restitution };
+        return this;
+    }
+
     public NodeBuilder Box(double x = 1, double y = 1, double z = 1)
     {
         Value.Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [x, y, z] };

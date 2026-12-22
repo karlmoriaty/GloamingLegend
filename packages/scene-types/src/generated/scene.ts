@@ -14,6 +14,7 @@ export type SceneNode = {
   materialId?: Id | null;
   light?: Light | null;
   camera?: Camera | null;
+  physicsBody?: PhysicsBody | null;
   tags?: string[];
   opaque?: boolean;
   anchors?: Anchor[];
@@ -141,6 +142,11 @@ export interface Transform {
   translation?: Translation;
   rotation?: Rotation;
   scale?: Scale;
+}
+export interface PhysicsBody {
+  motion?: "static" | "dynamic" | "kinematic";
+  friction?: number;
+  restitution?: number;
 }
 export interface Anchor {
   name: Id;

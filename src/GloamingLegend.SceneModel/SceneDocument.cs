@@ -27,6 +27,7 @@ public sealed class SceneNode
     public string? MaterialId { get; set; }
     public LightSettings? Light { get; set; }
     public CameraSettings? Camera { get; set; }
+    public PhysicsBodySettings? PhysicsBody { get; set; }
     public IReadOnlyList<string> Tags { get; set; } = [];
     public bool Opaque { get; set; }
     public IReadOnlyList<Anchor> Anchors { get; set; } = [];
@@ -118,10 +119,20 @@ public sealed class EnvironmentSettings
     public PostSettings? Post { get; set; }
 }
 
+[JsonConverter(typeof(LowercaseEnumConverter<PhysicsMotionKind>))]
+public enum PhysicsMotionKind { Static, Dynamic, Kinematic }
+
 public sealed class PhysicsSettings
 {
     public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
     public double FixedDeltaSeconds { get; set; } = 1.0 / 60.0;
+}
+
+public sealed class PhysicsBodySettings
+{
+    public PhysicsMotionKind Motion { get; set; } = PhysicsMotionKind.Static;
+    public double Friction { get; set; } = 0.5;
+    public double Restitution { get; set; }
 }
 
 public sealed class PostSettings

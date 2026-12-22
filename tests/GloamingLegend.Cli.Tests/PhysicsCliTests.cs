@@ -211,6 +211,35 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandUsesPhysicsBodyComponentWithoutTags()
+    {
+        const string componentScene = """
+        {
+          "schemaVersion": 2, "id": "physics-component", "name": "Physics Component",
+          "nodes": [
+            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [2, 2, 2] }, "transform": { "translation": [0, 4, 0] }, "physicsBody": { "motion": "dynamic", "friction": 0.3, "restitution": 0.8 } }
+          ],
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("component.scene.json", componentScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "component-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        Assert.Equal(1, JsonNode.Parse(emit.Stdout)!["replayBodies"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        var crate = Assert.Single(definition.Bodies);
+        Assert.Equal(PhysicsShapeKind.Box, crate.Shape);
+        Assert.Equal(PhysicsMotionType.Dynamic, crate.Motion);
+        Assert.Equal([1f, 1f, 1f], crate.Parameters);
+        Assert.Equal(4f, crate.Position.Y);
+        Assert.Equal(0.3f, crate.Friction);
+        Assert.Equal(0.8f, crate.Restitution);
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

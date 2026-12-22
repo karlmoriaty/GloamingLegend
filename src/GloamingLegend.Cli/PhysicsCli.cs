@@ -200,11 +200,19 @@ internal static class PhysicsCli
         }
         foreach (var node in scene.Nodes)
         {
-            PhysicsMotionType? motion = node.Tags.Contains("physics:dynamic")
-                ? PhysicsMotionType.Dynamic
-                : node.Tags.Contains("physics:kinematic")
-                    ? PhysicsMotionType.Kinematic
-                    : node.Tags.Contains("physics:static") ? PhysicsMotionType.Static : null;
+            PhysicsMotionType? motion = node.PhysicsBody is { } bodySettings
+                ? bodySettings.Motion switch
+                {
+                    PhysicsMotionKind.Static => PhysicsMotionType.Static,
+                    PhysicsMotionKind.Dynamic => PhysicsMotionType.Dynamic,
+                    PhysicsMotionKind.Kinematic => PhysicsMotionType.Kinematic,
+                    _ => null,
+                }
+                : node.Tags.Contains("physics:dynamic")
+                    ? PhysicsMotionType.Dynamic
+                    : node.Tags.Contains("physics:kinematic")
+                        ? PhysicsMotionType.Kinematic
+                        : node.Tags.Contains("physics:static") ? PhysicsMotionType.Static : null;
             if (motion is null)
             {
                 continue;
@@ -237,7 +245,9 @@ internal static class PhysicsCli
                     throw new PhysicsException("PHY2002", $"Node '{node.Id}' cannot be mapped to a physics shape (supported: box with size, sphere with radius, static plane).");
             }
             var (position, orientation, _) = ResolveWorldTransform(node, byId, 0);
-            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, 0.5f, 0f));
+            var friction = node.PhysicsBody is { } frictionSource ? (float)frictionSource.Friction : 0.5f;
+            var restitution = node.PhysicsBody is { } restitutionSource ? (float)restitutionSource.Restitution : 0f;
+            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution));
         }
         if (definition.Bodies.Count == 0)
         {
