@@ -126,14 +126,14 @@
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
       },
       "gloaminglegend.nativepreview": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.Gltf": "[1.0.0, )",
+          "GloamingLegend.Gltf": "[0.5.0, )",
           "Silk.NET.Input": "[2.22.0, )",
           "Silk.NET.OpenGL": "[2.22.0, )",
           "Silk.NET.Windowing": "[2.22.0, )"
