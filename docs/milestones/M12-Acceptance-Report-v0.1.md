@@ -1,6 +1,6 @@
 # M12 Blender 管理 + 集成目录 + 3DGS 阶段验收报告 v0.1
 
-- 状态：**部分完成（基础切片 M12-A/B/C 通过；M12-D/E 未开始）**
+- 状态：**部分完成（M12-A/B/C 通过；M12-D 部分完成：hdri-export 与 nerf-capture 已实跑通过，pbr-bake / splat-import 与 M12-E 未开始）**
 - 日期：2026-12-22
 - 分支：`feat/m12-blender`
 - 契约：[M12-Blender-Contract-v0.1](M12-Blender-Contract-v0.1.md)
@@ -17,10 +17,11 @@ M12 的基础治理与接入层已落地：集成目录与许可校验、受管 
 | M12-A | `integrations/catalog.json`（4 项：blender-nefr MIT@30e6691d、mcp-for-blender GPL-3.0@ed60f22a 外部、poly-haven / ambientcg CC0），`integrations/README.md`，`IntegrationsCli`（list/show/verify，JSON 输出），CI `Validate integration catalog` 步骤 | Cli 57/57（新增 IntegrationsCliTests 3 个：列表/展示/校验、未知 ID 错误、GPL 捆绑与重复 ID 等违规报告） |
 | M12-B | `BlenderLocator.ManagedRoot/FindManaged/FindManagedExecutable`、`BlenderManagedInstaller.Plan/InstallAsync`（SHA-256 校验、zip 解压、幂等复用、失败清理）、`BlenderProfile`（项目 `.blender-profile` 与 4 个 `BLENDER_USER_*` 环境变量）、`SystemBlenderProcessRunner` 注入隔离环境；CLI `blender install --version [--home] [--sha256] [--json]` | Blender 测试 21/21（新增 6 个：安装计划与 URL、下载解压与幂等、SHA 不匹配 `BL7011`、非法 zip/缺 blender.exe `BL7012`、受管查找、Profile 环境与目录）；本机真实 Blender 4.5.10 LTS 探测：`{"path":"C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe","version":"4.5.10 LTS"}`（使用工作区内 Profile 路径运行） |
 | M12-C | MCP `scene_migrate`（`expectedSha256` 护栏、输出/原地迁移、返回 from/to version 与 changed/backup）、`scene_budget.profile`、`scene_mutate` 支持 `agx`；`tools/mcp-server.test.mjs` 期望更新 | `npm run test:mcp` 18/18 通过（新增 scene_migrate 成功/失败用例、budget profile 断言、工具列表 6 项） |
+| M12-D（部分） | `tools/blender-worker.py` 新增 `hdri-export`（Cycles CPU equirect Radiance HDR，`width==height*2`，输出 `#?RADIANCE` 头）与 `nerf-capture`（4–64 帧环绕相机，ZIP 内含 `transforms_train/test.json`（`fl_x/fl_y/cx/cy/w/h` + 4x4 `transform_matrix`）与 `images/frame_*.png`）；新增 `tools/blender-capture-check.mjs` 真实 Blender 验证脚本；CI 新增 `Blender capture recipes (M12)` 步骤 | 本机真实 Blender 4.5.10 LTS：`hdri-export` 128×64@2samples 3.2s 输出 1328B `#?RADIANCE`；`nerf-capture` 4 帧 64×64@1sample 0.7s 产出 25KB ZIP（3 train / 1 test + 4 PNG）；`node tools/blender-capture-check.mjs` 通过（3.6s）；`tools/blender-worker.py` 真实 CLI `blender run` 两次 status=ok |
 
 ## 3. 未完成与后续
 
-1. **M12-D 配方升级**：`pbr-bake`（albedo/normal/roughness/metallic/AO/emissive 2K）、`hdri-export`、`nerf-capture`（BlenderNeRF SOF/TTC/COS + transforms + 图像 + 可选 points3d.ply ZIP）、`splat-import`（`.spz`/`.ply` 资产化 + 预算）；`tools/blender-worker.py` 尚未扩展。
+1. **M12-D 剩余**：`pbr-bake`（albedo/normal/roughness/metallic/AO/emissive 2K）与 `splat-import`（`.spz`/`.ply` 资产化 + 预算）未实现；`nerf-capture` 当前为内置环绕相机采集（输出 NeRF 兼容 transforms 格式 + PNG 帧，含 `testEvery` 划分），BlenderNeRF 插件 SOF/TTC/COS 高级模式与可选 `points3d.ply` 待接入。`hdri-export` 与 `nerf-capture` 已用真实 Blender 4.5.10 实跑并纳入 `tools/blender-capture-check.mjs` 与 CI。
 2. **M12-E 3DGS / splat**：`@sparkjsdev/spark` 2.4.0 运行时插件、Schema `assets` 注册表与 `splat` 资产类型、预算项、端到端样例（Blender 模型 → 数据集 → 外部训练 → `.spz` → 场景渲染）。
 3. 真实 `blender install` 下载未在会话内执行（约 350MB；遵守“数据只在工作空间”的约束，单元测试已用合成 zip 覆盖安装器路径）。
 4. 许可清单复核：catalog 已记录固定 commit 与许可，但 NOTICE/第三方清单的最终法务审查未做。

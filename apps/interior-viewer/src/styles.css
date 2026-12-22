@@ -77,7 +77,14 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
 .note { margin: 20px 0 0; color: var(--faint); font: 9px/1.8 "Cascadia Mono", monospace; letter-spacing: 0.04em; }
 .version { margin: auto 0 0; padding-top: 24px; color: var(--faint); font: 8px "Cascadia Mono", monospace; }
 
-.viewport-shell { position: relative; min-width: 0; min-height: 0; background: #080807; overflow: hidden; }
+.viewport-shell { position: relative; min-width: 0; min-height: 0; background: #080807; overflow: hidden; container-type: size; }
+.viewport-shell.aspect-16x9 .viewport, .viewport-shell.aspect-9x16 .viewport, .viewport-shell.aspect-239x100 .viewport { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #000; box-shadow: 0 0 0 1px var(--line-strong); }
+.viewport-shell.aspect-16x9 .viewport { width: min(100cqw, 100cqh * 16 / 9); height: min(100cqh, 100cqw * 9 / 16); }
+.viewport-shell.aspect-9x16 .viewport { width: min(100cqw, 100cqh * 9 / 16); height: min(100cqh, 100cqw * 16 / 9); }
+.viewport-shell.aspect-239x100 .viewport { width: min(100cqw, 100cqh * 239 / 100); height: min(100cqh, 100cqw * 100 / 239); }
+.aspect-grid .quality-button { padding: 5px 2px; }
+.director-transport { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.director-transport .tool-readout { min-width: 38px; text-align: right; }
 .viewport { position: absolute; inset: 0; }
 .viewport canvas { cursor: grab; }
 .viewport canvas:active { cursor: grabbing; }

@@ -640,6 +640,19 @@ export class AnimationController {
   get clipNames(): string[] {
     return [...this.clips.keys()];
   }
+
+  /** Clip ids with durations, for director/viewer transport controls. */
+  listClips(): Array<{ id: string; duration: number }> {
+    return [...this.clips.values()].map((clip) => ({ id: clip.name, duration: clip.duration }));
+  }
+
+  get duration(): number {
+    return this.action?.getClip().duration ?? 0;
+  }
+
+  get isPaused(): boolean {
+    return this.action?.paused ?? false;
+  }
 }
 
 export interface LightingLightUpdate {

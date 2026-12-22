@@ -51,5 +51,27 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   expect(stats.consoleErrors).toEqual([]);
   expect(stats.firstFrameMs).toBeGreaterThan(0);
   expect(stats.triangles).toBeGreaterThan(0);
+
+  // Director controls: 9:16 frames the canvas host as portrait and Auto restores the full viewport.
+  await page.getByTestId("aspect-9:16").click();
+  await expect(page.getByTestId("aspect-9:16")).toHaveAttribute("aria-pressed", "true");
+  await page.waitForFunction(() => {
+    const host = document.querySelector("[data-testid='scene-canvas']");
+    if (!host) return false;
+    const rect = host.getBoundingClientRect();
+    return rect.height > 0 && Math.abs(rect.width / rect.height - 9 / 16) < 0.05;
+  });
+  const portrait = await canvas.boundingBox();
+  expect(Math.abs((portrait?.width ?? 0) / (portrait?.height ?? 1) - 9 / 16)).toBeLessThan(0.05);
+  await expect(page.getByTestId("viewport-shell")).toHaveAttribute("data-aspect", "9:16");
+  await expect(page.getByTestId("clip-empty")).toBeVisible();
+  await page.getByTestId("aspect-auto").click();
+  await page.waitForFunction(() => {
+    const host = document.querySelector("[data-testid='scene-canvas']");
+    if (!host) return false;
+    const rect = host.getBoundingClientRect();
+    return rect.height > 0 && rect.width / rect.height > 1;
+  });
+  await expect(page.getByTestId("viewport-shell")).toHaveAttribute("data-aspect", "auto");
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
