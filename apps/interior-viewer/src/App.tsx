@@ -96,6 +96,7 @@ export function App() {
   const [activeClip, setActiveClip] = useState<string | null>(null);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipTime, setClipTime] = useState(0);
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
   bookmarksRef.current = bookmarks;
@@ -234,6 +235,11 @@ export function App() {
         if (typeof data.cameraId === "string" && data.cameraId.length > 0) setCameraId(data.cameraId);
         return;
       }
+      if (command === "set-aspect") {
+        const next = data.aspect;
+        if (next === "auto" || next === "16:9" || next === "9:16" || next === "2.39:1") setAspect(next);
+        return;
+      }
       if (command === "load-state") {
         (window as GloamingWindow).__gloamingViewport?.loadState(data.state);
         return;
@@ -352,6 +358,22 @@ export function App() {
     setClipTime(time);
   };
 
+  const captureFrame = () => {
+    const dataUrl = experience.current?.captureFrame() ?? null;
+    if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
+      setCaptureNote("CAPTURE FAILED");
+      return;
+    }
+    const anchor = document.createElement("a");
+    anchor.href = dataUrl;
+    anchor.download = `gloaming-${Date.now()}.png`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    const bytes = Math.round(((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4 / 1024);
+    setCaptureNote(`SAVED ${bytes} KB`);
+  };
+
   const handleRetry = () => {
     void refetch();
     setReloadKey((value) => value + 1);
@@ -449,6 +471,10 @@ export function App() {
                 <span>{option.label}</span>
               </button>
             ))}
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="capture-frame" onClick={captureFrame}>CAPTURE PNG</button>
+            <span className="tool-readout" data-testid="capture-note">{captureNote ?? "STILL FRAME"}</span>
           </div>
           {clips.length === 0 ? (
             <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>

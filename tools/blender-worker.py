@@ -11,7 +11,7 @@ import sys
 import time
 
 ALLOWED_JOB_FIELDS = {"version", "id", "input", "output", "recipe", "params", "cacheKey"}
-SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake", "collision", "polycount", "hdri-export", "nerf-capture"}
+SUPPORTED_RECIPES = {"normalize", "boolean", "material-cleanup", "lod-chain", "uv-bake", "collision", "polycount", "hdri-export", "nerf-capture", "pbr-bake"}
 
 
 class RecipeError(Exception):
@@ -567,7 +567,6 @@ def nerf_capture(params, output_path):
     """Capture a small NeRF-style orbit dataset (transforms_train/test.json + PNG frames) into a zip."""
     import math
     import shutil
-    import tempfile
     import zipfile
 
     import bpy
@@ -628,7 +627,11 @@ def nerf_capture(params, output_path):
     scene.view_layers[0].update()
     focal = (width * 0.5) / math.tan(camera_data.angle * 0.5)
 
-    staging = tempfile.mkdtemp(prefix="gloaming-nerf-")
+    # Keep staging inside the job's workspace directory; never write outside the project.
+    staging = output_path + ".staging"
+    if os.path.exists(staging):
+        shutil.rmtree(staging)
+    os.makedirs(staging, exist_ok=True)
     train_frames = []
     test_frames = []
     try:
@@ -683,6 +686,100 @@ def nerf_capture(params, output_path):
             "imageHeight": height,
             "samples": samples,
             "focalPx": round(focal, 3),
+            "zipBytes": os.path.getsize(output_path),
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def pbr_bake(params, output_path):
+    """Bake albedo/normal/roughness/AO maps with Cycles CPU and zip the PNGs."""
+    import shutil
+    import zipfile
+
+    import bpy
+
+    size = int(params.get("size", 2048))
+    maps = params.get("maps", ["albedo", "normal", "roughness", "ao"])
+    valid_maps = ("albedo", "normal", "roughness", "ao")
+    if size < 64 or size > 4096:
+        raise RecipeError("BL7205", "pbr-bake size must be between 64 and 4096.")
+    if not isinstance(maps, list) or not maps or any(item not in valid_maps for item in maps) or len(set(maps)) != len(maps):
+        raise RecipeError("BL7205", "pbr-bake maps must be a non-empty unique subset of albedo, normal, roughness and ao.")
+    objects = mesh_objects()
+    if not objects:
+        raise RecipeError("BL7205", "pbr-bake requires mesh geometry.")
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    scene.render.bake.use_pass_direct = False
+    scene.render.bake.use_pass_indirect = False
+    scene.render.bake.use_pass_color = True
+    scene.render.bake.margin = 4
+    for obj in objects:
+        if obj.data.uv_layers:
+            continue
+        _select_only(obj)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.02)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    targets = []
+    for material in bpy.data.materials:
+        if not material.use_nodes or not material.node_tree:
+            continue
+        node = material.node_tree.nodes.new("ShaderNodeTexImage")
+        material.node_tree.nodes.active = node
+        targets.append((material, node))
+    if not targets:
+        raise RecipeError("BL7205", "pbr-bake requires at least one node-based material.")
+    _select_only(objects[0])
+    for obj in objects[1:]:
+        obj.select_set(True)
+    staging = output_path + ".staging"
+    if os.path.exists(staging):
+        shutil.rmtree(staging)
+    os.makedirs(staging, exist_ok=True)
+    bakes = {}
+    try:
+        for map_name in maps:
+            image = bpy.data.images.new(f"GloamingPBR_{map_name}", width=size, height=size, alpha=False)
+            image.colorspace_settings.name = "sRGB" if map_name == "albedo" else "Non-Color"
+            for material, node in targets:
+                node.image = image
+                material.node_tree.nodes.active = node
+            if map_name == "albedo":
+                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True, margin=4)
+            elif map_name == "normal":
+                bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_clear=True, margin=4)
+            elif map_name == "roughness":
+                bpy.ops.object.bake(type="ROUGHNESS", use_clear=True, margin=4)
+            else:
+                bpy.ops.object.bake(type="AO", use_clear=True, margin=4)
+            file_path = os.path.join(staging, f"{map_name}.png")
+            image.file_format = "PNG"
+            image.filepath_raw = file_path
+            image.save()
+            if not os.path.isfile(file_path) or os.path.getsize(file_path) == 0:
+                raise RecipeError("BL7205", f"pbr-bake produced no {map_name} image.")
+            pixels = image.pixels
+            total = 0.0
+            count = 0
+            for index in range(0, len(pixels), 4 * 97):
+                total += (pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3
+                count += 1
+            bakes[map_name] = {"bytes": os.path.getsize(file_path), "mean": round(total / count if count else 0, 4)}
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for map_name in maps:
+                archive.write(os.path.join(staging, f"{map_name}.png"), f"{map_name}.png")
+            archive.writestr("pbr-bake.json", json.dumps({"size": size, "maps": maps, "bakes": bakes}, indent=2))
+        return {
+            "bakeSize": size,
+            "maps": maps,
+            "mapCount": len(maps),
+            "bakes": bakes,
             "zipBytes": os.path.getsize(output_path),
         }
     finally:
@@ -782,6 +879,12 @@ def main():
             return
         elif recipe == "nerf-capture":
             payload["metrics"].update(nerf_capture(params, output_path))
+            payload["metrics"]["triangles"], payload["metrics"]["materials"] = collect_metrics()
+            payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
+            atomic_write(result_path, payload)
+            return
+        elif recipe == "pbr-bake":
+            payload["metrics"].update(pbr_bake(params, output_path))
             payload["metrics"]["triangles"], payload["metrics"]["materials"] = collect_metrics()
             payload["metrics"]["durationMs"] = int((time.time() - start) * 1000)
             atomic_write(result_path, payload)
