@@ -251,7 +251,27 @@ public sealed class PhysicsWorld : IDisposable
         return PhysicsNative.gj_world_apply_impulse(handle, bodyId, impulse.X, impulse.Y, impulse.Z) == 1;
     }
 
-    public PhysicsTransform? GetTransform(int bodyId)
+        public bool SetAngularVelocity(int bodyId, Vec3 angularVelocity)
+        {
+            var handle = RequireHandle();
+            if (!IsFinite(angularVelocity))
+            {
+                throw new PhysicsException("PHY1002", "Angular velocity must be finite.");
+            }
+            return PhysicsNative.gj_world_set_angular_velocity(handle, bodyId, angularVelocity.X, angularVelocity.Y, angularVelocity.Z) == 1;
+        }
+
+        public bool ApplyTorque(int bodyId, Vec3 torque)
+        {
+            var handle = RequireHandle();
+            if (!IsFinite(torque))
+            {
+                throw new PhysicsException("PHY1002", "Torque must be finite.");
+            }
+            return PhysicsNative.gj_world_apply_torque(handle, bodyId, torque.X, torque.Y, torque.Z) == 1;
+        }
+
+        public PhysicsTransform? GetTransform(int bodyId)
     {
         var handle = RequireHandle();
         var position = new float[3];

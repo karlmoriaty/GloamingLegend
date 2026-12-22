@@ -355,6 +355,35 @@ GJ_EXPORT int32_t gj_world_apply_impulse(void *inWorld, int32_t inBodyId, float 
     return 1;
 }
 
+GJ_EXPORT int32_t gj_world_set_angular_velocity(void *inWorld, int32_t inBodyId, float inX, float inY, float inZ) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (!std::isfinite(inX) || !std::isfinite(inY) || !std::isfinite(inZ)) {
+		set_error("angular velocity must be finite");
+		return 0;
+	}
+	BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+	BodyID id(static_cast<uint32>(inBodyId));
+	if (!bodies.IsAdded(id)) return 0;
+	bodies.SetAngularVelocity(id, Vec3(inX, inY, inZ));
+	bodies.ActivateBody(id);
+	return 1;
+}
+
+GJ_EXPORT int32_t gj_world_apply_torque(void *inWorld, int32_t inBodyId, float inX, float inY, float inZ) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (!std::isfinite(inX) || !std::isfinite(inY) || !std::isfinite(inZ)) {
+		set_error("torque must be finite");
+		return 0;
+	}
+	BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+	BodyID id(static_cast<uint32>(inBodyId));
+	if (!bodies.IsAdded(id)) return 0;
+	bodies.AddTorque(id, Vec3(inX, inY, inZ));
+	return 1;
+}
+
 GJ_EXPORT int32_t gj_world_get_transform(void *inWorld, int32_t inBodyId, float *outPosition, float *outRotation) {
     World *world = static_cast<World *>(inWorld);
     if (!valid_world(world) || outPosition == nullptr || outRotation == nullptr) return 0;
