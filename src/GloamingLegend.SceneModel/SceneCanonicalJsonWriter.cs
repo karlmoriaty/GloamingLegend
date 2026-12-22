@@ -51,6 +51,20 @@ internal static class SceneCanonicalJsonWriter
         writer.WriteEndArray();
         writer.WritePropertyName("environment");
         WriteEnvironment(writer, scene.Environment);
+        if (scene.Physics is { } physics)
+        {
+            writer.WritePropertyName("physics");
+            writer.WriteStartObject();
+            writer.WritePropertyName("gravity");
+            writer.WriteStartArray();
+            foreach (var component in physics.Gravity)
+            {
+                writer.WriteNumberValue(Normalize(component));
+            }
+            writer.WriteEndArray();
+            writer.WriteNumber("fixedDeltaSeconds", Normalize(physics.FixedDeltaSeconds));
+            writer.WriteEndObject();
+        }
         if (scene.Animations.Count > 0)
         {
             writer.WritePropertyName("animations");

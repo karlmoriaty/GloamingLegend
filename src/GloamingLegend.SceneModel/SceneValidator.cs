@@ -54,6 +54,10 @@ public static class SceneValidator
             }
 
             ValidateEnvironment(scene.Environment);
+        if (scene.Physics is { } physics)
+        {
+            ValidatePhysics(physics);
+        }
         }
 
         private void ValidateNode(SceneNode node, int index, HashSet<string> seenNodes)
@@ -425,6 +429,16 @@ public static class SceneValidator
             if (environment.Post is { } post)
             {
                 ValidatePost(post, "/environment/post");
+            }
+        }
+
+        private void ValidatePhysics(PhysicsSettings physics)
+        {
+            ValidateVector(physics.Gravity, 3, "/physics/gravity", DiagnosticCodes.InvalidPhysics);
+            ValidateNumber(physics.FixedDeltaSeconds, "/physics/fixedDeltaSeconds", DiagnosticCodes.InvalidPhysics);
+            if (IsValidNumber(physics.FixedDeltaSeconds) && (physics.FixedDeltaSeconds < 0.001 || physics.FixedDeltaSeconds > 0.25))
+            {
+                Error(DiagnosticCodes.InvalidPhysics, "/physics/fixedDeltaSeconds", "Physics fixedDeltaSeconds must be within 0.001 and 0.25.");
             }
         }
 

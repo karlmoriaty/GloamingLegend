@@ -1,6 +1,6 @@
 # M13 物理子系统契约 v0.1（Jolt Physics）
 
-> 状态：**部分完成（M13-A 原生内核 + C# 封装，M13-B 距离约束已实现，M13-C 确定性回放 + CLI 已实现）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进、距离约束（rope）、可复现回放 JSON 与 `gloaming physics simulate` 可用；`physics` schema、其他关节类型、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
+> 状态：**部分完成（M13-A 原生内核 + C# 封装，M13-B 距离/点/铰链/滑动约束与 Schema v2 `physics` 顶层段已实现，M13-C 确定性回放 + CLI 已实现）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进、四类约束（含回放命令）、顶层 `physics.gravity`/`fixedDeltaSeconds` schema 与可复现回放 JSON/`gloaming physics simulate` 可用；刚体/碰撞体组件、`_col_*` 自动装配、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
 
 ## 1. 目标（摘自 Overhaul Plan §4.4）
 
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | M13-A | 原生内核：固定 Jolt 源码 commit `44fbfa7b3fa6727daf7b1200c8e238bbe99a71c8`（Jolt 5.7.0，MIT，仅构建期下载到 `artifacts/m13`，不 vendor 进仓库）；`native/jolt/gloaming_jolt.cpp` 导出 C ABI；`native/jolt/CMakeLists.txt` 包装构建静态 Jolt + `gloaming_jolt.dll`；`tools/build-jolt-native.ps1` 自动拉取并构建（MSVC 静态运行库，DLL 仅依赖 `KERNEL32.dll`）；`tools/build-jolt-native.ps1` 在 CI 的测试步骤前执行 | 完成 |
 | M13-A（托管） | `GloamingLegend.Physics`：`PhysicsWorld`（box/sphere/capsule/无限地面 plane、static/dynamic/kinematic、摩擦/弹性、线速度/冲量、重力、射线查询 + 层掩码 `Static`/`Moving`、运动学 `MoveKinematic`、移除/计数/句柄释放）、`FixedStepClock`（60 Hz 累加器 + 插值 alpha + 防螺旋 cap）、`PHY1000/1001/1002` 错误码、原生加载候选路径（`GLOAMING_JOLT_DLL`、输出目录、`artifacts/m13/native`） | 完成 |
-| M13-B | 距离约束（rope）：`AddDistanceConstraint(bodyA, bodyB, worldPointA, worldPointB, minDistance, maxDistance)`；点约束（ball joint）：`AddPointConstraint(bodyA, bodyB, worldPointA, worldPointB)`；铰链约束（hinge，全旋转无角度限制）：`AddHingeConstraint(bodyA, bodyB, worldPointA, worldPointB, worldAxis)`；滑动约束（slider，无限行程、锁定旋转）：`AddSliderConstraint(bodyA, bodyB, worldPointA, worldPointB, worldAxis)`；`TryRemoveConstraint` / `ConstraintCount`；移除刚体自动清理其约束；Schema v2 `physics` 段（gravity/solver/刚体组件）、`_col_*` 碰撞代理自动映射、collision layers / triggers / 限位/6DOF/弹簧未做 | **部分完成**（距离 + 点 + 铰链 + 滑动） |
+| M13-B | 距离约束（rope）：`AddDistanceConstraint(bodyA, bodyB, worldPointA, worldPointB, minDistance, maxDistance)`；点约束（ball joint）：`AddPointConstraint(bodyA, bodyB, worldPointA, worldPointB)`；铰链约束（hinge，全旋转无角度限制）：`AddHingeConstraint(bodyA, bodyB, worldPointA, worldPointB, worldAxis)`；滑动约束（slider，无限行程、锁定旋转）：`AddSliderConstraint(bodyA, bodyB, worldPointA, worldPointB, worldAxis)`；`TryRemoveConstraint` / `ConstraintCount`；移除刚体自动清理其约束；Schema v2 顶层 `physics` 段：`gravity`（3 元数组，默认 `[0,-9.81,0]`）与 `fixedDeltaSeconds`（0.001–0.25，默认 1/60），规范 JSON 仅在场景声明 `physics` 时输出（位于 `environment` 之后），克隆/Builder/校验（`GL1702`）/JSON Schema/TS 类型同步；刚体/碰撞体组件、`_col_*` 碰撞代理自动映射、collision layers / triggers / 限位/6DOF/弹簧、solver 设置未做 | **部分完成**（距离 + 点 + 铰链 + 滑动 + 顶层 physics 段） |
 | M13-C | 确定性回放文件格式（`ReplayDefinition` v1 JSON：gravity/steps/fixedDeltaSeconds/bodies/commands）、`ReplayRunner.RunVerified`（两次独立运行比较 SHA-256 状态哈希，漂移报 `PHY2001`）、CLI `gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；编辑器物理面板 + 碰撞线框与 PIE 运行/暂停/单步仍未开始 | **部分完成** |
 | M13-D | Web 运行时 WASM 版（Emscripten）；`@gloaminglegend/runtime` 物理步进与角色控制器 | 未开始（本机无 `emcc`） |
 | M13-E | Merry Christmas 礼盒碎粒、糖果珠、零重力片段（依赖 M15 场景与 M13-B/C/D） | 未开始 |
@@ -48,6 +48,13 @@
 - 验证：`ReplayRunner.RunVerified` 用同一 `ReplayDefinition` 独立创建两个世界各跑一遍，比较 SHA-256 状态哈希（包含步数、dt、每个刚体位置/旋转/线速度/active/removed 的 round-trip 文本），不一致抛 `PHY2001`。
 - CLI：`gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；成功输出 `physics replay: ok deterministic=true steps=… bodies=… commands=… stateHash=…` 或结果 JSON；回放/物理错误退出码 1（`PHY2002` 等），文件/参数错误退出码 2。
 - 输出 JSON：`{"steps","commandsApplied","deterministic","stateHash","bodies":[{"index","position","rotation","linearVelocity","active","removed"}]}`。
+
+## 5.1 场景 Schema v2 `physics` 顶层段
+
+- `physics` 为可选顶层对象（`additionalProperties: false`）：`gravity: [x,y,z]`（默认 `[0,-9.81,0]`，每项必须为有限数字）、`fixedDeltaSeconds`（默认 `1/60`，合法范围 `0.001..0.25`）。
+- 规范 JSON：缺省时完全不输出 `physics`（现有场景规范输出不变）；声明时输出 `physics: { gravity: [...], fixedDeltaSeconds: ... }` 并位于 `environment` 之后、`animations` 之前。
+- 校验：C# `SceneJsonShapeValidator` 拒绝显式 `physics: null` / `gravity: null` / `fixedDeltaSeconds: null`（`GL1003` JsonStructure，路径 `/physics` 等）；`SceneValidator` 拒绝非 3 元/非有限 gravity 与越界 `fixedDeltaSeconds`（`GL1702` InvalidPhysics）。JSON Schema 同步限制 `minItems/maxItems` 与 `minimum/maximum`。
+- 缺口：刚体/碰撞体/关节等组件尚未进入场景 schema；`physics` 段暂未直接驱动 `gloaming physics simulate` 或运行时。
 
 ## 6. 明确不做（本轮 / 本切片）
 

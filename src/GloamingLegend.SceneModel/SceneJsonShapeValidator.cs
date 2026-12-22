@@ -74,6 +74,16 @@ internal static class SceneJsonShapeValidator
             }
         }
 
+        if (root.TryGetProperty("physics", out var physics))
+        {
+            if (physics.ValueKind == JsonValueKind.Null)
+            {
+                Error("/physics", "Field 'physics' cannot be null; omit it to disable physics settings.", diagnostics);
+            }
+            RejectNull(physics, "gravity", "/physics", diagnostics);
+            RejectNull(physics, "fixedDeltaSeconds", "/physics", diagnostics);
+        }
+
         if (diagnostics.Count > 0)
         {
             throw new SceneValidationException(diagnostics);
