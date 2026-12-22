@@ -107,6 +107,9 @@ internal static class PhysicsNative
     internal static extern int gj_world_apply_torque(IntPtr world, int bodyId, float x, float y, float z);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_set_body_damping(IntPtr world, int bodyId, float linearDamping, float angularDamping);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_get_transform(IntPtr world, int bodyId, float[] position, float[] rotation);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

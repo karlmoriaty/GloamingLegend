@@ -137,10 +137,12 @@ internal static class SceneModelCloner
             },
             PhysicsBody = source.PhysicsBody is null ? null : new PhysicsBodySettings
             {
-                Motion = source.PhysicsBody.Motion,
-                Friction = source.PhysicsBody.Friction,
-                Restitution = source.PhysicsBody.Restitution,
-            },
+            Motion = source.PhysicsBody.Motion,
+            Friction = source.PhysicsBody.Friction,
+            Restitution = source.PhysicsBody.Restitution,
+            LinearDamping = source.PhysicsBody.LinearDamping,
+            AngularDamping = source.PhysicsBody.AngularDamping,
+        },
             Tags = source.Tags.ToList().AsReadOnly(),
             Opaque = source.Opaque,
             Anchors = source.Anchors.Select(anchor => new Anchor

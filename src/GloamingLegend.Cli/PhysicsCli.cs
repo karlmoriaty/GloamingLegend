@@ -248,8 +248,10 @@ internal static class PhysicsCli
             var (position, orientation, _) = ResolveWorldTransform(node, byId, 0);
             var friction = node.PhysicsBody is { } frictionSource ? (float)frictionSource.Friction : 0.5f;
             var restitution = node.PhysicsBody is { } restitutionSource ? (float)restitutionSource.Restitution : 0f;
+            var linearDamping = node.PhysicsBody is { } linearDampingSource ? (float)linearDampingSource.LinearDamping : 0.05f;
+            var angularDamping = node.PhysicsBody is { } angularDampingSource ? (float)angularDampingSource.AngularDamping : 0.05f;
             bodyIndexByNode[node.Id] = definition.Bodies.Count;
-            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution));
+            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution, linearDamping, angularDamping));
         }
         if (definition.Bodies.Count == 0)
         {

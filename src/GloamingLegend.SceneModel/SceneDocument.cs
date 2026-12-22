@@ -152,6 +152,8 @@ public sealed class PhysicsBodySettings
     public PhysicsMotionKind Motion { get; set; } = PhysicsMotionKind.Static;
     public double Friction { get; set; } = 0.5;
     public double Restitution { get; set; }
+    public double LinearDamping { get; set; } = 0.05;
+    public double AngularDamping { get; set; } = 0.05;
 }
 
 public sealed class PostSettings

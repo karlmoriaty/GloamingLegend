@@ -384,6 +384,31 @@ GJ_EXPORT int32_t gj_world_apply_torque(void *inWorld, int32_t inBodyId, float i
 	return 1;
 }
 
+GJ_EXPORT int32_t gj_world_set_body_damping(void *inWorld, int32_t inBodyId, float inLinearDamping, float inAngularDamping) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (!std::isfinite(inLinearDamping) || !std::isfinite(inAngularDamping) || inLinearDamping < 0.0f || inAngularDamping < 0.0f || inLinearDamping > 100.0f || inAngularDamping > 100.0f) {
+		set_error("damping must be within 0 and 100");
+		return 0;
+	}
+	BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+	BodyID id(static_cast<uint32>(inBodyId));
+	if (!bodies.IsAdded(id)) return 0;
+	{
+		BodyLockWrite lock(world->mPhysics.GetBodyLockInterface(), id);
+		if (!lock.Succeeded()) return 0;
+		MotionProperties *motion = lock.GetBody().GetMotionProperties();
+		if (motion == nullptr) {
+			set_error("static body has no motion properties");
+			return 0;
+		}
+		motion->SetLinearDamping(inLinearDamping);
+		motion->SetAngularDamping(inAngularDamping);
+	}
+	bodies.ActivateBody(id);
+	return 1;
+}
+
 GJ_EXPORT int32_t gj_world_get_transform(void *inWorld, int32_t inBodyId, float *outPosition, float *outRotation) {
     World *world = static_cast<World *>(inWorld);
     if (!valid_world(world) || outPosition == nullptr || outRotation == nullptr) return 0;

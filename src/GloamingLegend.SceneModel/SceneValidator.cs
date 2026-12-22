@@ -539,6 +539,8 @@ public static class SceneValidator
                 Error(DiagnosticCodes.InvalidPhysics, path + "/friction", "Physics friction cannot be negative.");
             }
             ValidateRange(body.Restitution, path + "/restitution", DiagnosticCodes.InvalidPhysics, 0, 1);
+            ValidateRange(body.LinearDamping, path + "/linearDamping", DiagnosticCodes.InvalidPhysics, 0, 100);
+            ValidateRange(body.AngularDamping, path + "/angularDamping", DiagnosticCodes.InvalidPhysics, 0, 100);
         }
 
         private void ValidatePost(PostSettings post, string path)
