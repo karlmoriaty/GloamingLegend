@@ -1,0 +1,337 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+namespace GloamingLegend.Physics;
+
+public enum PhysicsShapeKind
+{
+    Box = 0,
+    Sphere = 1,
+    Capsule = 2,
+    Plane = 3,
+}
+
+public enum PhysicsMotionType
+{
+    Static = 0,
+    Dynamic = 1,
+    Kinematic = 2,
+}
+
+[Flags]
+public enum RayLayerMask : uint
+{
+    None = 0,
+    Static = 1u << 0,
+    Moving = 1u << 1,
+    All = Static | Moving,
+}
+
+public readonly record struct Vec3(float X, float Y, float Z)
+{
+    public static Vec3 Zero => new(0f, 0f, 0f);
+}
+
+public readonly record struct Quat(float X, float Y, float Z, float W)
+{
+    public static Quat Identity => new(0f, 0f, 0f, 1f);
+}
+
+public readonly record struct PhysicsTransform(Vec3 Position, Quat Rotation);
+
+public readonly record struct RayHit(float Distance, int BodyId);
+
+public sealed class PhysicsException : Exception
+{
+    public PhysicsException(string code, string message) : base(message)
+    {
+        Code = code;
+    }
+
+    public string Code { get; }
+}
+
+/// <summary>
+/// Deterministic fixed-step clock: accumulates frame time and yields whole 60 Hz steps plus an interpolation alpha.
+/// Pure managed so it can be unit tested without the native Jolt library.
+/// </summary>
+public sealed class FixedStepClock
+{
+    private double _accumulator;
+
+    public FixedStepClock(float fixedDeltaSeconds = PhysicsWorld.DefaultFixedDeltaSeconds, int maxStepsPerAdvance = 8)
+    {
+        if (!float.IsFinite(fixedDeltaSeconds) || fixedDeltaSeconds <= 0f || fixedDeltaSeconds > 0.25f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fixedDeltaSeconds), "Fixed delta must be finite and within (0, 0.25].");
+        }
+        if (maxStepsPerAdvance < 1 || maxStepsPerAdvance > 240)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxStepsPerAdvance), "Max steps per advance must be within 1..240.");
+        }
+        FixedDeltaSeconds = fixedDeltaSeconds;
+        MaxStepsPerAdvance = maxStepsPerAdvance;
+    }
+
+    public float FixedDeltaSeconds { get; }
+
+    public int MaxStepsPerAdvance { get; }
+
+    /// <summary>Remaining unsimulated time expressed as a fraction of one fixed step (0..1).</summary>
+    public float InterpolationAlpha => (float)Math.Clamp(_accumulator / FixedDeltaSeconds, 0d, 1d);
+
+    public double PendingSeconds => _accumulator;
+
+    /// <summary>Adds frame time and consumes up to <see cref="MaxStepsPerAdvance"/> fixed steps. Excess time is dropped.</summary>
+    public int Advance(double frameSeconds)
+    {
+        if (!double.IsFinite(frameSeconds) || frameSeconds < 0d || frameSeconds > 1.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(frameSeconds), "Frame seconds must be finite and within [0, 1].");
+        }
+        _accumulator += frameSeconds;
+        var steps = 0;
+        while (_accumulator + 1e-12 >= FixedDeltaSeconds && steps < MaxStepsPerAdvance)
+        {
+            _accumulator = Math.Max(0d, _accumulator - FixedDeltaSeconds);
+            steps += 1;
+        }
+        if (_accumulator >= FixedDeltaSeconds)
+        {
+            // Drop the backlog so a stalled frame can never cause a spiral of death.
+            _accumulator %= FixedDeltaSeconds;
+        }
+        return steps;
+    }
+
+    public void Reset()
+    {
+        _accumulator = 0d;
+    }
+}
+
+/// <summary>Managed handle for a Jolt Physics world (single-threaded, deterministic stepping).</summary>
+public sealed class PhysicsWorld : IDisposable
+{
+    public const float DefaultFixedDeltaSeconds = 1f / 60f;
+    private const int MaxShapeParams = 3;
+
+    private IntPtr _handle;
+
+    public PhysicsWorld(Vec3 gravity)
+    {
+        if (!PhysicsNative.IsAvailable)
+        {
+            throw new PhysicsException("PHY1000", PhysicsNative.DescribeMissing());
+        }
+        if (!IsFinite(gravity))
+        {
+            throw new PhysicsException("PHY1002", "Gravity must be finite.");
+        }
+        _handle = PhysicsNative.gj_world_create(gravity.X, gravity.Y, gravity.Z);
+        if (_handle == IntPtr.Zero)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt world creation failed: {PhysicsNative.LastError()}");
+        }
+    }
+
+    public static bool IsNativeAvailable => PhysicsNative.IsAvailable;
+
+    public int BodyCount => _handle == IntPtr.Zero ? 0 : checked((int)PhysicsNative.gj_world_body_count(_handle));
+
+    public bool IsDisposed => _handle == IntPtr.Zero;
+
+    public void SetGravity(Vec3 gravity)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(gravity))
+        {
+            throw new PhysicsException("PHY1002", "Gravity must be finite.");
+        }
+        PhysicsNative.gj_world_set_gravity(handle, gravity.X, gravity.Y, gravity.Z);
+    }
+
+    public void Step(float deltaSeconds = DefaultFixedDeltaSeconds)
+    {
+        var handle = RequireHandle();
+        if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0f || deltaSeconds > 0.25f)
+        {
+            throw new PhysicsException("PHY1002", "Step delta must be finite and within (0, 0.25].");
+        }
+        PhysicsNative.gj_world_step(handle, deltaSeconds);
+    }
+
+    public int AddBox(Vec3 halfExtents, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f)
+    {
+        if (!(halfExtents.X > 0f) || !(halfExtents.Y > 0f) || !(halfExtents.Z > 0f) || !IsFinite(halfExtents))
+        {
+            throw new PhysicsException("PHY1002", "Box half extents must be positive and finite.");
+        }
+        return AddBody(PhysicsShapeKind.Box, [halfExtents.X, halfExtents.Y, halfExtents.Z], motion, position, rotation, friction, restitution);
+    }
+
+    public int AddSphere(float radius, PhysicsMotionType motion, Vec3 position, float friction = 0.5f, float restitution = 0f)
+    {
+        if (!(radius > 0f) || !float.IsFinite(radius))
+        {
+            throw new PhysicsException("PHY1002", "Sphere radius must be positive and finite.");
+        }
+        return AddBody(PhysicsShapeKind.Sphere, [radius, 0f, 0f], motion, position, Quat.Identity, friction, restitution);
+    }
+
+    public int AddCapsule(float radius, float cylinderHalfHeight, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f)
+    {
+        if (!(radius > 0f) || !(cylinderHalfHeight > 0f) || !float.IsFinite(radius) || !float.IsFinite(cylinderHalfHeight))
+        {
+            throw new PhysicsException("PHY1002", "Capsule radius and cylinder half height must be positive and finite.");
+        }
+        return AddBody(PhysicsShapeKind.Capsule, [radius, cylinderHalfHeight, 0f], motion, position, rotation, friction, restitution);
+    }
+
+    /// <summary>Adds an infinite static ground plane at the given height (normal +Y).</summary>
+    public int AddGround(float height = 0f)
+    {
+        if (!float.IsFinite(height))
+        {
+            throw new PhysicsException("PHY1002", "Ground height must be finite.");
+        }
+        return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f);
+    }
+
+    private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(position))
+        {
+            throw new PhysicsException("PHY1002", "Body position must be finite.");
+        }
+        if (!float.IsFinite(friction) || friction < 0f || !float.IsFinite(restitution) || restitution < 0f || restitution > 1f)
+        {
+            throw new PhysicsException("PHY1002", "Friction must be >= 0 and restitution within [0, 1].");
+        }
+        float[] rotationArray = IsIdentity(rotation) ? [0f, 0f, 0f, 1f] : [rotation.X, rotation.Y, rotation.Z, rotation.W];
+        if (!IsFinite(rotation))
+        {
+            throw new PhysicsException("PHY1002", "Body rotation must be finite.");
+        }
+        var padded = new float[MaxShapeParams];
+        Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
+        var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution);
+        if (bodyId < 0)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt body creation failed: {PhysicsNative.LastError()}");
+        }
+        return bodyId;
+    }
+
+    public bool TryRemoveBody(int bodyId)
+    {
+        var handle = RequireHandle();
+        return PhysicsNative.gj_world_remove_body(handle, bodyId) == 1;
+    }
+
+    public bool SetLinearVelocity(int bodyId, Vec3 velocity)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(velocity))
+        {
+            throw new PhysicsException("PHY1002", "Velocity must be finite.");
+        }
+        return PhysicsNative.gj_world_set_linear_velocity(handle, bodyId, velocity.X, velocity.Y, velocity.Z) == 1;
+    }
+
+    public bool ApplyImpulse(int bodyId, Vec3 impulse)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(impulse))
+        {
+            throw new PhysicsException("PHY1002", "Impulse must be finite.");
+        }
+        return PhysicsNative.gj_world_apply_impulse(handle, bodyId, impulse.X, impulse.Y, impulse.Z) == 1;
+    }
+
+    public PhysicsTransform? GetTransform(int bodyId)
+    {
+        var handle = RequireHandle();
+        var position = new float[3];
+        var rotation = new float[4];
+        if (PhysicsNative.gj_world_get_transform(handle, bodyId, position, rotation) != 1)
+        {
+            return null;
+        }
+        return new PhysicsTransform(new Vec3(position[0], position[1], position[2]), new Quat(rotation[0], rotation[1], rotation[2], rotation[3]));
+    }
+
+    public Vec3? GetLinearVelocity(int bodyId)
+    {
+        var handle = RequireHandle();
+        var velocity = new float[3];
+        if (PhysicsNative.gj_world_get_linear_velocity(handle, bodyId, velocity) != 1)
+        {
+            return null;
+        }
+        return new Vec3(velocity[0], velocity[1], velocity[2]);
+    }
+
+    public bool IsActive(int bodyId)
+    {
+        var handle = RequireHandle();
+        return PhysicsNative.gj_world_is_active(handle, bodyId) == 1;
+    }
+
+    public bool MoveKinematic(int bodyId, Vec3 position, Quat rotation)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(position) || !IsFinite(rotation))
+        {
+            throw new PhysicsException("PHY1002", "Kinematic target must be finite.");
+        }
+        return PhysicsNative.gj_world_move_kinematic(handle, bodyId, [position.X, position.Y, position.Z], [rotation.X, rotation.Y, rotation.Z, rotation.W]) == 1;
+    }
+
+    public RayHit? CastRay(Vec3 origin, Vec3 direction, float maxDistance, RayLayerMask layers = RayLayerMask.All)
+    {
+        var handle = RequireHandle();
+        if (!IsFinite(origin) || !IsFinite(direction))
+        {
+            throw new PhysicsException("PHY1002", "Ray origin and direction must be finite.");
+        }
+        if (!float.IsFinite(maxDistance) || maxDistance <= 0f)
+        {
+            throw new PhysicsException("PHY1002", "Ray max distance must be positive and finite.");
+        }
+        if (direction.X == 0f && direction.Y == 0f && direction.Z == 0f)
+        {
+            throw new PhysicsException("PHY1002", "Ray direction must be non-zero.");
+        }
+        if (layers == RayLayerMask.None)
+        {
+            return null;
+        }
+        var hit = PhysicsNative.gj_world_cast_ray(handle, [origin.X, origin.Y, origin.Z], [direction.X, direction.Y, direction.Z], maxDistance, (uint)layers, out var distance, out var bodyId);
+        return hit == 1 ? new RayHit(distance, bodyId) : null;
+    }
+
+    public void Dispose()
+    {
+        if (_handle != IntPtr.Zero)
+        {
+            PhysicsNative.gj_world_destroy(_handle);
+            _handle = IntPtr.Zero;
+        }
+    }
+
+    private IntPtr RequireHandle()
+    {
+        if (_handle == IntPtr.Zero)
+        {
+            throw new ObjectDisposedException(nameof(PhysicsWorld));
+        }
+        return _handle;
+    }
+
+    private static bool IsIdentity(Quat value) => value == default || value == Quat.Identity;
+
+    private static bool IsFinite(Vec3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+
+    private static bool IsFinite(Quat value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) && float.IsFinite(value.W);
+}

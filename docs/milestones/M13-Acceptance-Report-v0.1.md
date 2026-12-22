@@ -1,0 +1,36 @@
+# M13 物理子系统验收报告 v0.1（M13-A 阶段）
+
+- 日期：2026-12-22
+- 分支：`feat/m13-jolt-core`
+- 状态：**部分完成（仅 M13-A 原生内核 + C# 封装；M13-B/C/D/E 未开始）**
+- 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
+
+## 1. 交付物
+
+| 切片 | 交付 | 验证 |
+| --- | --- | --- |
+| M13-A 原生 | `native/jolt/gloaming_jolt.cpp`（C ABI 封装）、`native/jolt/CMakeLists.txt`（`add_subdirectory` 固定 commit Jolt 5.7.0 + 共享库目标 `gloaming_jolt`）、`tools/build-jolt-native.ps1`（拉取 Jolt 到 `artifacts/m13/JoltPhysics`、构建并复制 `artifacts/m13/native/gloaming_jolt.dll`、输出 SHA-256） | 本机 MSVC 19.44（VS 2022 Build Tools）+ Ninja + 静态运行库构建成功：`gloaming_jolt.dll` 1,420,288 字节，SHA-256 `56c60650a3c70c88e95a235671bf70a0eb973d59ad4d779a8fc69ba7c95df304`，`objdump -p` 仅依赖 `KERNEL32.dll`；脚本 GCC 回退路径亦已实跑通过（`libgloaming_jolt.dll` 6.35 MB） |
+| M13-A 托管 | `src/GloamingLegend.Physics`：`PhysicsNative`（P/Invoke + `SetDllImportResolver` 候选路径加载）、`PhysicsWorld`、`FixedStepClock`、`Vec3`/`Quat`/`PhysicsTransform`/`RayHit`、`PhysicsException`（`PHY1000` 原生缺失、`PHY1001` Jolt 拒绝创建、`PHY1002` 参数非法） | `dotnet test tests/GloamingLegend.Physics.Tests/GloamingLegend.Physics.Tests.csproj -c Release` **11/11 通过**（0.04s） |
+| M13-A CI | `.github/workflows/ci.yml` 新增 `Build Jolt physics native (M13)` 步骤（测试前执行 `tools/build-jolt-native.ps1`），测试项目列表加入 `Physics`；两个新项目均提交 `packages.lock.json` | `dotnet restore GloamingLegend.slnx --locked-mode` 本机通过；CI 结果见 PR |
+| M13-A 文档 | 本报告与契约、CHANGELOG 条目 | `node tools/check-docs.mjs` 通过 |
+
+## 2. 测试与证据（本机真实 Jolt DLL）
+
+- `NativeLibraryIsAvailable`：`IsNativeAvailable == true`，空世界 `BodyCount == 0`。
+- `SphereFallsUnderGravityAndRestsOnGroundPlane`：y=2 半径 0.5 球在 `-9.81` 重力下 300 步后停在 y∈[0.45, 0.6]，水平漂移 < 0.05，|vy| < 0.1。
+- `IdenticalWorldsProduceIdenticalTransformsAndVelocities`：两个独立世界施加相同初速度/冲量，180 步后位置/旋转/线速度**逐位相等**（单线程确定性）。
+- `StackedBoxesSettleWithoutTunneling`：两块 0.5 半高箱体上下堆叠，300 步后 y 分别落在 [0.42, 0.56] 与 [1.38, 1.68]，上层高于下层 0.8 以上。
+- `RaycastReturnsClosestHitAndRespectsLayerMask`：静态箱顶命中距离 3.0±0.05 且 bodyId 匹配；`All` 命中动态球；`Static` 穿透球命中地面 5.0±0.05；反向/超距/空掩码返回 null。
+- `KinematicBodyMovesAndCanBeRemoved`：运动学箱体移动层射线命中距离 1.5±0.05；设置速度返回 true；移除后计数为 0、重复移除 false、变换 null、射线不再命中。
+- `ZeroGravityKeepsBodyStillUntilGravityChanges`：零重力 30 步位置不变；`SetGravity(-9.81)` 后唤醒全部刚体（`ActivateBodies`），30 步内开始下落。
+- `InvalidInputsRaiseCodedPhysicsErrors`：负/零半径、NaN 重力、零步长、过大步长、零方向射线、零距离射线、未知 bodyId、重复 Dispose 全部按预期报错或返回 false。
+- `FixedStepClockTests` 3 项：60 Hz 步进与 alpha、最大步数截断/丢积压、非法配置与帧时间。
+
+## 3. 已知限制与未完成
+
+1. **M13-B**：Schema v2 `physics` 段、`_col_*` 碰撞代理到物理体装配、关节/约束、触发器、角色控制器、碰撞事件、凸包/三角网格碰撞体均未实现；当前仅支持 box/sphere/capsule/无限 plane。
+2. **M13-C**：编辑器无物理面板/碰撞线框；PIE 无物理步进/暂停/单步；无确定性回放文件格式（当前仅由测试证明同进程重复运行一致）。
+3. **M13-D**：本机无 `emcc`，Web 运行时（WASM）物理未实现；`@gloaminglegend/runtime` 尚未接入物理。
+4. **M13-E**：Merry Christmas 物理场景（礼盒碎粒、糖果珠、零重力片段）未实现，依赖 M15 与 M13-B/C/D。
+5. 本机 C++ 标准库为 GCC 15.2，MSVC 路径已由本机 Build Tools 实跑并通过；CI 首次运行待 PR 验证。
+6. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
