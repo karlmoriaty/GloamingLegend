@@ -18,6 +18,7 @@ import {
 } from "@gloaminglegend/runtime";
 import { resolveSceneAssetUrl } from "./assets";
 import { ViewportTools } from "./ViewportTools";
+import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
@@ -97,6 +98,8 @@ export function App() {
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipTime, setClipTime] = useState(0);
   const [captureNote, setCaptureNote] = useState<string | null>(null);
+  const [sequenceBusy, setSequenceBusy] = useState(false);
+  const [sequenceNote, setSequenceNote] = useState<string | null>(null);
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
   bookmarksRef.current = bookmarks;
@@ -374,6 +377,50 @@ export function App() {
     setCaptureNote(`SAVED ${bytes} KB`);
   };
 
+  const captureSequence = async () => {
+    const instance = experience.current;
+    if (!instance || sequenceBusy) return;
+    setSequenceBusy(true);
+    setSequenceNote("CAPTURING…");
+    try {
+      const frameCount = 6;
+      const entries: Array<{ name: string; data: Uint8Array }> = [];
+      for (let index = 0; index < frameCount; index += 1) {
+        const dataUrl = instance.captureFrame();
+        if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("capture failed");
+        const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+        const bytes = new Uint8Array(binary.length);
+        for (let offset = 0; offset < binary.length; offset += 1) bytes[offset] = binary.charCodeAt(offset);
+        entries.push({ name: `frames/frame_${String(index).padStart(3, "0")}.png`, data: bytes });
+        if (index < frameCount - 1) await new Promise((resolve) => window.setTimeout(resolve, 120));
+      }
+      const manifest = new TextEncoder().encode(`${JSON.stringify({
+        version: 1,
+        frames: frameCount,
+        fps: 8,
+        aspect,
+        width: instance.renderer.domElement.width,
+        height: instance.renderer.domElement.height,
+      })}\n`);
+      entries.push({ name: "sequence.json", data: manifest });
+      const zip = buildStoredZip(entries);
+      const blob = new Blob([zip.buffer as ArrayBuffer], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `gloaming-${Date.now()}.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSequenceNote(`SAVED ${frameCount} FRAMES ${Math.max(1, Math.round(blob.size / 1024))} KB`);
+    } catch {
+      setSequenceNote("SEQUENCE FAILED");
+    } finally {
+      setSequenceBusy(false);
+    }
+  };
+
   const handleRetry = () => {
     void refetch();
     setReloadKey((value) => value + 1);
@@ -475,6 +522,12 @@ export function App() {
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="capture-frame" onClick={captureFrame}>CAPTURE PNG</button>
             <span className="tool-readout" data-testid="capture-note">{captureNote ?? "STILL FRAME"}</span>
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="sequence-capture" disabled={sequenceBusy} onClick={() => void captureSequence()}>
+              {sequenceBusy ? "CAPTURING" : "CAPTURE 6 FRAMES ZIP"}
+            </button>
+            <span className="tool-readout" data-testid="sequence-note">{sequenceNote ?? "ZIP SEQUENCE"}</span>
           </div>
           {clips.length === 0 ? (
             <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>

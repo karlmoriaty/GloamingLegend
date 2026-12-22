@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 test("renders the deterministic interior GLB through WebGL2", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -85,5 +85,24 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
   expect(png.length).toBeGreaterThan(1000);
   await expect(page.getByTestId("capture-note")).toContainText("SAVED");
+
+  // Director frame sequence: six PNG frames plus sequence.json packaged as a real ZIP download.
+  const sequencePromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const sequenceDownload = await sequencePromise;
+  expect(sequenceDownload.suggestedFilename()).toMatch(/^gloaming-\d+\.zip$/);
+  const sequencePath = await sequenceDownload.path();
+  expect(sequencePath).toBeTruthy();
+  const zipBytes = readFileSync(sequencePath as string);
+  expect(zipBytes.subarray(0, 4).toString("hex")).toBe("504b0304");
+  expect(zipBytes.subarray(zipBytes.length - 22, zipBytes.length - 18).toString("hex")).toBe("504b0506");
+  const zipText = zipBytes.toString("latin1");
+  for (const name of ["frames/frame_000.png", "frames/frame_005.png", "sequence.json"]) {
+    expect(zipText).toContain(name);
+  }
+  expect(zipBytes.length).toBeGreaterThan(10000);
+  mkdirSync("artifacts/m12", { recursive: true });
+  copyFileSync(sequencePath as string, "artifacts/m12/sequence-check.zip");
+  await expect(page.getByTestId("sequence-note")).toContainText("SAVED 6 FRAMES");
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
