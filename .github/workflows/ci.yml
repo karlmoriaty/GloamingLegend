@@ -314,6 +314,12 @@ jobs:
           node tools/blender-capture-check.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Splat import check (M12)
+        shell: pwsh
+        run: |
+          node --test tools/splat-import.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: LOD L0 screenshot regression
         shell: pwsh
         run: |
