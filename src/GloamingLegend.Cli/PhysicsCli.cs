@@ -274,7 +274,7 @@ internal static class PhysicsCli
                 var limitMax = joint.Max is { } max ? (float)max : float.NaN;
                 definition.Commands.Add(joint.Kind switch
                 {
-                    PhysicsJointKind.Distance => new ReplayCommand(0, ReplayCommandKind.AddDistanceConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, MinDistance: (float)joint.Min!.Value, MaxDistance: (float)joint.Max!.Value),
+                    PhysicsJointKind.Distance => new ReplayCommand(0, ReplayCommandKind.AddDistanceConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, MinDistance: (float)joint.Min!.Value, MaxDistance: (float)joint.Max!.Value, SpringFrequency: joint.SpringFrequency is { } springFrequency ? (float)springFrequency : 0f, SpringDamping: joint.SpringDamping is { } springDamping ? (float)springDamping : 0f),
                     PhysicsJointKind.Point => new ReplayCommand(0, ReplayCommandKind.AddPointConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB),
                     PhysicsJointKind.Hinge => new ReplayCommand(0, ReplayCommandKind.AddHingeConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),
                     PhysicsJointKind.Slider => new ReplayCommand(0, ReplayCommandKind.AddSliderConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),

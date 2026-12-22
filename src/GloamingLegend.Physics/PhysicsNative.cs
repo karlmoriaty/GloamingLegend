@@ -122,6 +122,9 @@ internal static class PhysicsNative
     internal static extern int gj_world_add_distance_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2, float minDistance, float maxDistance);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_distance_constraint_spring(IntPtr world, int body1, int body2, float[] point1, float[] point2, float minDistance, float maxDistance, float springFrequency, float springDamping);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_remove_constraint(IntPtr world, int constraintId);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

@@ -41,7 +41,9 @@ public sealed record ReplayCommand(
     float MaxDistance = 0f,
     Vec3 Axis = default,
     float LimitMin = float.NaN,
-    float LimitMax = float.NaN);
+    float LimitMax = float.NaN,
+    float SpringFrequency = 0f,
+    float SpringDamping = 0f);
 
 public sealed class ReplayDefinition
 {
@@ -200,7 +202,14 @@ public static class ReplayRunner
             }
             if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
             {
+                if (command.SpringFrequency > 0f)
+            {
+                world.AddDistanceConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.MinDistance, command.MaxDistance, command.SpringFrequency, command.SpringDamping);
+            }
+            else
+            {
                 world.AddDistanceConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.MinDistance, command.MaxDistance);
+            }
             }
             else if (command.Kind == ReplayCommandKind.AddPointConstraint)
             {
@@ -393,10 +402,30 @@ public static class ReplayJson
                 var secondPoint = isConstraint ? ReadVec3(command["pointB"], "pointB", null) : Vec3.Zero;
                 var minDistance = kind == ReplayCommandKind.AddDistanceConstraint ? ReadFloat(command, "minDistance", float.NaN, "command") : 0f;
                 var maxDistance = kind == ReplayCommandKind.AddDistanceConstraint ? ReadFloat(command, "maxDistance", float.NaN, "command") : 0f;
-                if (kind == ReplayCommandKind.AddDistanceConstraint && (minDistance < 0f || maxDistance < minDistance))
+            if (kind == ReplayCommandKind.AddDistanceConstraint && (minDistance < 0f || maxDistance < minDistance))
+            {
+                throw new PhysicsException("PHY2002", "Replay addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
+            }
+            var hasSpring = command.ContainsKey("springFrequency") || command.ContainsKey("springDamping");
+            var springFrequency = 0f;
+            var springDamping = 0f;
+            if (hasSpring)
+            {
+                if (kind != ReplayCommandKind.AddDistanceConstraint)
                 {
-                    throw new PhysicsException("PHY2002", "Replay addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
+                    throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} does not support springFrequency/springDamping.");
                 }
+                if (!command.ContainsKey("springFrequency") || !command.ContainsKey("springDamping"))
+                {
+                    throw new PhysicsException("PHY2002", "Replay addDistanceConstraint spring requires both springFrequency and springDamping.");
+                }
+                springFrequency = ReadFloat(command, "springFrequency", float.NaN, "command");
+                springDamping = ReadFloat(command, "springDamping", float.NaN, "command");
+                if (!(springFrequency > 0f && springFrequency <= 100f) || springDamping < 0f || springDamping > 10f)
+                {
+                    throw new PhysicsException("PHY2002", "Replay spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.");
+                }
+            }
                 var usesAxis = kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
                 var axis = usesAxis ? ReadVec3(command["axis"], "axis", null) : Vec3.Zero;
                 if (usesAxis && axis.X * axis.X + axis.Y * axis.Y + axis.Z * axis.Z < 1e-12f)
@@ -417,7 +446,7 @@ public static class ReplayJson
                         throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} has invalid limitMin/limitMax.");
                     }
                 }
-                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax));
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax, springFrequency, springDamping));
             }
         }
         // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
@@ -485,9 +514,14 @@ public static class ReplayJson
                 item["pointB"] = WriteVec3(command.SecondPoint);
                 if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
                 {
-                    item["minDistance"] = command.MinDistance;
-                    item["maxDistance"] = command.MaxDistance;
+                item["minDistance"] = command.MinDistance;
+                item["maxDistance"] = command.MaxDistance;
+                if (command.SpringFrequency > 0f)
+                {
+                    item["springFrequency"] = command.SpringFrequency;
+                    item["springDamping"] = command.SpringDamping;
                 }
+            }
                 else if (command.Kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
                 {
                     item["axis"] = WriteVec3(command.Axis);

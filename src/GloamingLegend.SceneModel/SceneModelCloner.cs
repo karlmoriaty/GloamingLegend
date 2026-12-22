@@ -63,6 +63,8 @@ internal static class SceneModelCloner
                     Axis = joint.Axis is null ? null : ReadOnlyNumbers(joint.Axis),
                     Min = joint.Min,
                     Max = joint.Max,
+                    SpringFrequency = joint.SpringFrequency,
+                    SpringDamping = joint.SpringDamping,
                 }).ToList().AsReadOnly(),
             },
             Animations = source.Animations.Select(CloneAnimationClip).ToList().AsReadOnly(),

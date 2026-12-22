@@ -88,6 +88,14 @@ internal static class SceneCanonicalJsonWriter
                         {
                             writer.WriteNumber("max", Normalize(max));
                         }
+                        if (joint.SpringFrequency is { } springFrequency)
+                        {
+                            writer.WriteNumber("springFrequency", Normalize(springFrequency));
+                        }
+                        if (joint.SpringDamping is { } springDamping)
+                        {
+                            writer.WriteNumber("springDamping", Normalize(springDamping));
+                        }
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();

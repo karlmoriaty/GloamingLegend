@@ -251,7 +251,7 @@ public sealed class PhysicsCliTests
           ],
           "physics": { "joints": [
             { "id": "hinge-1", "kind": "hinge", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axis": [0, 1, 0], "min": -0.5, "max": 0.5 },
-            { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2 }
+            { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2, "springFrequency": 3, "springDamping": 0.7 }
           ] },
           "materials": [], "environment": {}
         }
@@ -280,6 +280,12 @@ public sealed class PhysicsCliTests
         var distance = definition.Commands.Single(command => command.Kind == ReplayCommandKind.AddDistanceConstraint);
         Assert.Equal(0.5f, distance.MinDistance);
         Assert.Equal(2f, distance.MaxDistance);
+        Assert.Equal(3f, distance.SpringFrequency);
+        Assert.Equal(0.7f, distance.SpringDamping);
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!;
+        var emittedDistance = replayJson["commands"]!.AsArray().Single(item => item!["kind"]!.GetValue<string>() == "addDistanceConstraint")!;
+        Assert.Equal(3f, emittedDistance["springFrequency"]!.GetValue<float>());
+        Assert.Equal(0.7f, emittedDistance["springDamping"]!.GetValue<float>());
 
         var simulate = RunCli("physics", "simulate", replayPath, "--json");
         Assert.Equal(0, simulate.Exit);

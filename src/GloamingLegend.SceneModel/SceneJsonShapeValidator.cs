@@ -98,6 +98,8 @@ internal static class SceneJsonShapeValidator
                     RejectNull(joint, "axis", path, diagnostics);
                     RejectNull(joint, "min", path, diagnostics);
                     RejectNull(joint, "max", path, diagnostics);
+                    RejectNull(joint, "springFrequency", path, diagnostics);
+                    RejectNull(joint, "springDamping", path, diagnostics);
                     jointIndex++;
                 }
             }

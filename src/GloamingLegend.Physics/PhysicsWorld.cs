@@ -317,8 +317,39 @@ public sealed class PhysicsWorld : IDisposable
         return constraintId;
     }
 
-    /// <summary>
-    /// Pins a world point of body A to a world point of body B (ball joint / point constraint, 3 degrees of freedom removed).
+        /// <summary>
+        /// Distance constraint whose min/max limits are softened by a frequency-and-damping spring (Jolt mLimitsSpringSettings).
+        /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+        /// </summary>
+        public int AddDistanceConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, float minDistance, float maxDistance, float springFrequency, float springDamping)
+        {
+            var handle = RequireHandle();
+            if (bodyA == bodyB)
+            {
+                throw new PhysicsException("PHY1002", "Distance constraint requires two different bodies.");
+            }
+            if (!IsFinite(worldPointA) || !IsFinite(worldPointB))
+            {
+                throw new PhysicsException("PHY1002", "Constraint world points must be finite.");
+            }
+            if (!float.IsFinite(minDistance) || !float.IsFinite(maxDistance) || minDistance < 0f || maxDistance < minDistance)
+            {
+                throw new PhysicsException("PHY1002", "Distance limits must satisfy 0 <= min <= max.");
+            }
+            if (!float.IsFinite(springFrequency) || springFrequency <= 0f || springFrequency > 100f || !float.IsFinite(springDamping) || springDamping < 0f || springDamping > 10f)
+            {
+                throw new PhysicsException("PHY1002", "Distance spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.");
+            }
+            var constraintId = PhysicsNative.gj_world_add_distance_constraint_spring(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], minDistance, maxDistance, springFrequency, springDamping);
+            if (constraintId < 1)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt constraint creation failed: {PhysicsNative.LastError()}");
+            }
+            return constraintId;
+        }
+
+        /// <summary>
+        /// Pins a world point of body A to a world point of body B (ball joint / point constraint, 3 degrees of freedom removed).
     /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
     /// </summary>
     public int AddPointConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB)

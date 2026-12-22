@@ -488,6 +488,63 @@ GJ_EXPORT int32_t gj_world_add_distance_constraint(void *inWorld, int32_t inBody
     }
 }
 
+GJ_EXPORT int32_t gj_world_add_distance_constraint_spring(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, float inMinDistance, float inMaxDistance, float inSpringFrequency, float inSpringDamping) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return -1;
+	if (inPoint1 == nullptr || inPoint2 == nullptr) {
+		set_error("constraint world points are required");
+		return -1;
+	}
+	for (int axis = 0; axis < 3; ++axis) {
+		if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis])) {
+			set_error("constraint world points must be finite");
+			return -1;
+		}
+	}
+	if (!std::isfinite(inMinDistance) || !std::isfinite(inMaxDistance) || inMinDistance < 0.0f || inMaxDistance < inMinDistance) {
+		set_error("distance limits must satisfy 0 <= min <= max");
+		return -1;
+	}
+	if (!std::isfinite(inSpringFrequency) || inSpringFrequency <= 0.0f || inSpringFrequency > 100.0f || !std::isfinite(inSpringDamping) || inSpringDamping < 0.0f || inSpringDamping > 10.0f) {
+		set_error("spring requires 0 < frequency <= 100 and 0 <= damping <= 10");
+		return -1;
+	}
+	if (inBody1 == inBody2) {
+		set_error("distance constraint requires two different bodies");
+		return -1;
+	}
+	const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
+	BodyID id1(static_cast<uint32>(inBody1));
+	BodyID id2(static_cast<uint32>(inBody2));
+	{
+		BodyLockWrite lock1(lock_interface, id1);
+		if (!lock1.Succeeded()) {
+			set_error("constraint body %d does not exist", inBody1);
+			return -1;
+		}
+		BodyLockWrite lock2(lock_interface, id2);
+		if (!lock2.Succeeded()) {
+			set_error("constraint body %d does not exist", inBody2);
+			return -1;
+		}
+		DistanceConstraintSettings settings;
+		settings.mSpace = EConstraintSpace::WorldSpace;
+		settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+		settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+		settings.mMinDistance = inMinDistance;
+		settings.mMaxDistance = inMaxDistance;
+		settings.mLimitsSpringSettings = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
+		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
+		world->mPhysics.AddConstraint(constraint);
+		ConstraintEntry entry;
+		entry.mConstraint = constraint;
+		entry.mBody1 = id1.GetIndexAndSequenceNumber();
+		entry.mBody2 = id2.GetIndexAndSequenceNumber();
+		world->mConstraints.push_back(entry);
+		return static_cast<int32_t>(world->mConstraints.size());
+	}
+}
+
 GJ_EXPORT int32_t gj_world_remove_constraint(void *inWorld, int32_t inConstraintId) {
     World *world = static_cast<World *>(inWorld);
     if (!valid_world(world)) return 0;
