@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
@@ -590,6 +591,66 @@ GJ_EXPORT int32_t gj_world_add_hinge_constraint(void *inWorld, int32_t inBody1, 
         settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
         settings.mHingeAxis1 = axis;
         settings.mHingeAxis2 = axis;
+        settings.mNormalAxis1 = normal;
+        settings.mNormalAxis2 = normal;
+        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
+        world->mPhysics.AddConstraint(constraint);
+        ConstraintEntry entry;
+        entry.mConstraint = constraint;
+        entry.mBody1 = id1.GetIndexAndSequenceNumber();
+        entry.mBody2 = id2.GetIndexAndSequenceNumber();
+        world->mConstraints.push_back(entry);
+        return static_cast<int32_t>(world->mConstraints.size());
+    }
+}
+
+GJ_EXPORT int32_t gj_world_add_slider_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxis) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inPoint1 == nullptr || inPoint2 == nullptr || inAxis == nullptr) {
+        set_error("slider points and axis are required");
+        return -1;
+    }
+    for (int index = 0; index < 3; ++index) {
+        if (!std::isfinite(inPoint1[index]) || !std::isfinite(inPoint2[index]) || !std::isfinite(inAxis[index])) {
+            set_error("slider points and axis must be finite");
+            return -1;
+        }
+    }
+    Vec3 axis(inAxis[0], inAxis[1], inAxis[2]);
+    const float length_sq = axis.LengthSq();
+    if (length_sq < 1e-12f) {
+        set_error("slider axis must be non-zero");
+        return -1;
+    }
+    axis = axis / std::sqrt(length_sq);
+    Vec3 helper = std::fabs(axis.GetX()) < 0.9f ? Vec3::sAxisX() : Vec3::sAxisZ();
+    Vec3 normal = Vec3(axis.Cross(helper)).Normalized();
+    if (inBody1 == inBody2) {
+        set_error("slider constraint requires two different bodies");
+        return -1;
+    }
+    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
+    BodyID id1(static_cast<uint32>(inBody1));
+    BodyID id2(static_cast<uint32>(inBody2));
+    {
+        BodyLockWrite lock1(lock_interface, id1);
+        if (!lock1.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody1);
+            return -1;
+        }
+        BodyLockWrite lock2(lock_interface, id2);
+        if (!lock2.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody2);
+            return -1;
+        }
+        SliderConstraintSettings settings;
+        settings.mSpace = EConstraintSpace::WorldSpace;
+        settings.mAutoDetectPoint = false;
+        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+        settings.mSliderAxis1 = axis;
+        settings.mSliderAxis2 = axis;
         settings.mNormalAxis1 = normal;
         settings.mNormalAxis2 = normal;
         Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());

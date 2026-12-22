@@ -17,6 +17,7 @@ public enum ReplayCommandKind
     AddDistanceConstraint,
     AddPointConstraint,
     AddHingeConstraint,
+    AddSliderConstraint,
 }
 
 public sealed record ReplayBody(
@@ -185,7 +186,7 @@ public static class ReplayRunner
         {
             throw new PhysicsException("PHY2002", $"Command step {command.Step} targets body {command.BodyIndex}, which was already removed.");
         }
-        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint)
+        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
         {
             if (command.SecondBodyIndex < 0 || command.SecondBodyIndex >= bodyIds.Count || command.SecondBodyIndex == command.BodyIndex)
             {
@@ -203,9 +204,13 @@ public static class ReplayRunner
             {
                 world.AddPointConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint);
             }
-            else
+            else if (command.Kind == ReplayCommandKind.AddHingeConstraint)
             {
                 world.AddHingeConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
+            }
+            else
+            {
+                world.AddSliderConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
             }
             return;
         }
@@ -362,7 +367,7 @@ public static class ReplayJson
                 {
                     throw new PhysicsException("PHY2002", $"Replay command body index {bodyIndex} is out of range.");
                 }
-                var isConstraint = kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint;
+                var isConstraint = kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
                 var secondBodyIndex = isConstraint ? ReadInt(command, "bodyB", -1) : -1;
                 if (isConstraint && (secondBodyIndex < 0 || secondBodyIndex >= definition.Bodies.Count || secondBodyIndex == bodyIndex))
                 {
@@ -376,10 +381,11 @@ public static class ReplayJson
                 {
                     throw new PhysicsException("PHY2002", "Replay addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
                 }
-                var axis = kind == ReplayCommandKind.AddHingeConstraint ? ReadVec3(command["axis"], "axis", null) : Vec3.Zero;
-                if (kind == ReplayCommandKind.AddHingeConstraint && axis.X * axis.X + axis.Y * axis.Y + axis.Z * axis.Z < 1e-12f)
+                var usesAxis = kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
+                var axis = usesAxis ? ReadVec3(command["axis"], "axis", null) : Vec3.Zero;
+                if (usesAxis && axis.X * axis.X + axis.Y * axis.Y + axis.Z * axis.Z < 1e-12f)
                 {
-                    throw new PhysicsException("PHY2002", "Replay addHingeConstraint requires a non-zero axis.");
+                    throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} requires a non-zero axis.");
                 }
                 definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis));
             }
@@ -443,7 +449,7 @@ public static class ReplayJson
             {
                 item["rotation"] = WriteQuat(IsIdentityQuat(command.Rotation) ? Quat.Identity : command.Rotation);
             }
-            if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint)
+            if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
             {
                 item["bodyB"] = command.SecondBodyIndex;
                 item["pointB"] = WriteVec3(command.SecondPoint);
@@ -452,7 +458,7 @@ public static class ReplayJson
                     item["minDistance"] = command.MinDistance;
                     item["maxDistance"] = command.MaxDistance;
                 }
-                else if (command.Kind == ReplayCommandKind.AddHingeConstraint)
+                else if (command.Kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
                 {
                     item["axis"] = WriteVec3(command.Axis);
                 }
@@ -655,6 +661,7 @@ public static class ReplayJson
         "addDistanceConstraint" => ReplayCommandKind.AddDistanceConstraint,
         "addPointConstraint" => ReplayCommandKind.AddPointConstraint,
         "addHingeConstraint" => ReplayCommandKind.AddHingeConstraint,
+        "addSliderConstraint" => ReplayCommandKind.AddSliderConstraint,
         _ => throw new PhysicsException("PHY2002", $"Unknown replay command '{value}'."),
     };
 
@@ -685,6 +692,7 @@ public static class ReplayJson
         ReplayCommandKind.AddDistanceConstraint => "addDistanceConstraint",
         ReplayCommandKind.AddPointConstraint => "addPointConstraint",
         ReplayCommandKind.AddHingeConstraint => "addHingeConstraint",
+        ReplayCommandKind.AddSliderConstraint => "addSliderConstraint",
         _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
     };
 

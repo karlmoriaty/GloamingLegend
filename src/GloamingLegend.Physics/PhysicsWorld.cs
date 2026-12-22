@@ -368,6 +368,34 @@ public sealed class PhysicsWorld : IDisposable
         return constraintId;
     }
 
+    /// <summary>
+    /// Constrains two bodies to slide along a world-space axis (prismatic joint, unlimited range, rotation locked).
+    /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+    /// </summary>
+    public int AddSliderConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 worldAxis)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Slider constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(worldAxis))
+        {
+            throw new PhysicsException("PHY1002", "Slider points and axis must be finite.");
+        }
+        var lengthSq = worldAxis.X * worldAxis.X + worldAxis.Y * worldAxis.Y + worldAxis.Z * worldAxis.Z;
+        if (!(lengthSq > 1e-12f))
+        {
+            throw new PhysicsException("PHY1002", "Slider axis must be non-zero.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_slider_constraint(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], [worldAxis.X, worldAxis.Y, worldAxis.Z]);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt slider constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
     public bool TryRemoveConstraint(int constraintId)
     {
         var handle = RequireHandle();
