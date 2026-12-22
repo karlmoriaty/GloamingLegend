@@ -182,4 +182,39 @@ public sealed class ReplayTests
             Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(invalid)).Code);
         }
     }
+
+    [Fact]
+    public void ReplayCanCreateHingeConstraint()
+    {
+        const string hinge = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 30,
+          "gravity": { "x": 0, "y": -9.81, "z": 0 },
+          "bodies": [
+            { "shape": "box", "motion": "static", "params": [0.1, 0.1, 0.1], "position": { "x": -0.25, "y": 0, "z": 0 } },
+            { "shape": "box", "motion": "dynamic", "params": [0.5, 0.5, 0.05], "position": { "x": 0.5, "y": 0, "z": 0 } }
+          ],
+          "commands": [
+            { "step": 0, "kind": "addHingeConstraint", "body": 0, "bodyB": 1, "value": { "x": 0, "y": 0, "z": 0 }, "pointB": { "x": 0, "y": 0, "z": 0 }, "axis": { "x": 0, "y": 0, "z": 1 } }
+          ]
+        }
+        """;
+        var definition = ReplayJson.Parse(hinge);
+        var canonical = ReplayJson.Write(definition);
+        Assert.Contains("\"kind\":\"addHingeConstraint\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"axis\":{\"x\":0,\"y\":0,\"z\":1}", canonical, StringComparison.Ordinal);
+        Assert.Equal(canonical, ReplayJson.Write(ReplayJson.Parse(canonical)));
+        var result = ReplayRunner.RunVerified(definition);
+        Assert.True(result.Deterministic);
+        var door = result.FinalBodies[1].Position;
+        var radius = MathF.Sqrt(door.X * door.X + door.Y * door.Y);
+        Assert.InRange(radius, 0.42f, 0.58f);
+        Assert.True(door.Y < -0.2f, $"hinged door should swing down, y={door.Y}");
+        Assert.InRange(door.Z, -0.05f, 0.05f);
+
+        var zeroAxis = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(hinge.Replace("\"axis\": { \"x\": 0, \"y\": 0, \"z\": 1 }", "\"axis\": { \"x\": 0, \"y\": 0, \"z\": 0 }", StringComparison.Ordinal)));
+        Assert.Equal("PHY2002", zeroAxis.Code);
+        var missingAxis = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(hinge.Replace(", \"axis\": { \"x\": 0, \"y\": 0, \"z\": 1 }", "", StringComparison.Ordinal)));
+        Assert.Equal("PHY2002", missingAxis.Code);
+    }
 }

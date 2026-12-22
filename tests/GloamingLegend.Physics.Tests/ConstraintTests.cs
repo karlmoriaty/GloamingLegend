@@ -93,6 +93,28 @@ public sealed class ConstraintTests
     }
 
     [Fact]
+    public void HingeConstraintSwingsADoorAroundTheVerticalAxis()
+    {
+        using var world = new PhysicsWorld(new Vec3(0f, -9.81f, 0f));
+        var anchor = world.AddBox(new Vec3(0.1f, 0.1f, 0.1f), PhysicsMotionType.Static, new Vec3(-0.25f, 0f, 0f));
+        var door = world.AddBox(new Vec3(0.5f, 0.5f, 0.05f), PhysicsMotionType.Dynamic, new Vec3(0.5f, 0f, 0f));
+        var constraint = world.AddHingeConstraint(anchor, door, Vec3.Zero, Vec3.Zero, new Vec3(0f, 0f, 1f));
+        Assert.Equal(1, world.ConstraintCount);
+        for (var step = 0; step < 30; step += 1)
+        {
+            world.Step(Dt);
+        }
+        var transform = world.GetTransform(door)!.Value;
+        var radius = MathF.Sqrt(transform.Position.X * transform.Position.X + transform.Position.Y * transform.Position.Y);
+        Assert.InRange(radius, 0.42f, 0.58f);
+        Assert.InRange(transform.Position.Z, -0.05f, 0.05f);
+        Assert.True(transform.Position.Y < -0.2f, $"door should swing down around the hinge, y={transform.Position.Y}");
+        Assert.True(MathF.Abs(transform.Rotation.Z) > 0.1f, $"door rotation should change around Z, qz={transform.Rotation.Z}");
+        Assert.True(world.TryRemoveConstraint(constraint));
+        Assert.Equal(0, world.ConstraintCount);
+    }
+
+    [Fact]
     public void InvalidConstraintInputsAreRejected()
     {
         using var world = new PhysicsWorld(Vec3.Zero);
@@ -106,6 +128,10 @@ public sealed class ConstraintTests
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, body, Vec3.Zero, Vec3.Zero)).Code);
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, other, new Vec3(0f, float.NaN, 0f), Vec3.Zero)).Code);
         Assert.Equal("PHY1001", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, 987654, Vec3.Zero, Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, body, Vec3.Zero, Vec3.Zero, new Vec3(0f, 1f, 0f))).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, other, Vec3.Zero, Vec3.Zero, Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(float.NaN, 1f, 0f))).Code);
+        Assert.Equal("PHY1001", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, 987654, Vec3.Zero, Vec3.Zero, new Vec3(0f, 1f, 0f))).Code);
         Assert.False(world.TryRemoveConstraint(42));
         Assert.Equal(0, world.ConstraintCount);
     }
