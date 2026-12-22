@@ -52,6 +52,18 @@ internal static class SceneModelCloner
             {
                 Gravity = ReadOnlyNumbers(source.Physics.Gravity),
                 FixedDeltaSeconds = source.Physics.FixedDeltaSeconds,
+                Joints = source.Physics.Joints.Select(joint => new PhysicsJointSettings
+                {
+                    Id = joint.Id,
+                    Kind = joint.Kind,
+                    BodyA = joint.BodyA,
+                    BodyB = joint.BodyB,
+                    PointA = ReadOnlyNumbers(joint.PointA),
+                    PointB = ReadOnlyNumbers(joint.PointB),
+                    Axis = joint.Axis is null ? null : ReadOnlyNumbers(joint.Axis),
+                    Min = joint.Min,
+                    Max = joint.Max,
+                }).ToList().AsReadOnly(),
             },
             Animations = source.Animations.Select(CloneAnimationClip).ToList().AsReadOnly(),
         };

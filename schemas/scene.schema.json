@@ -947,6 +947,77 @@
           "minimum": 0.001,
           "maximum": 0.25,
           "default": 0.016666666666666666
+        },
+        "joints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/physicsJoint"
+          },
+          "default": []
+        }
+      }
+    },
+    "physicsJoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "bodyA",
+        "bodyB",
+        "pointA",
+        "pointB"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "distance",
+            "point",
+            "hinge",
+            "slider"
+          ]
+        },
+        "bodyA": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bodyB": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pointA": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "pointB": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "axis": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
         }
       }
     },

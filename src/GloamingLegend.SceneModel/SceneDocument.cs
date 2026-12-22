@@ -126,6 +126,23 @@ public sealed class PhysicsSettings
 {
     public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
     public double FixedDeltaSeconds { get; set; } = 1.0 / 60.0;
+    public IReadOnlyList<PhysicsJointSettings> Joints { get; set; } = [];
+}
+
+[JsonConverter(typeof(LowercaseEnumConverter<PhysicsJointKind>))]
+public enum PhysicsJointKind { Distance, Point, Hinge, Slider }
+
+public sealed class PhysicsJointSettings
+{
+    public string Id { get; set; } = string.Empty;
+    public PhysicsJointKind Kind { get; set; } = PhysicsJointKind.Distance;
+    public string BodyA { get; set; } = string.Empty;
+    public string BodyB { get; set; } = string.Empty;
+    public IReadOnlyList<double> PointA { get; set; } = [0, 0, 0];
+    public IReadOnlyList<double> PointB { get; set; } = [0, 0, 0];
+    public IReadOnlyList<double>? Axis { get; set; }
+    public double? Min { get; set; }
+    public double? Max { get; set; }
 }
 
 public sealed class PhysicsBodySettings

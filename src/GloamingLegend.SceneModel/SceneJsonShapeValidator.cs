@@ -82,6 +82,25 @@ internal static class SceneJsonShapeValidator
             }
             RejectNull(physics, "gravity", "/physics", diagnostics);
             RejectNull(physics, "fixedDeltaSeconds", "/physics", diagnostics);
+            RejectNull(physics, "joints", "/physics", diagnostics);
+            if (physics.ValueKind == JsonValueKind.Object && physics.TryGetProperty("joints", out var joints) && joints.ValueKind == JsonValueKind.Array)
+            {
+                var jointIndex = 0;
+                foreach (var joint in joints.EnumerateArray())
+                {
+                    var path = $"/physics/joints/{jointIndex}";
+                    RejectNull(joint, "id", path, diagnostics);
+                    RejectNull(joint, "kind", path, diagnostics);
+                    RejectNull(joint, "bodyA", path, diagnostics);
+                    RejectNull(joint, "bodyB", path, diagnostics);
+                    RejectNull(joint, "pointA", path, diagnostics);
+                    RejectNull(joint, "pointB", path, diagnostics);
+                    RejectNull(joint, "axis", path, diagnostics);
+                    RejectNull(joint, "min", path, diagnostics);
+                    RejectNull(joint, "max", path, diagnostics);
+                    jointIndex++;
+                }
+            }
         }
 
         if (diagnostics.Count > 0)

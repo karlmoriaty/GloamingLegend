@@ -211,6 +211,30 @@ export interface Physics {
    */
   gravity?: [number, number, number];
   fixedDeltaSeconds?: number;
+  joints?: PhysicsJoint[];
+}
+export interface PhysicsJoint {
+  id: string;
+  kind: "distance" | "point" | "hinge" | "slider";
+  bodyA: string;
+  bodyB: string;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  pointA: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  pointB: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  axis?: [number, number, number];
+  min?: number;
+  max?: number;
 }
 export interface AnimationClip {
   id: Id;

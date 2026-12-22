@@ -160,6 +160,62 @@ public sealed class PhysicsSchemaTests
         }
     }
 
+    [Fact]
+    public void PhysicsJointsRoundTripCanonicallyAndValidate()
+    {
+        const string json = """{ "schemaVersion": 2, "id": "physics-joints", "name": "Joints", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 2, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2 }, { "id": "hinge-1", "kind": "hinge", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axis": [0, 1, 0], "min": -0.5, "max": 0.5 } ] }, "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        Assert.Equal(2, scene.Physics!.Joints.Count);
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var joints = JsonNode.Parse(canonical)!["physics"]!["joints"]!.AsArray();
+        Assert.Equal("hinge-1", joints[0]!["id"]!.GetValue<string>());
+        Assert.Equal("hinge", joints[0]!["kind"]!.GetValue<string>());
+        Assert.Equal(-0.5, joints[0]!["min"]!.GetValue<double>());
+        Assert.Equal("spider", joints[1]!["id"]!.GetValue<string>());
+        Assert.Equal("distance", joints[1]!["kind"]!.GetValue<string>());
+        Assert.Equal(2, joints[1]!["max"]!.GetValue<double>());
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        Assert.Equal(PhysicsJointKind.Hinge, roundTrip.Physics!.Joints.Single(item => item.Id == "hinge-1").Kind);
+        Assert.Equal([0, 1, 0], roundTrip.Physics!.Joints.Single(item => item.Id == "hinge-1").Axis!);
+
+        SceneDocument Build(params PhysicsJointSettings[] joints) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "joint-invalid",
+            Name = "Joint Invalid",
+            Nodes =
+            [
+                new SceneNode { Id = "anchor", Name = "Anchor", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] }, PhysicsBody = new PhysicsBodySettings() },
+                new SceneNode { Id = "bob", Name = "Bob", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Sphere, Radius = 0.25 }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic } },
+            ],
+            Physics = new PhysicsSettings { Joints = joints },
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        PhysicsJointSettings Joint(PhysicsJointKind kind = PhysicsJointKind.Distance, double? min = 0.5, double? max = 2, double[]? axis = null, string bodyB = "bob", string id = "j1") => new() { Id = id, Kind = kind, BodyA = "anchor", BodyB = bodyB, PointA = [0, 0, 0], PointB = [0, 0, 0], Axis = axis, Min = min, Max = max };
+
+        var unknown = SceneValidator.Validate(Build(Joint(bodyB: "ghost")));
+        Assert.Contains(unknown.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/bodyB");
+        var sameBody = SceneValidator.Validate(Build(Joint(bodyB: "anchor")));
+        Assert.Contains(sameBody.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/bodyB");
+        var duplicate = SceneValidator.Validate(Build(Joint(), Joint(id: "j1")));
+        Assert.Contains(duplicate.Diagnostics, item => item.Code == DiagnosticCodes.DuplicateId && item.Path == "/physics/joints/1/id");
+        var badHinge = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Hinge, -4, 0.5, [0, 1, 0])));
+        Assert.Contains(badHinge.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/min");
+        var partialHinge = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Hinge, -0.5, null, [0, 1, 0])));
+        Assert.Contains(partialHinge.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/max");
+        var missingAxis = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Slider, -1, 1)));
+        Assert.Contains(missingAxis.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/axis");
+        var zeroAxis = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Hinge, null, null, [0, 0, 0])));
+        Assert.Contains(zeroAxis.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/axis");
+        var axisOnPoint = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Point, null, null, [0, 1, 0])));
+        Assert.Contains(axisOnPoint.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/axis");
+        var missingDistance = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Distance, 0.5, null)));
+        Assert.Contains(missingDistance.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/max");
+        var badSlider = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Slider, 1, -1, [0, 1, 0])));
+        Assert.Contains(badSlider.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/min");
+    }
+
     [Theory]
     [InlineData("\"physics\": null", "/physics")]
     [InlineData("\"physics\": { \"gravity\": null }", "/physics/gravity")]

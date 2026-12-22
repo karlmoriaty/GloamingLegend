@@ -78,12 +78,18 @@ public sealed class PhysicsBuilder
         return this;
     }
 
-    public PhysicsBuilder FixedDeltaSeconds(double seconds)
-    {
-        Value.FixedDeltaSeconds = seconds;
-        return this;
+        public PhysicsBuilder FixedDeltaSeconds(double seconds)
+        {
+            Value.FixedDeltaSeconds = seconds;
+            return this;
+        }
+
+        public PhysicsBuilder Joint(PhysicsJointSettings joint)
+        {
+            Value.Joints = [.. Value.Joints, joint];
+            return this;
+        }
     }
-}
 
 public sealed class EnvironmentBuilder
 {
