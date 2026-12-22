@@ -251,4 +251,42 @@ public sealed class ReplayTests
         var zeroAxis = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(slider.Replace("\"axis\": { \"x\": 1, \"y\": 0, \"z\": 0 }", "\"axis\": { \"x\": 0, \"y\": 0, \"z\": 0 }", StringComparison.Ordinal)));
         Assert.Equal("PHY2002", zeroAxis.Code);
     }
+
+    [Fact]
+    public void ReplayHonorsHingeAndSliderLimitFields()
+    {
+        const string limitedSlider = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 60,
+          "gravity": { "x": 0, "y": 0, "z": 0 },
+          "bodies": [
+            { "shape": "box", "motion": "static", "params": [0.1, 0.1, 0.1], "position": { "x": 0, "y": 0, "z": -0.6 } },
+            { "shape": "box", "motion": "dynamic", "params": [0.2, 0.2, 0.2], "position": { "x": 0, "y": 0, "z": 0 } }
+          ],
+          "commands": [
+            { "step": 0, "kind": "addSliderConstraint", "body": 0, "bodyB": 1, "value": { "x": 0, "y": 0, "z": -0.3 }, "pointB": { "x": 0, "y": 0, "z": -0.3 }, "axis": { "x": 1, "y": 0, "z": 0 }, "limitMin": 0, "limitMax": 0.5 },
+            { "step": 0, "kind": "setVelocity", "body": 1, "value": { "x": 2, "y": 0, "z": 0 } }
+          ]
+        }
+        """;
+        var definition = ReplayJson.Parse(limitedSlider);
+        var canonical = ReplayJson.Write(definition);
+        Assert.Contains("\"limitMin\":0,\"limitMax\":0.5", canonical, StringComparison.Ordinal);
+        Assert.Equal(canonical, ReplayJson.Write(ReplayJson.Parse(canonical)));
+        var result = ReplayRunner.RunVerified(definition);
+        Assert.True(result.Deterministic);
+        var carriage = result.FinalBodies[1].Position;
+        Assert.InRange(carriage.X, 0.4f, 0.6f);
+        Assert.InRange(carriage.Y, -0.05f, 0.05f);
+        Assert.InRange(carriage.Z, -0.05f, 0.05f);
+
+        var missingMax = limitedSlider.Replace(", \"limitMax\": 0.5", "", StringComparison.Ordinal);
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(missingMax)).Code);
+        var positiveMin = limitedSlider.Replace("\"limitMin\": 0", "\"limitMin\": 0.1", StringComparison.Ordinal);
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(positiveMin)).Code);
+        var hingeOverPi = limitedSlider
+            .Replace("addSliderConstraint", "addHingeConstraint", StringComparison.Ordinal)
+            .Replace("\"limitMin\": 0, \"limitMax\": 0.5", "\"limitMin\": -0.2, \"limitMax\": 4", StringComparison.Ordinal);
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(hingeOverPi)).Code);
+    }
 }

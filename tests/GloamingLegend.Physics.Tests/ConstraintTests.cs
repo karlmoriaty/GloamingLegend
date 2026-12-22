@@ -144,6 +144,47 @@ public sealed class ConstraintTests
     }
 
     [Fact]
+    public void LimitedHingeStopsTheDoorAtItsAngularLimit()
+    {
+        using var world = new PhysicsWorld(new Vec3(0f, -9.81f, 0f));
+        var anchor = world.AddBox(new Vec3(0.1f, 0.1f, 0.1f), PhysicsMotionType.Static, new Vec3(-0.25f, 0f, 0f));
+        var door = world.AddBox(new Vec3(0.5f, 0.5f, 0.05f), PhysicsMotionType.Dynamic, new Vec3(0.5f, 0f, 0f));
+        var constraint = world.AddHingeConstraint(anchor, door, Vec3.Zero, Vec3.Zero, new Vec3(0f, 0f, 1f), -0.3f, 0.3f);
+        Assert.Equal(1, world.ConstraintCount);
+        for (var step = 0; step < 60; step += 1)
+        {
+            world.Step(Dt);
+        }
+        var transform = world.GetTransform(door)!.Value;
+        var radius = MathF.Sqrt(transform.Position.X * transform.Position.X + transform.Position.Y * transform.Position.Y);
+        Assert.InRange(radius, 0.42f, 0.58f);
+        Assert.InRange(transform.Position.Y, -0.24f, -0.06f);
+        Assert.InRange(transform.Position.Z, -0.05f, 0.05f);
+        Assert.InRange(MathF.Abs(transform.Rotation.Z), 0.08f, 0.24f);
+        Assert.True(world.TryRemoveConstraint(constraint));
+    }
+
+    [Fact]
+    public void LimitedSliderStopsTheCarriageAtItsTravelLimit()
+    {
+        using var world = new PhysicsWorld(Vec3.Zero);
+        var anchor = world.AddBox(new Vec3(0.1f, 0.1f, 0.1f), PhysicsMotionType.Static, new Vec3(0f, 0f, -0.6f));
+        var carriage = world.AddBox(new Vec3(0.2f, 0.2f, 0.2f), PhysicsMotionType.Dynamic, Vec3.Zero);
+        var constraint = world.AddSliderConstraint(anchor, carriage, new Vec3(0f, 0f, -0.3f), new Vec3(0f, 0f, -0.3f), new Vec3(1f, 0f, 0f), 0f, 0.5f);
+        Assert.Equal(1, world.ConstraintCount);
+        Assert.True(world.SetLinearVelocity(carriage, new Vec3(2f, 0f, 0f)));
+        for (var step = 0; step < 60; step += 1)
+        {
+            world.Step(Dt);
+        }
+        var position = world.GetTransform(carriage)!.Value.Position;
+        Assert.InRange(position.X, 0.4f, 0.6f);
+        Assert.InRange(position.Y, -0.04f, 0.04f);
+        Assert.InRange(position.Z, -0.04f, 0.04f);
+        Assert.True(world.TryRemoveConstraint(constraint));
+    }
+
+    [Fact]
     public void InvalidConstraintInputsAreRejected()
     {
         using var world = new PhysicsWorld(Vec3.Zero);
@@ -165,6 +206,10 @@ public sealed class ConstraintTests
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddSliderConstraint(body, other, Vec3.Zero, Vec3.Zero, Vec3.Zero)).Code);
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddSliderConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(0f, float.NaN, 0f))).Code);
         Assert.Equal("PHY1001", Assert.Throws<PhysicsException>(() => world.AddSliderConstraint(body, 987654, Vec3.Zero, Vec3.Zero, new Vec3(1f, 0f, 0f))).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(0f, 0f, 1f), 0.2f, 0.5f)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddHingeConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(0f, 0f, 1f), -0.2f, 4f)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddSliderConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(1f, 0f, 0f), 0.1f, 0.5f)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddSliderConstraint(body, other, Vec3.Zero, Vec3.Zero, new Vec3(1f, 0f, 0f), -0.5f, -0.1f)).Code);
         Assert.False(world.TryRemoveConstraint(42));
         Assert.Equal(0, world.ConstraintCount);
     }

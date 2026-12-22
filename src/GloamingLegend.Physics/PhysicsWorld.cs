@@ -396,6 +396,68 @@ public sealed class PhysicsWorld : IDisposable
         return constraintId;
     }
 
+    /// <summary>
+    /// Hinges two bodies around a world-space axis with angular limits in radians (Jolt requires -pi &lt;= minAngle &lt;= 0 &lt;= maxAngle &lt;= pi).
+    /// </summary>
+    public int AddHingeConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 worldAxis, float minAngle, float maxAngle)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Hinge constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(worldAxis))
+        {
+            throw new PhysicsException("PHY1002", "Hinge points and axis must be finite.");
+        }
+        var lengthSq = worldAxis.X * worldAxis.X + worldAxis.Y * worldAxis.Y + worldAxis.Z * worldAxis.Z;
+        if (!(lengthSq > 1e-12f))
+        {
+            throw new PhysicsException("PHY1002", "Hinge axis must be non-zero.");
+        }
+        if (!float.IsFinite(minAngle) || !float.IsFinite(maxAngle) || minAngle < -MathF.PI - 1e-4f || maxAngle > MathF.PI + 1e-4f || minAngle > 0f || maxAngle < 0f || minAngle > maxAngle)
+        {
+            throw new PhysicsException("PHY1002", "Hinge limits must satisfy -pi <= min <= 0 <= max <= pi.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_hinge_constraint_limited(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], [worldAxis.X, worldAxis.Y, worldAxis.Z], minAngle, maxAngle);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt limited hinge constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
+    /// <summary>
+    /// Constrains two bodies to slide along a world-space axis with travel limits (Jolt requires minLimit &lt;= 0 &lt;= maxLimit).
+    /// </summary>
+    public int AddSliderConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 worldAxis, float minLimit, float maxLimit)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Slider constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(worldAxis))
+        {
+            throw new PhysicsException("PHY1002", "Slider points and axis must be finite.");
+        }
+        var lengthSq = worldAxis.X * worldAxis.X + worldAxis.Y * worldAxis.Y + worldAxis.Z * worldAxis.Z;
+        if (!(lengthSq > 1e-12f))
+        {
+            throw new PhysicsException("PHY1002", "Slider axis must be non-zero.");
+        }
+        if (!float.IsFinite(minLimit) || !float.IsFinite(maxLimit) || minLimit > 0f || maxLimit < 0f || minLimit > maxLimit)
+        {
+            throw new PhysicsException("PHY1002", "Slider limits must satisfy min <= 0 <= max.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_slider_constraint_limited(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], [worldAxis.X, worldAxis.Y, worldAxis.Z], minLimit, maxLimit);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt limited slider constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
     public bool TryRemoveConstraint(int constraintId)
     {
         var handle = RequireHandle();

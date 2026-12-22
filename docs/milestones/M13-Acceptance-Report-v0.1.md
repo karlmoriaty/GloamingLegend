@@ -60,7 +60,9 @@
 
 滑动约束（同分支）：新增 `gj_world_add_slider_constraint(world, body1, body2, worldPoint1, worldPoint2, worldAxis)`（世界空间 `SliderConstraintSettings`，`mAutoDetectPoint=false`，轴归一化 + 自动垂直法向轴，默认无限行程）与托管 `AddSliderConstraint`；回放 JSON 增加 `addSliderConstraint`（沿用 `axis` 字段，零轴/缺 axis 报 `PHY2002`）。`ConstraintTests` 新增滑块用例（静态锚点 + 动态车厢，初始速度 `(1,0,5)` 60 步后仅沿 X 移动：x 0.85–1.15、y/z ±0.03；移除约束后沿 Z 20 步位移 > 0.4 m）及同刚体/零轴/NaN 轴/不存在刚体校验；`ReplayTests.ReplayCanCreateSliderConstraint` 验证规范化往返与确定性；Physics 测试 **35/35 通过**；重建 DLL 1,430,016 字节，SHA-256 `f0c66d8d20ff94f97435dd27249f0804593516609d21e8af953a53370acc35dc`，仅依赖 `KERNEL32.dll`。
 
-已知限制：已支持距离约束（rope）、点约束（ball joint）、铰链约束（hinge，无角度限制）与滑动约束（slider，无限行程）；六自由度/弹簧/限位参数未暴露；四种约束均已进入回放 JSON；编辑器/PIE 约束可视化未实现。
+限位版本（同分支）：新增原生 `gj_world_add_hinge_constraint_limited`（`-π ≤ min ≤ 0 ≤ max ≤ π`）与 `gj_world_add_slider_constraint_limited`（`min ≤ 0 ≤ max`），托管重载 `AddHingeConstraint(..., minAngle, maxAngle)` / `AddSliderConstraint(..., minLimit, maxLimit)`，越界/非法限位抛 `PHY1002`。`ConstraintTests` 新增：0.3 rad 限位门板在重力下 60 步后 |qz| 0.08–0.24、y ∈ [−0.24, −0.06]、半径 0.42–0.58 m（不越限）；0–0.5 m 行程滑块以 2 m/s 推动 60 步后 x ∈ [0.4, 0.6]（无限位时约 2 m）；非法限位校验。Physics 测试 **37/37 通过**；重建 DLL 1,433,600 字节，SHA-256 `03e97d645a5aece66278afdb6dafda7fe63e49f42d5347dfd8e761808ac7d1b0`，仅依赖 `KERNEL32.dll`。回放命令同步支持可选成对字段 `limitMin`/`limitMax`（hinge 弧度、slider 米；缺一或越界 `PHY2002`）：`ReplayHonorsHingeAndSliderLimitFields` 验证限位 0–0.5 m 滑块以 2 m/s 推动 60 步停在 x ∈ [0.4, 0.6]、规范化往返包含限位字段，并覆盖缺 limitMax、正 limitMin、hinge 超 π 三种畸形输入；Physics 测试 **38/38 通过**，Cli 测试 60/60 通过。
+
+已知限制：已支持距离约束（rope）、点约束（ball joint）、铰链约束（hinge，含角度限位）与滑动约束（slider，含行程限位）；六自由度/弹簧参数未暴露；四种约束及铰链/滑动限位均已进入回放 JSON；编辑器/PIE 约束可视化未实现。
 
 ## 6. 追加切片：Schema v2 `physics` 顶层段（分支 `feat/m13-physics-schema`）
 
