@@ -340,6 +340,34 @@ public sealed class PhysicsWorld : IDisposable
         return constraintId;
     }
 
+    /// <summary>
+    /// Hinges two bodies around a world-space axis through worldPointA/worldPointB (full rotation, no angle limits).
+    /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+    /// </summary>
+    public int AddHingeConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 worldAxis)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Hinge constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(worldAxis))
+        {
+            throw new PhysicsException("PHY1002", "Hinge points and axis must be finite.");
+        }
+        var lengthSq = worldAxis.X * worldAxis.X + worldAxis.Y * worldAxis.Y + worldAxis.Z * worldAxis.Z;
+        if (!(lengthSq > 1e-12f))
+        {
+            throw new PhysicsException("PHY1002", "Hinge axis must be non-zero.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_hinge_constraint(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], [worldAxis.X, worldAxis.Y, worldAxis.Z]);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt hinge constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
     public bool TryRemoveConstraint(int constraintId)
     {
         var handle = RequireHandle();
