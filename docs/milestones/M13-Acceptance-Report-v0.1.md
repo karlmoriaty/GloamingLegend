@@ -73,4 +73,6 @@
 | `SceneCanonicalJsonWriter` | 仅当 `scene.Physics != null` 时在 `environment` 之后输出 `physics`（gravity 数组规范化 `-0 → 0`，fixedDeltaSeconds 规范化），现有无 physics 场景规范输出不变 | 既有 267 项测试全部保持通过（规范哈希/契约/迁移测试无回归）；规范 JSON 中 `physics` 解析为 `{"gravity":[0,-3.71,0],"fixedDeltaSeconds":0.02}` |
 | `schemas/scene.schema.json` + TS 类型 | 顶层 `physics` 引用 `$defs.physics`（`additionalProperties:false`、gravity 默认值/3 元、fixedDeltaSeconds 0.001–0.25，默认 1/60）；`tools/generate-scene-types.mjs` 重新生成 `packages/scene-types/src/generated/scene.ts`（新增 `Physics` 接口与 `SceneDocument.physics?`） | `node tools/validate-scene.mjs`：带 physics 场景 `0 errors`；`fixedDeltaSeconds: 0.5` 报 `1 errors`；额外 `bogus` 字段报 `1 errors`；JSON/TS 生成成功 |
 
-缺口：场景级 `physics` 尚未包含刚体/碰撞体/关节等组件，也未接入 `_col_*` 自动映射、CLI 回放或运行时；编辑器/PIE 尚未消费该字段。
+CLI 读取（同分支）：`gloaming physics scene <scene.json> [--json]` 使用 `SceneJsonSerializer.Load` 解析场景并输出 `scene/hasPhysics/gravity/fixedDeltaSeconds`（未声明 `physics` 时回退默认 `[0,-9.81,0]` 与 `1/60`），场景校验错误按 `GL1702` 等诊断退出码 1；`PhysicsCliTests.SceneCommandReadsPhysicsSegmentAndFallsBackToDefaults` 覆盖声明场景 JSON/文本输出、缺省回退、缺失文件 `GL2001` 退出码 2、非法 `fixedDeltaSeconds` 0.5 拒绝；Cli 测试 **61/61 通过**。
+
+缺口：场景级 `physics` 尚未包含刚体/碰撞体/关节等组件，也未接入 `_col_*` 自动映射、回放自动生成或运行时步进；CLI 目前仅读取报告该段；编辑器/PIE 尚未消费该字段。

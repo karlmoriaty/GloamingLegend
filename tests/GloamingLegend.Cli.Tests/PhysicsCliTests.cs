@@ -83,10 +83,49 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandReadsPhysicsSegmentAndFallsBackToDefaults()
+    {
+        var withPhysics = TempFile("physics.scene.json", """{"schemaVersion":2,"id":"physics-cli","name":"Physics CLI","nodes":[],"materials":[],"environment":{},"physics":{"gravity":[0,-3.71,0],"fixedDeltaSeconds":0.02}}""");
+        var json = RunCli("physics", "scene", withPhysics, "--json");
+        Assert.Equal(0, json.Exit);
+        Assert.Equal(string.Empty, json.Stderr);
+        var payload = JsonNode.Parse(json.Stdout)!;
+        Assert.Equal("physics-cli", payload["scene"]!.GetValue<string>());
+        Assert.True(payload["hasPhysics"]!.GetValue<bool>());
+        Assert.Equal("[0,-3.71,0]", payload["gravity"]!.ToJsonString());
+        Assert.Equal(0.02, payload["fixedDeltaSeconds"]!.GetValue<double>(), 6);
+
+        var text = RunCli("physics", "scene", withPhysics);
+        Assert.Equal(0, text.Exit);
+        Assert.Contains("id=physics-cli", text.Stdout, StringComparison.Ordinal);
+        Assert.Contains("physics=declared", text.Stdout, StringComparison.Ordinal);
+        Assert.Contains("gravity=[0,-3.71,0]", text.Stdout, StringComparison.Ordinal);
+        Assert.Contains("fixedDeltaSeconds=0.02", text.Stdout, StringComparison.Ordinal);
+
+        var without = TempFile("defaults.scene.json", """{"schemaVersion":2,"id":"no-physics","name":"No Physics","nodes":[],"materials":[],"environment":{}}""");
+        var defaults = RunCli("physics", "scene", without, "--json");
+        Assert.Equal(0, defaults.Exit);
+        var defaultsPayload = JsonNode.Parse(defaults.Stdout)!;
+        Assert.False(defaultsPayload["hasPhysics"]!.GetValue<bool>());
+        Assert.Equal("[0,-9.81,0]", defaultsPayload["gravity"]!.ToJsonString());
+        Assert.Equal(1.0 / 60.0, defaultsPayload["fixedDeltaSeconds"]!.GetValue<double>(), 10);
+
+        var missing = RunCli("physics", "scene", Path.Combine(Path.GetDirectoryName(withPhysics)!, "missing.scene.json"));
+        Assert.Equal(2, missing.Exit);
+        Assert.Contains("GL2001", missing.Stderr, StringComparison.Ordinal);
+
+        var invalid = TempFile("invalid.scene.json", """{"schemaVersion":2,"id":"bad-physics","name":"Bad Physics","nodes":[],"materials":[],"environment":{},"physics":{"gravity":[0,-9.81,0],"fixedDeltaSeconds":0.5}}""");
+        var rejected = RunCli("physics", "scene", invalid);
+        Assert.Equal(1, rejected.Exit);
+        Assert.Contains("GL1702", rejected.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");
         Assert.Equal(0, help.Exit);
         Assert.Contains("gloaming physics simulate", help.Stdout, StringComparison.Ordinal);
+        Assert.Contains("gloaming physics scene", help.Stdout, StringComparison.Ordinal);
     }
 }
