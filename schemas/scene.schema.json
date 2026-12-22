@@ -208,6 +208,17 @@
           ],
           "default": null
         },
+        "physicsBody": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/physicsBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "tags": {
           "type": "array",
           "items": {
@@ -936,6 +947,31 @@
           "minimum": 0.001,
           "maximum": 0.25,
           "default": 0.016666666666666666
+        }
+      }
+    },
+    "physicsBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "motion": {
+          "enum": [
+            "static",
+            "dynamic",
+            "kinematic"
+          ],
+          "default": "static"
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5
+        },
+        "restitution": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         }
       }
     },

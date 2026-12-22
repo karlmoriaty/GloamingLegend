@@ -106,6 +106,21 @@ internal static class SceneCanonicalJsonWriter
             writer.WritePropertyName("camera");
             WriteCamera(writer, node.Camera);
         }
+        if (node.PhysicsBody is { } physicsBody)
+        {
+            writer.WritePropertyName("physicsBody");
+            writer.WriteStartObject();
+            writer.WriteString("motion", EnumName(physicsBody.Motion));
+            if (physicsBody.Friction != 0.5)
+            {
+                writer.WriteNumber("friction", Normalize(physicsBody.Friction));
+            }
+            if (physicsBody.Restitution != 0)
+            {
+                writer.WriteNumber("restitution", Normalize(physicsBody.Restitution));
+            }
+            writer.WriteEndObject();
+        }
         if (node.Tags.Count > 0)
         {
             writer.WritePropertyName("tags");

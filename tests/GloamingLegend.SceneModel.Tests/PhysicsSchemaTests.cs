@@ -1,5 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.Text.Json.Nodes;
 using GloamingLegend.SceneModel;
 using Xunit;
 
@@ -90,6 +91,73 @@ public sealed class PhysicsSchemaTests
         var result = SceneValidator.Validate(shortGravity);
         Assert.False(result.IsValid);
         Assert.Contains(result.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/gravity");
+    }
+
+    [Fact]
+    public void PhysicsBodyComponentRoundTripsThroughCanonicalJsonAndBuilder()
+    {
+        const string json = """{ "schemaVersion": 2, "id": "physics-body", "name": "Physics Body", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 2, 3] }, "physicsBody": { "motion": "dynamic", "friction": 0.3, "restitution": 0.8 } } ], "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        var body = Assert.IsType<PhysicsBodySettings>(scene.Nodes[0].PhysicsBody);
+        Assert.Equal(PhysicsMotionKind.Dynamic, body.Motion);
+        Assert.Equal(0.3, body.Friction);
+        Assert.Equal(0.8, body.Restitution);
+
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var canonicalBody = JsonNode.Parse(canonical)!["nodes"]![0]!["physicsBody"]!.ToJsonString();
+        Assert.Equal("{\"motion\":\"dynamic\",\"friction\":0.3,\"restitution\":0.8}", canonicalBody);
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        Assert.Equal(PhysicsMotionKind.Dynamic, roundTrip.Nodes[0].PhysicsBody!.Motion);
+
+        var built = new SceneBuilder("physics-body-builder", "Physics Body Builder")
+            .Node("crate", "Crate", NodeKind.Mesh, node => node.Box(1, 2, 3).PhysicsBody(PhysicsMotionKind.Kinematic, 0.2, 0.4))
+            .Build();
+        Assert.Equal(PhysicsMotionKind.Kinematic, built.Nodes[0].PhysicsBody!.Motion);
+        Assert.Equal(0.2, built.Nodes[0].PhysicsBody!.Friction);
+        Assert.Equal(0.4, built.Nodes[0].PhysicsBody!.Restitution);
+
+        const string defaultsJson = """{ "schemaVersion": 2, "id": "physics-body-defaults", "name": "Defaults", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.5 }, "physicsBody": { "motion": "static" } } ], "materials": [], "environment": {} }""";
+        var defaults = SceneJsonSerializer.Deserialize(defaultsJson);
+        Assert.Equal("{\"motion\":\"static\"}", JsonNode.Parse(SceneJsonSerializer.Serialize(defaults))!["nodes"]![0]!["physicsBody"]!.ToJsonString());
+        Assert.Equal(0.5, defaults.Nodes[0].PhysicsBody!.Friction);
+        Assert.Equal(0, defaults.Nodes[0].PhysicsBody!.Restitution);
+    }
+
+    [Fact]
+    public void InvalidPhysicsBodyComponentValuesAreRejected()
+    {
+        var negativeFriction = new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "bad-friction",
+            Name = "Bad Friction",
+            Nodes = [new SceneNode { Id = "crate", Name = "Crate", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, Friction = -0.1 } }],
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        var frictionResult = SceneValidator.Validate(negativeFriction);
+        Assert.False(frictionResult.IsValid);
+        Assert.Contains(frictionResult.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/nodes/0/physicsBody/friction");
+
+        var tooBouncy = new SceneDocument
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "bad-restitution",
+            Name = "Bad Restitution",
+            Nodes = [new SceneNode { Id = "crate", Name = "Crate", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Sphere, Radius = 0.5 }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, Restitution = 1.5 } }],
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        var restitutionResult = SceneValidator.Validate(tooBouncy);
+        Assert.False(restitutionResult.IsValid);
+        Assert.Contains(restitutionResult.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/nodes/0/physicsBody/restitution");
+
+        const string baseJson = """{ "schemaVersion": 2, "id": "physics-body-null", "name": "Null Body", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": BODY } ], "materials": [], "environment": {} }""";
+        foreach (var (fragment, path) in new[] { ("{ \"motion\": null }", "/nodes/0/physicsBody/motion"), ("{ \"motion\": \"dynamic\", \"friction\": null }", "/nodes/0/physicsBody/friction"), ("{ \"motion\": \"dynamic\", \"restitution\": null }", "/nodes/0/physicsBody/restitution"), ("null", "/nodes/0/physicsBody") })
+        {
+            var exception = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(baseJson.Replace("BODY", fragment, StringComparison.Ordinal)));
+            Assert.Contains(exception.Diagnostics, item => item.Code == DiagnosticCodes.JsonStructure && item.Path == path);
+        }
     }
 
     [Theory]

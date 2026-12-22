@@ -54,10 +54,17 @@ public static class SceneValidator
             }
 
             ValidateEnvironment(scene.Environment);
-        if (scene.Physics is { } physics)
-        {
-            ValidatePhysics(physics);
-        }
+            if (scene.Physics is { } physics)
+            {
+                ValidatePhysics(physics);
+            }
+            for (var index = 0; index < scene.Nodes.Count; index++)
+            {
+                if (scene.Nodes[index].PhysicsBody is { } physicsBody)
+                {
+                    ValidatePhysicsBody(physicsBody, $"/nodes/{index}/physicsBody");
+                }
+            }
         }
 
         private void ValidateNode(SceneNode node, int index, HashSet<string> seenNodes)
@@ -440,6 +447,20 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidPhysics, "/physics/fixedDeltaSeconds", "Physics fixedDeltaSeconds must be within 0.001 and 0.25.");
             }
+        }
+
+        private void ValidatePhysicsBody(PhysicsBodySettings body, string path)
+        {
+            if (!Enum.IsDefined(body.Motion))
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/motion", $"Unknown physics motion kind '{body.Motion}'.");
+            }
+            ValidateNumber(body.Friction, path + "/friction", DiagnosticCodes.InvalidPhysics);
+            if (IsValidNumber(body.Friction) && body.Friction < 0)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/friction", "Physics friction cannot be negative.");
+            }
+            ValidateRange(body.Restitution, path + "/restitution", DiagnosticCodes.InvalidPhysics, 0, 1);
         }
 
         private void ValidatePost(PostSettings post, string path)

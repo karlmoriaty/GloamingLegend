@@ -124,6 +124,20 @@ internal static class SceneJsonShapeValidator
         {
             RejectFields(node, path, diagnostics, "camera");
         }
+        if (kind != "mesh")
+        {
+            RejectFields(node, path, diagnostics, "physicsBody");
+        }
+        if (node.TryGetProperty("physicsBody", out var physicsBody))
+        {
+            if (physicsBody.ValueKind == JsonValueKind.Null)
+            {
+                Error(path + "/physicsBody", "Field 'physicsBody' cannot be null; omit it to disable physics for this node.", diagnostics);
+            }
+            RejectNull(physicsBody, "motion", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "friction", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "restitution", path + "/physicsBody", diagnostics);
+        }
 
         if (node.TryGetProperty("transform", out var transform))
         {

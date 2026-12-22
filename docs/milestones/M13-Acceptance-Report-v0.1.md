@@ -79,4 +79,6 @@ CLI 读取（同分支）：`gloaming physics scene <scene.json> [--json]` 使�
 
 父级层级累积（同分支）：`ResolveWorldTransform` 沿 `ParentId` 递归累积 TRS（父缩放作用于子局部位移，四元数按 parent × child 相乘，超过 64 层报 `PHY2002`）。`PhysicsCliTests.SceneCommandAccumulatesParentTranslationRotationAndScale`：父节点平移 (10,0,0)、绕 Y 90°、缩放 (2,1,1)，子节点局部平移 (1,0,2)、绕 Z 180° → 世界位置 (12,0,−2)、世界旋转 (0.7071,0,0.7071,0)（绕 (1,0,1)/√2 转 180°），Cli 测试 **65/65 通过**。
 
-缺口：场景级 `physics` 尚未包含逐节点刚体/碰撞体/关节组件与 `_col_*` 自动映射，当前映射基于节点标签约定；运行时物理步进与编辑器/PIE 尚未消费该字段。
+逐节点 `physicsBody` 组件（同分支）：`SceneNode.PhysicsBody`（`PhysicsMotionKind` + `Friction` 默认 0.5 + `Restitution` 默认 0，`NodeBuilder.PhysicsBody(...)`），形状由 geometry 推导；规范 JSON 在节点内输出 `physicsBody`（默认值省略），显式 `null`/缺省字段校验同顶层；`schemas/scene.schema.json` 增加 `$defs.physicsBody` 与 `sceneNode.physicsBody?`，TS 类型重新生成；`gloaming physics scene --emit-replay` 优先使用 `physicsBody`（含摩擦/弹性）并保留标签回退。`PhysicsSchemaTests` 新增 2 项（规范化往返/Builder/默认值；负摩擦、restitution 1.5、4 种 null 字段拒绝）使 SceneModel 测试 **276/276**；`PhysicsCliTests.SceneCommandUsesPhysicsBodyComponentWithoutTags` 验证无标签节点经 `physicsBody` 映射为 Box 参数 [1,1,1]、dynamic、friction 0.3、restitution 0.8，Cli 测试 **66/66**；Ajv `validate-scene`：带 `physicsBody` 场景 0 errors，restitution 1.8 / motion "flying" 均报错（anyOf + 具体约束 3 errors）。
+
+缺口：关节/碰撞层/触发器/solver 设置尚未进入场景 schema；`_col_*` 自动映射、运行时物理步进与编辑器/PIE 尚未消费该组件。
