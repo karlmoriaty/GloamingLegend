@@ -7,6 +7,7 @@ public sealed class SceneBuilder
     private readonly List<SceneNode> _nodes = [];
     private readonly List<Material> _materials = [];
     private EnvironmentSettings _environment = new();
+    private PhysicsSettings? _physics;
 
     public SceneBuilder(string id, string name)
     {
@@ -22,6 +23,14 @@ public sealed class SceneBuilder
         var builder = new EnvironmentBuilder();
         configure(builder);
         _environment = builder.Value;
+        return this;
+    }
+
+    public SceneBuilder Physics(Action<PhysicsBuilder> configure)
+    {
+        var builder = new PhysicsBuilder();
+        configure(builder);
+        _physics = builder.Value;
         return this;
     }
 
@@ -51,10 +60,28 @@ public sealed class SceneBuilder
             Nodes = _nodes,
             Materials = _materials,
             Environment = _environment,
+            Physics = _physics,
         };
         var result = SceneModelCloner.Clone(document);
         SceneValidator.Validate(result, sourceDirectory).ThrowIfInvalid();
         return result;
+    }
+}
+
+public sealed class PhysicsBuilder
+{
+    internal PhysicsSettings Value { get; } = new();
+
+    public PhysicsBuilder Gravity(double x, double y, double z)
+    {
+        Value.Gravity = [x, y, z];
+        return this;
+    }
+
+    public PhysicsBuilder FixedDeltaSeconds(double seconds)
+    {
+        Value.FixedDeltaSeconds = seconds;
+        return this;
     }
 }
 

@@ -134,6 +134,7 @@ export interface SceneDocument {
   nodes: SceneNode[];
   materials: Material[];
   environment: Environment;
+  physics?: Physics;
   animations?: AnimationClip[];
 }
 export interface Transform {
@@ -196,6 +197,14 @@ export interface DofSettings {
   focusDistance?: number;
   aperture?: number;
   focalLength?: number;
+}
+export interface Physics {
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  gravity?: [number, number, number];
+  fixedDeltaSeconds?: number;
 }
 export interface AnimationClip {
   id: Id;

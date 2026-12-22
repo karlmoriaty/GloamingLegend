@@ -60,4 +60,15 @@
 
 滑动约束（同分支）：新增 `gj_world_add_slider_constraint(world, body1, body2, worldPoint1, worldPoint2, worldAxis)`（世界空间 `SliderConstraintSettings`，`mAutoDetectPoint=false`，轴归一化 + 自动垂直法向轴，默认无限行程）与托管 `AddSliderConstraint`；回放 JSON 增加 `addSliderConstraint`（沿用 `axis` 字段，零轴/缺 axis 报 `PHY2002`）。`ConstraintTests` 新增滑块用例（静态锚点 + 动态车厢，初始速度 `(1,0,5)` 60 步后仅沿 X 移动：x 0.85–1.15、y/z ±0.03；移除约束后沿 Z 20 步位移 > 0.4 m）及同刚体/零轴/NaN 轴/不存在刚体校验；`ReplayTests.ReplayCanCreateSliderConstraint` 验证规范化往返与确定性；Physics 测试 **35/35 通过**；重建 DLL 1,430,016 字节，SHA-256 `f0c66d8d20ff94f97435dd27249f0804593516609d21e8af953a53370acc35dc`，仅依赖 `KERNEL32.dll`。
 
-已知限制：已支持距离约束（rope）、点约束（ball joint）、铰链约束（hinge，无角度限制）与滑动约束（slider，无限行程）；六自由度/弹簧/限位参数未暴露；四种约束均已进入回放 JSON；场景 `physics` schema、编辑器/PIE 约束可视化未实现。
+已知限制：已支持距离约束（rope）、点约束（ball joint）、铰链约束（hinge，无角度限制）与滑动约束（slider，无限行程）；六自由度/弹簧/限位参数未暴露；四种约束均已进入回放 JSON；编辑器/PIE 约束可视化未实现。
+
+## 6. 追加切片：Schema v2 `physics` 顶层段（分支 `feat/m13-physics-schema`）
+
+| 交付 | 说明 | 验证 |
+| --- | --- | --- |
+| `SceneDocument` / `PhysicsSettings` | 可选顶层 `Physics`（`Gravity` 默认 `[0,-9.81,0]`，`FixedDeltaSeconds` 默认 `1/60`）；`SceneModelCloner` 深拷贝；`SceneBuilder.Physics(...)`（`PhysicsBuilder.Gravity/FixedDeltaSeconds`） | `GloamingLegend.SceneModel.Tests` **274/274 通过**（新增 `PhysicsSchemaTests` 7 项：往返与规范输出结构、缺省省略且规范往返稳定、字段缺省值、非法 `fixedDeltaSeconds` 0.5/0.0001、NaN 重力、2 元重力、显式 null 字段 `GL1003` 与旧场景无影响） |
+| `SceneValidator` / `SceneJsonShapeValidator` | 新诊断码 `GL1702 InvalidPhysics`：gravity 必须 3 元有限数字、`fixedDeltaSeconds` ∈ [0.001, 0.25]；显式 `physics/gravity/fixedDeltaSeconds: null` 在形状校验阶段报 `/physics`、`/physics/gravity`、`/physics/fixedDeltaSeconds` | 同上单测；`dotnet test` 0 失败 |
+| `SceneCanonicalJsonWriter` | 仅当 `scene.Physics != null` 时在 `environment` 之后输出 `physics`（gravity 数组规范化 `-0 → 0`，fixedDeltaSeconds 规范化），现有无 physics 场景规范输出不变 | 既有 267 项测试全部保持通过（规范哈希/契约/迁移测试无回归）；规范 JSON 中 `physics` 解析为 `{"gravity":[0,-3.71,0],"fixedDeltaSeconds":0.02}` |
+| `schemas/scene.schema.json` + TS 类型 | 顶层 `physics` 引用 `$defs.physics`（`additionalProperties:false`、gravity 默认值/3 元、fixedDeltaSeconds 0.001–0.25，默认 1/60）；`tools/generate-scene-types.mjs` 重新生成 `packages/scene-types/src/generated/scene.ts`（新增 `Physics` 接口与 `SceneDocument.physics?`） | `node tools/validate-scene.mjs`：带 physics 场景 `0 errors`；`fixedDeltaSeconds: 0.5` 报 `1 errors`；额外 `bogus` 字段报 `1 errors`；JSON/TS 生成成功 |
+
+缺口：场景级 `physics` 尚未包含刚体/碰撞体/关节等组件，也未接入 `_col_*` 自动映射、CLI 回放或运行时；编辑器/PIE 尚未消费该字段。

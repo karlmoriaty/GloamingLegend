@@ -12,6 +12,7 @@ public sealed class SceneDocument
     public required IReadOnlyList<SceneNode> Nodes { get; set; } = [];
     public required IReadOnlyList<Material> Materials { get; set; } = [];
     public required EnvironmentSettings Environment { get; set; } = new();
+    public PhysicsSettings? Physics { get; set; }
     public IReadOnlyList<AnimationClip> Animations { get; set; } = [];
 }
 
@@ -115,6 +116,12 @@ public sealed class EnvironmentSettings
     public double EnvironmentIntensity { get; set; } = 1;
     public double RotationY { get; set; }
     public PostSettings? Post { get; set; }
+}
+
+public sealed class PhysicsSettings
+{
+    public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
+    public double FixedDeltaSeconds { get; set; } = 1.0 / 60.0;
 }
 
 public sealed class PostSettings

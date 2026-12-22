@@ -37,6 +37,9 @@
     "environment": {
       "$ref": "#/$defs/environment"
     },
+    "physics": {
+      "$ref": "#/$defs/physics"
+    },
     "animations": {
       "type": "array",
       "items": {
@@ -908,6 +911,31 @@
         },
         "post": {
           "$ref": "#/$defs/postSettings"
+        }
+      }
+    },
+    "physics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gravity": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [
+            0,
+            -9.81,
+            0
+          ]
+        },
+        "fixedDeltaSeconds": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.25,
+          "default": 0.016666666666666666
         }
       }
     },

@@ -48,6 +48,11 @@ internal static class SceneModelCloner
                     Grain = source.Environment.Post.Grain,
                 },
             },
+            Physics = source.Physics is null ? null : new PhysicsSettings
+            {
+                Gravity = ReadOnlyNumbers(source.Physics.Gravity),
+                FixedDeltaSeconds = source.Physics.FixedDeltaSeconds,
+            },
             Animations = source.Animations.Select(CloneAnimationClip).ToList().AsReadOnly(),
         };
     }
