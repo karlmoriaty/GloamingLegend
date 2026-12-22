@@ -58,4 +58,6 @@
 
 铰链约束（同分支）：新增 `gj_world_add_hinge_constraint(world, body1, body2, worldPoint1, worldPoint2, worldAxis)`（世界空间 `HingeConstraintSettings`，轴归一化、自动取垂直法向轴、默认 ±π 全旋转）与托管 `AddHingeConstraint`；`ConstraintTests` 新增重力下门板绕 Z 轴铰链摆下用例（锚点不与门板重叠，30 步后门中心距转轴 0.42–0.58 m、y < −0.2、z 保持在 ±0.05、四元数 z 分量 \|qz\| > 0.1；移除约束后计数归零）及同刚体/零轴/NaN 轴/不存在刚体校验；Physics 测试 **32/32 通过**；重建 DLL 1,428,480 字节，SHA-256 `ea2b66154cff8304db7f6971d1851835427b599495362a7fc1fe861724eaa524`，仅依赖 `KERNEL32.dll`。
 
-已知限制：已支持距离约束（rope）、点约束（ball joint）与铰链约束（hinge，无角度限制）；滑动/六自由度/弹簧/角度限制参数未暴露；约束已进入回放 JSON（距离与点），铰链尚未加入回放命令；场景 `physics` schema、编辑器/PIE 约束可视化未实现。
+滑动约束（同分支）：新增 `gj_world_add_slider_constraint(world, body1, body2, worldPoint1, worldPoint2, worldAxis)`（世界空间 `SliderConstraintSettings`，`mAutoDetectPoint=false`，轴归一化 + 自动垂直法向轴，默认无限行程）与托管 `AddSliderConstraint`；回放 JSON 增加 `addSliderConstraint`（沿用 `axis` 字段，零轴/缺 axis 报 `PHY2002`）。`ConstraintTests` 新增滑块用例（静态锚点 + 动态车厢，初始速度 `(1,0,5)` 60 步后仅沿 X 移动：x 0.85–1.15、y/z ±0.03；移除约束后沿 Z 20 步位移 > 0.4 m）及同刚体/零轴/NaN 轴/不存在刚体校验；`ReplayTests.ReplayCanCreateSliderConstraint` 验证规范化往返与确定性；Physics 测试 **35/35 通过**；重建 DLL 1,430,016 字节，SHA-256 `f0c66d8d20ff94f97435dd27249f0804593516609d21e8af953a53370acc35dc`，仅依赖 `KERNEL32.dll`。
+
+已知限制：已支持距离约束（rope）、点约束（ball joint）、铰链约束（hinge，无角度限制）与滑动约束（slider，无限行程）；六自由度/弹簧/限位参数未暴露；四种约束均已进入回放 JSON；场景 `physics` schema、编辑器/PIE 约束可视化未实现。

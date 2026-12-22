@@ -217,4 +217,38 @@ public sealed class ReplayTests
         var missingAxis = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(hinge.Replace(", \"axis\": { \"x\": 0, \"y\": 0, \"z\": 1 }", "", StringComparison.Ordinal)));
         Assert.Equal("PHY2002", missingAxis.Code);
     }
+
+    [Fact]
+    public void ReplayCanCreateSliderConstraint()
+    {
+        const string slider = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 60,
+          "gravity": { "x": 0, "y": 0, "z": 0 },
+          "bodies": [
+            { "shape": "box", "motion": "static", "params": [0.1, 0.1, 0.1], "position": { "x": 0, "y": 0, "z": -0.6 } },
+            { "shape": "box", "motion": "dynamic", "params": [0.2, 0.2, 0.2], "position": { "x": 0, "y": 0, "z": 0 } }
+          ],
+          "commands": [
+            { "step": 0, "kind": "addSliderConstraint", "body": 0, "bodyB": 1, "value": { "x": 0, "y": 0, "z": -0.3 }, "pointB": { "x": 0, "y": 0, "z": -0.3 }, "axis": { "x": 1, "y": 0, "z": 0 } },
+            { "step": 0, "kind": "setVelocity", "body": 1, "value": { "x": 1, "y": 0, "z": 5 } }
+          ]
+        }
+        """;
+        var definition = ReplayJson.Parse(slider);
+        var canonical = ReplayJson.Write(definition);
+        Assert.Contains("\"kind\":\"addSliderConstraint\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"axis\":{\"x\":1,\"y\":0,\"z\":0}", canonical, StringComparison.Ordinal);
+        Assert.Equal(canonical, ReplayJson.Write(ReplayJson.Parse(canonical)));
+        var result = ReplayRunner.RunVerified(definition);
+        Assert.True(result.Deterministic);
+        Assert.Equal(2, result.CommandsApplied);
+        var carriage = result.FinalBodies[1].Position;
+        Assert.InRange(carriage.X, 0.85f, 1.15f);
+        Assert.InRange(carriage.Y, -0.05f, 0.05f);
+        Assert.InRange(carriage.Z, -0.05f, 0.05f);
+
+        var zeroAxis = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(slider.Replace("\"axis\": { \"x\": 1, \"y\": 0, \"z\": 0 }", "\"axis\": { \"x\": 0, \"y\": 0, \"z\": 0 }", StringComparison.Ordinal)));
+        Assert.Equal("PHY2002", zeroAxis.Code);
+    }
 }
