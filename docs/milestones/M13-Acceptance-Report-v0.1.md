@@ -34,3 +34,13 @@
 4. **M13-E**：Merry Christmas 物理场景（礼盒碎粒、糖果珠、零重力片段）未实现，依赖 M15 与 M13-B/C/D。
 5. 本机 C++ 标准库为 GCC 15.2，MSVC 路径已由本机 Build Tools 实跑并通过；CI 首次运行待 PR 验证。
 6. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
+
+## 4. 追加切片：确定性回放 + CLI（分支 `feat/m13-replay-cli`）
+
+| 交付 | 说明 | 验证 |
+| --- | --- | --- |
+| `src/GloamingLegend.Physics/PhysicsReplay.cs` | `ReplayDefinition` / `ReplayBody` / `ReplayCommand` / `ReplayResult` / `ReplayRunner.run / RunVerified` / `ReplayJson.Parse / Write / WriteResult`；纯 `JsonNode` 手写解析与规范化输出（无反射序列化，面向 AOT）；全过程校验失败统一 `PHY2002`，两次运行哈希不一致 `PHY2001` | `GloamingLegend.Physics.Tests` **26/26 通过**（新增 `ReplayTests` 15 项：规范化往返稳定、带 5 条命令的 180 步回放两次逐位一致、胶囊/零步回放、11 种畸形输入 `PHY2002`、运行时越界命令/NaN 重力/重复移除校验） |
+| `src/GloamingLegend.Cli/PhysicsCli.cs` + CLI 分发/帮助/项目引用 | `gloaming physics simulate <replay.json> [--json] [--output <result.json>]`，默认执行两次运行并比较状态哈希；错误码 1（物理/回放）、2（参数/文件） | `GloamingLegend.Cli.Tests` **60/60 通过**（新增 `PhysicsCliTests` 3 项：JSON + 结果文件、非法回放/缺失文件/未知子命令退出码、帮助文本）；本机真实运行：`physics simulate artifacts/m13/replay-sample.json --json` 输出 `deterministic:true`、`stateHash cce3d662…`、球体 120 步后停在 `y=0.4860388`、`active=false`，退出码 0 |
+| 文档 / CHANGELOG | 契约补充回放 JSON 格式与 CLI 语义、验收报告追加本节 | `node tools/check-docs.mjs` 通过 |
+
+已知限制：本机未完成 CLI Native AOT 发布（缺本地平台链接器前置条件），AOT 兼容性交由 CI `Publish CLI and SceneHost (win-x64 Native AOT)` 步骤验证；编辑器/PIE 物理步进、回放文件与场景文件 `physics` 段的关联仍未实现。

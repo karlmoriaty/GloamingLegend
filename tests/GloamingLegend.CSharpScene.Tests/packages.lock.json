@@ -145,18 +145,19 @@
       "gloaming": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.Assets": "[1.0.0, )",
-          "GloamingLegend.Blender": "[1.0.0, )",
-          "GloamingLegend.Budget": "[1.0.0, )",
-          "GloamingLegend.Designer": "[1.0.0, )",
-          "GloamingLegend.Gltf": "[1.0.0, )",
-          "GloamingLegend.Safety": "[1.0.0, )"
+          "GloamingLegend.Assets": "[0.5.0, )",
+          "GloamingLegend.Blender": "[0.5.0, )",
+          "GloamingLegend.Budget": "[0.5.0, )",
+          "GloamingLegend.Designer": "[0.5.0, )",
+          "GloamingLegend.Gltf": "[0.5.0, )",
+          "GloamingLegend.Physics": "[0.5.0, )",
+          "GloamingLegend.Safety": "[0.5.0, )"
         }
       },
       "gloaminglegend.assets": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )"
+          "GloamingLegend.SceneModel": "[0.5.0, )"
         }
       },
       "gloaminglegend.blender": {
@@ -168,16 +169,19 @@
       "gloaminglegend.designer": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )"
         }
       },
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
+      },
+      "gloaminglegend.physics": {
+        "type": "Project"
       },
       "gloaminglegend.safety": {
         "type": "Project"

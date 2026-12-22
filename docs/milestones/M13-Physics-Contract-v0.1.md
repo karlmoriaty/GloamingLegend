@@ -1,6 +1,6 @@
 # M13 物理子系统契约 v0.1（Jolt Physics）
 
-> 状态：**部分完成（仅 M13-A 原生内核 + C# 封装）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进可用；`physics` schema、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
+> 状态：**部分完成（M13-A 原生内核 + C# 封装，M13-C 确定性回放 + CLI 已实现）** —— 真实 Jolt Physics 5.7.0 已接入为 Windows x64 C ABI 动态库与托管封装，确定性单线程步进、可复现回放 JSON 与 `gloaming physics simulate` 可用；`physics` schema、WASM/Web 运行时、编辑器碰撞线框、PIE 可视化与全量 Merry Christmas 物理场景尚未实现。
 
 ## 1. 目标（摘自 Overhaul Plan §4.4）
 
@@ -19,7 +19,7 @@
 | M13-A | 原生内核：固定 Jolt 源码 commit `44fbfa7b3fa6727daf7b1200c8e238bbe99a71c8`（Jolt 5.7.0，MIT，仅构建期下载到 `artifacts/m13`，不 vendor 进仓库）；`native/jolt/gloaming_jolt.cpp` 导出 C ABI；`native/jolt/CMakeLists.txt` 包装构建静态 Jolt + `gloaming_jolt.dll`；`tools/build-jolt-native.ps1` 自动拉取并构建（MSVC 静态运行库，DLL 仅依赖 `KERNEL32.dll`）；`tools/build-jolt-native.ps1` 在 CI 的测试步骤前执行 | 完成 |
 | M13-A（托管） | `GloamingLegend.Physics`：`PhysicsWorld`（box/sphere/capsule/无限地面 plane、static/dynamic/kinematic、摩擦/弹性、线速度/冲量、重力、射线查询 + 层掩码 `Static`/`Moving`、运动学 `MoveKinematic`、移除/计数/句柄释放）、`FixedStepClock`（60 Hz 累加器 + 插值 alpha + 防螺旋 cap）、`PHY1000/1001/1002` 错误码、原生加载候选路径（`GLOAMING_JOLT_DLL`、输出目录、`artifacts/m13/native`） | 完成 |
 | M13-B | Schema v2 `physics` 段（gravity/solver/刚体组件）；`_col_*` 碰撞代理自动映射到物理体；collision layers / triggers / joints | 未开始 |
-| M13-C | 编辑器物理面板 + 碰撞线框；PIE 运行/暂停/单步；确定性回放文件格式与回放验证 | 未开始 |
+| M13-C | 确定性回放文件格式（`ReplayDefinition` v1 JSON：gravity/steps/fixedDeltaSeconds/bodies/commands）、`ReplayRunner.RunVerified`（两次独立运行比较 SHA-256 状态哈希，漂移报 `PHY2001`）、CLI `gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；编辑器物理面板 + 碰撞线框与 PIE 运行/暂停/单步仍未开始 | **部分完成** |
 | M13-D | Web 运行时 WASM 版（Emscripten）；`@gloaminglegend/runtime` 物理步进与角色控制器 | 未开始（本机无 `emcc`） |
 | M13-E | Merry Christmas 礼盒碎粒、糖果珠、零重力片段（依赖 M15 场景与 M13-B/C/D） | 未开始 |
 
@@ -38,9 +38,17 @@
 
 形状枚举：`0=Box(hx,hy,hz)`、`1=Sphere(radius)`、`2=Capsule(radius, cylinderHalfHeight)`、`3=Plane(无限地面, +Y)`。运动枚举：`0=Static`、`1=Dynamic`、`2=Kinematic`。刚体上限 4096，body pairs 8192，contact constraints 4096。
 
-## 5. 明确不做（本轮 / 本切片）
+## 5. 回放 JSON 与 CLI（M13-C 部分）
+
+- 输入：`{"version":1,"fixedDeltaSeconds":0.016666668,"steps":N,"gravity":{x,y,z},"bodies":[{"shape":"box|sphere|capsule|plane","motion":"static|dynamic|kinematic","params":[...],"position":{x,y,z},"rotation":{x,y,z,w}?,"friction":0.5?,"restitution":0?}],"commands":[{"step":k,"kind":"setVelocity|applyImpulse|moveKinematic|setGravity|removeBody","body":i?,"value":{x,y,z}?,"rotation":{...}?}]}`
+- 语义：`commands[].step` 在该步 `world.Step` 之前执行（0 起）；`plane` 仅允许 `static`，其 `position.y` 为地面高度；`params`：box `[hx,hy,hz]`、sphere `[radius]`、capsule `[radius, cylinderHalfHeight]`、plane `[]`；对已移除刚体发命令或越界步数报 `PHY2002`。
+- 验证：`ReplayRunner.RunVerified` 用同一 `ReplayDefinition` 独立创建两个世界各跑一遍，比较 SHA-256 状态哈希（包含步数、dt、每个刚体位置/旋转/线速度/active/removed 的 round-trip 文本），不一致抛 `PHY2001`。
+- CLI：`gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；成功输出 `physics replay: ok deterministic=true steps=… bodies=… commands=… stateHash=…` 或结果 JSON；回放/物理错误退出码 1（`PHY2002` 等），文件/参数错误退出码 2。
+- 输出 JSON：`{"steps","commandsApplied","deterministic","stateHash","bodies":[{"index","position","rotation","linearVelocity","active","removed"}]}`。
+
+## 6. 明确不做（本轮 / 本切片）
 
 - 三角网格碰撞体、凸包碰撞体、关节/约束、角色控制器、触发器事件、sleeping 事件回调。
 - WASM 运行时与 Web 侧物理。
 - Schema v2 `physics` 段与 `_col_*` 自动装配（M13-B）。
-- 编辑器物理面板、碰撞线框与 PIE 物理单步（M13-C）。
+- 编辑器物理面板、碰撞线框与 PIE 物理单步的 UI（M13-C 剩余）。

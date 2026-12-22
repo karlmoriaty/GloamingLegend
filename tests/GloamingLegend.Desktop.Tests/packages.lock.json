@@ -255,24 +255,24 @@
       "gloaminglegend.assets": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )"
+          "GloamingLegend.SceneModel": "[0.5.0, )"
         }
       },
       "gloaminglegend.designer": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )"
         }
       },
       "gloaminglegend.desktop": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.Assets": "[1.0.0, )",
-          "GloamingLegend.Designer": "[1.0.0, )",
-          "GloamingLegend.Editor": "[1.0.0, )",
-          "GloamingLegend.NativePreview": "[1.0.0, )",
-          "GloamingLegend.Safety": "[1.0.0, )",
+          "GloamingLegend.Assets": "[0.5.0, )",
+          "GloamingLegend.Designer": "[0.5.0, )",
+          "GloamingLegend.Editor": "[0.5.0, )",
+          "GloamingLegend.NativePreview": "[0.5.0, )",
+          "GloamingLegend.Safety": "[0.5.0, )",
           "Microsoft.Web.WebView2": "[1.0.4370.26, )",
           "StbImageSharp": "[2.30.15, )"
         }
@@ -280,20 +280,20 @@
       "gloaminglegend.editor": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )"
+          "GloamingLegend.SceneModel": "[0.5.0, )"
         }
       },
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
       },
       "gloaminglegend.nativepreview": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.Gltf": "[1.0.0, )",
+          "GloamingLegend.Gltf": "[0.5.0, )",
           "Silk.NET.Input": "[2.22.0, )",
           "Silk.NET.OpenGL": "[2.22.0, )",
           "Silk.NET.Windowing": "[2.22.0, )"

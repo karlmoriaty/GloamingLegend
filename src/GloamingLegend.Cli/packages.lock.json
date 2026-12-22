@@ -60,7 +60,7 @@
       "gloaminglegend.assets": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )"
+          "GloamingLegend.SceneModel": "[0.5.0, )"
         }
       },
       "gloaminglegend.blender": {
@@ -72,16 +72,19 @@
       "gloaminglegend.designer": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )"
         }
       },
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
+      },
+      "gloaminglegend.physics": {
+        "type": "Project"
       },
       "gloaminglegend.safety": {
         "type": "Project"

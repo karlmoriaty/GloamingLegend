@@ -126,7 +126,7 @@
       "gloaminglegend.gltf": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )",
+          "GloamingLegend.SceneModel": "[0.5.0, )",
           "SharpGLTF.Toolkit": "[1.0.7, )"
         }
       },
@@ -136,7 +136,7 @@
       "interiorscene": {
         "type": "Project",
         "dependencies": {
-          "GloamingLegend.SceneModel": "[1.0.0, )"
+          "GloamingLegend.SceneModel": "[0.5.0, )"
         }
       }
     }

@@ -52,6 +52,7 @@ public static class GloamingCli
                 "snapshot" or "audit" or "guard" => SafetyCli.Run(args, standardOutput),
                 "budget" => BudgetCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 "integrations" => IntegrationsCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
+                "physics" => PhysicsCli.Run(args.Skip(1).ToArray(), standardOutput, standardError),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
         }
@@ -769,6 +770,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming guard verify|rebuild-check <scene.cs|artifact> [--expected <sha>] [--expected-glb <sha>] [--cache-dir <path>] [--scene-timeout <seconds>]");
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>] [--profile interactive|low|cinematic]");
         output.WriteLine("  gloaming integrations list|show <id>|verify [--json] [--catalog <path>]");
+        output.WriteLine("  gloaming physics simulate <replay.json> [--json] [--output <result.json>]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");
         output.WriteLine(Attribution);
