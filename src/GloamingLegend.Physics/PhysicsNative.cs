@@ -134,6 +134,12 @@ internal static class PhysicsNative
     internal static extern int gj_world_add_slider_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axis);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_hinge_constraint_limited(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axis, float minAngle, float maxAngle);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_slider_constraint_limited(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axis, float minLimit, float maxLimit);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint gj_world_constraint_count(IntPtr world);
 
     internal static string LastError()
