@@ -175,6 +175,42 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandAccumulatesParentTranslationRotationAndScale()
+    {
+        const string hierarchyScene = """
+        {
+          "schemaVersion": 2, "id": "physics-hierarchy", "name": "Physics Hierarchy",
+          "nodes": [
+            { "id": "rig", "name": "Rig", "kind": "group", "transform": { "translation": [10, 0, 0], "rotation": [0, 0.70710678, 0, 0.70710678], "scale": [2, 1, 1] } },
+            { "id": "orb", "name": "Orb", "kind": "mesh", "parentId": "rig", "tags": ["physics:dynamic"], "geometry": { "kind": "sphere", "radius": 0.25 }, "transform": { "translation": [1, 0, 2], "rotation": [0, 0, 1, 0] } }
+          ],
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("hierarchy.scene.json", hierarchyScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "hierarchy-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath);
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        Assert.Contains("replayBodies=1", emit.Stdout, StringComparison.Ordinal);
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        var orb = Assert.Single(definition.Bodies);
+        Assert.Equal(PhysicsShapeKind.Sphere, orb.Shape);
+        Assert.Equal(PhysicsMotionType.Dynamic, orb.Motion);
+        // Parent scale (2,1,1) -> (2,0,2); parent Y rotation 90deg -> (2,0,-2); parent translation (10,0,0) -> (12,0,-2).
+        Assert.InRange(orb.Position.X, 11.999f, 12.001f);
+        Assert.InRange(orb.Position.Y, -0.001f, 0.001f);
+        Assert.InRange(orb.Position.Z, -2.001f, -1.999f);
+        // World rotation = parent(Y 90deg) * child(Z 180deg) = 180deg about axis (1,0,1)/sqrt(2): (0.70710678, 0, 0.70710678, 0).
+        Assert.InRange(MathF.Abs(orb.Rotation.X), 0.707f, 0.708f);
+        Assert.InRange(MathF.Abs(orb.Rotation.Y), 0f, 0.001f);
+        Assert.InRange(MathF.Abs(orb.Rotation.Z), 0.707f, 0.708f);
+        Assert.InRange(MathF.Abs(orb.Rotation.W), 0f, 0.001f);
+        Assert.Equal(1.0f / 60.0f, definition.FixedDeltaSeconds, 5);
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");
