@@ -482,6 +482,11 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidPhysics, path + "/axis", $"{joint.Kind} joints do not accept an axis.");
             }
+            if (joint.Kind != PhysicsJointKind.Distance)
+            {
+                if (joint.SpringFrequency is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springFrequency", $"{joint.Kind} joints do not accept springFrequency.");
+                if (joint.SpringDamping is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springDamping", $"{joint.Kind} joints do not accept springDamping.");
+            }
             switch (joint.Kind)
             {
                 case PhysicsJointKind.Distance:
@@ -489,6 +494,17 @@ public static class SceneValidator
                     if (joint.Max is { } distanceMax) ValidateNumber(distanceMax, path + "/max", DiagnosticCodes.InvalidPhysics);
                     if (joint.Min is null || joint.Max is null) Error(DiagnosticCodes.InvalidPhysics, path + (joint.Min is null ? "/min" : "/max"), "Distance joints require min and max distances.");
                     else if (IsValidNumber(joint.Min.Value) && IsValidNumber(joint.Max.Value) && (joint.Min < 0 || joint.Min > joint.Max)) Error(DiagnosticCodes.InvalidPhysics, path + "/max", "Distance joint requires 0 <= min <= max.");
+                    if (joint.SpringFrequency is null != joint.SpringDamping is null)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + (joint.SpringFrequency is null ? "/springFrequency" : "/springDamping"), "Distance joint springFrequency and springDamping must be provided together.");
+                    }
+                    else if (joint.SpringFrequency is { } springFrequency && joint.SpringDamping is { } springDamping)
+                    {
+                        ValidateNumber(springFrequency, path + "/springFrequency", DiagnosticCodes.InvalidPhysics);
+                        ValidateNumber(springDamping, path + "/springDamping", DiagnosticCodes.InvalidPhysics);
+                        if (IsValidNumber(springFrequency) && (springFrequency <= 0 || springFrequency > 100)) Error(DiagnosticCodes.InvalidPhysics, path + "/springFrequency", "Distance joint springFrequency must be greater than 0 and at most 100.");
+                        if (IsValidNumber(springDamping) && (springDamping < 0 || springDamping > 10)) Error(DiagnosticCodes.InvalidPhysics, path + "/springDamping", "Distance joint springDamping must be within 0 and 10.");
+                    }
                     break;
                 case PhysicsJointKind.Point:
                     if (joint.Min is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/min", "Point joints do not accept min.");

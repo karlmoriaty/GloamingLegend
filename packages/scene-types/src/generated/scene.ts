@@ -235,6 +235,8 @@ export interface PhysicsJoint {
   axis?: [number, number, number];
   min?: number;
   max?: number;
+  springFrequency?: number;
+  springDamping?: number;
 }
 export interface AnimationClip {
   id: Id;

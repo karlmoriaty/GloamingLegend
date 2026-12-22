@@ -143,6 +143,8 @@ public sealed class PhysicsJointSettings
     public IReadOnlyList<double>? Axis { get; set; }
     public double? Min { get; set; }
     public double? Max { get; set; }
+    public double? SpringFrequency { get; set; }
+    public double? SpringDamping { get; set; }
 }
 
 public sealed class PhysicsBodySettings

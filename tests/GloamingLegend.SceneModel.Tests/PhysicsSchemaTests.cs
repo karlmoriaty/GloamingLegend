@@ -163,7 +163,7 @@ public sealed class PhysicsSchemaTests
     [Fact]
     public void PhysicsJointsRoundTripCanonicallyAndValidate()
     {
-        const string json = """{ "schemaVersion": 2, "id": "physics-joints", "name": "Joints", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 2, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2 }, { "id": "hinge-1", "kind": "hinge", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axis": [0, 1, 0], "min": -0.5, "max": 0.5 } ] }, "materials": [], "environment": {} }""";
+        const string json = """{ "schemaVersion": 2, "id": "physics-joints", "name": "Joints", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 2, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2, "springFrequency": 3, "springDamping": 0.7 }, { "id": "hinge-1", "kind": "hinge", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axis": [0, 1, 0], "min": -0.5, "max": 0.5 } ] }, "materials": [], "environment": {} }""";
         var scene = SceneJsonSerializer.Deserialize(json);
         Assert.Equal(2, scene.Physics!.Joints.Count);
         var canonical = SceneJsonSerializer.Serialize(scene);
@@ -174,9 +174,15 @@ public sealed class PhysicsSchemaTests
         Assert.Equal("spider", joints[1]!["id"]!.GetValue<string>());
         Assert.Equal("distance", joints[1]!["kind"]!.GetValue<string>());
         Assert.Equal(2, joints[1]!["max"]!.GetValue<double>());
+        Assert.Equal(3, joints[1]!["springFrequency"]!.GetValue<double>());
+        Assert.Equal(0.7, joints[1]!["springDamping"]!.GetValue<double>());
+        Assert.Null(joints[0]!["springFrequency"]);
         var roundTrip = SceneJsonSerializer.Deserialize(canonical);
         Assert.Equal(PhysicsJointKind.Hinge, roundTrip.Physics!.Joints.Single(item => item.Id == "hinge-1").Kind);
         Assert.Equal([0, 1, 0], roundTrip.Physics!.Joints.Single(item => item.Id == "hinge-1").Axis!);
+        var spiderRoundTrip = roundTrip.Physics!.Joints.Single(item => item.Id == "spider");
+        Assert.Equal(3, spiderRoundTrip.SpringFrequency);
+        Assert.Equal(0.7, spiderRoundTrip.SpringDamping);
 
         SceneDocument Build(params PhysicsJointSettings[] joints) => new()
         {
@@ -214,6 +220,15 @@ public sealed class PhysicsSchemaTests
         Assert.Contains(missingDistance.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/max");
         var badSlider = SceneValidator.Validate(Build(Joint(PhysicsJointKind.Slider, 1, -1, [0, 1, 0])));
         Assert.Contains(badSlider.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/min");
+        var partialSpring = SceneValidator.Validate(Build(Joint() is var partial ? WithSpring(partial, 3, null) : null!));
+        Assert.Contains(partialSpring.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/springDamping");
+        var badSpringFrequency = SceneValidator.Validate(Build(WithSpring(Joint(), 0, 0.5)));
+        Assert.Contains(badSpringFrequency.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/springFrequency");
+        var badSpringDamping = SceneValidator.Validate(Build(WithSpring(Joint(), 3, 10.5)));
+        Assert.Contains(badSpringDamping.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/springDamping");
+        var springOnHinge = SceneValidator.Validate(Build(WithSpring(Joint(PhysicsJointKind.Hinge, -0.5, 0.5, [0, 1, 0]), 3, 0.5)));
+        Assert.Contains(springOnHinge.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/physics/joints/0/springFrequency");
+        static PhysicsJointSettings WithSpring(PhysicsJointSettings joint, double? frequency, double? damping) => new() { Id = joint.Id, Kind = joint.Kind, BodyA = joint.BodyA, BodyB = joint.BodyB, PointA = joint.PointA, PointB = joint.PointB, Axis = joint.Axis, Min = joint.Min, Max = joint.Max, SpringFrequency = frequency, SpringDamping = damping };
     }
 
     [Theory]

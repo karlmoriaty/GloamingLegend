@@ -1018,6 +1018,16 @@
         },
         "max": {
           "type": "number"
+        },
+        "springFrequency": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "springDamping": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
         }
       }
     },
