@@ -54,4 +54,6 @@
 
 点约束（球铰，同分支）：新增 `gj_world_add_point_constraint(world, body1, body2, worldPoint1, worldPoint2)`（世界空间 `PointConstraintSettings`，`BodyLockWrite` 双锁）与托管 `AddPointConstraint(bodyA, bodyB, worldPointA, worldPointB)`；`ConstraintTests` 新增单摆用例（静态锚点 + 动态球，球心距支点约 1 m 摆动 120 步后半径保持 0.85–1.15 m，移除约束 30 步后自由下落半径 > 1.2 m），Physics 测试 **30/30 通过**；重建 DLL 1,426,432 字节，SHA-256 `94b8466b61b2f581d70afb49ed1b7affaa485603af239ffc410f91cef652f299`，仍仅依赖 `KERNEL32.dll`。
 
+回放约束命令（同分支）：回放 JSON 新增 `addDistanceConstraint`（`body/bodyB/value/pointB/minDistance/maxDistance`）与 `addPointConstraint`（`body/bodyB/value/pointB`）的解析、规范化写出与执行；`ReplayTests` 新增绳约束回放（两球反向 2 m/s、60 步后距离保持 1.85–2.15 m）与单摆回放（点约束 90 步后半径 0.85–1.15 m）确定性验证，以及 3 种畸形约束命令（bodyB 越界、负 maxDistance、缺 pointB）报 `PHY2002`；Physics 测试 **31/31 通过**。
+
 已知限制：仅距离约束（rope）与点约束（ball joint）两种关节；铰链/滑动/六自由度/弹簧参数未暴露；约束尚未进入回放 JSON 命令或场景 `physics` schema；编辑器/PIE 无约束可视化。

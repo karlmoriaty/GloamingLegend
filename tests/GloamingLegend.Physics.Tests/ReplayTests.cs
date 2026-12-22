@@ -120,4 +120,66 @@ public sealed class ReplayTests
         removedTwice.Commands.Add(new ReplayCommand(95, ReplayCommandKind.ApplyImpulse, 2, new Vec3(1f, 0f, 0f)));
         Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayRunner.Run(removedTwice)).Code);
     }
+
+    [Fact]
+    public void ReplayCanCreateDistanceAndPointConstraints()
+    {
+        const string rope = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 60,
+          "gravity": { "x": 0, "y": 0, "z": 0 },
+          "bodies": [
+            { "shape": "sphere", "motion": "dynamic", "params": [0.25], "position": { "x": 0, "y": 2, "z": 0 } },
+            { "shape": "sphere", "motion": "dynamic", "params": [0.25], "position": { "x": 2, "y": 2, "z": 0 } }
+          ],
+          "commands": [
+            { "step": 0, "kind": "addDistanceConstraint", "body": 0, "bodyB": 1, "value": { "x": 0, "y": 2, "z": 0 }, "pointB": { "x": 2, "y": 2, "z": 0 }, "minDistance": 0, "maxDistance": 2 },
+            { "step": 0, "kind": "setVelocity", "body": 0, "value": { "x": -2, "y": 0, "z": 0 } },
+            { "step": 0, "kind": "setVelocity", "body": 1, "value": { "x": 2, "y": 0, "z": 0 } }
+          ]
+        }
+        """;
+        var ropeDefinition = ReplayJson.Parse(rope);
+        var canonical = ReplayJson.Write(ropeDefinition);
+        Assert.Contains("\"kind\":\"addDistanceConstraint\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"bodyB\":1", canonical, StringComparison.Ordinal);
+        Assert.Equal(canonical, ReplayJson.Write(ReplayJson.Parse(canonical)));
+        var ropeResult = ReplayRunner.RunVerified(ropeDefinition);
+        Assert.True(ropeResult.Deterministic);
+        Assert.Equal(3, ropeResult.CommandsApplied);
+        var left = ropeResult.FinalBodies[0].Position;
+        var right = ropeResult.FinalBodies[1].Position;
+        var distance = MathF.Sqrt((right.X - left.X) * (right.X - left.X) + (right.Y - left.Y) * (right.Y - left.Y) + (right.Z - left.Z) * (right.Z - left.Z));
+        Assert.InRange(distance, 1.85f, 2.15f);
+
+        const string pendulum = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 90,
+          "gravity": { "x": 0, "y": -9.81, "z": 0 },
+          "bodies": [
+            { "shape": "box", "motion": "static", "params": [0.2, 0.2, 0.2], "position": { "x": 0, "y": 3, "z": 0 } },
+            { "shape": "sphere", "motion": "dynamic", "params": [0.2], "position": { "x": 1, "y": 3, "z": 0 } }
+          ],
+          "commands": [
+            { "step": 0, "kind": "addPointConstraint", "body": 0, "bodyB": 1, "value": { "x": 0, "y": 3, "z": 0 }, "pointB": { "x": 0, "y": 3, "z": 0 } }
+          ]
+        }
+        """;
+        var pendulumResult = ReplayRunner.RunVerified(ReplayJson.Parse(pendulum));
+        Assert.True(pendulumResult.Deterministic);
+        var bob = pendulumResult.FinalBodies[1].Position;
+        Assert.True(bob.Y < 2.8f, $"bob should swing down, y={bob.Y}");
+        var radius = MathF.Sqrt(bob.X * bob.X + (bob.Y - 3f) * (bob.Y - 3f) + bob.Z * bob.Z);
+        Assert.InRange(radius, 0.85f, 1.15f);
+
+        foreach (var invalid in new[]
+        {
+            rope.Replace("\"bodyB\": 1,", "\"bodyB\": 5,", StringComparison.Ordinal),
+            rope.Replace(",\n            { \"step\": 0, \"kind\": \"setVelocity\", \"body\": 0, \"value\": { \"x\": -2, \"y\": 0, \"z\": 0 } },", ",", StringComparison.Ordinal).Replace("\"maxDistance\": 2", "\"maxDistance\": -1", StringComparison.Ordinal),
+            rope.Replace(",\n            { \"step\": 0, \"kind\": \"setVelocity\", \"body\": 0, \"value\": { \"x\": -2, \"y\": 0, \"z\": 0 } },", ",", StringComparison.Ordinal).Replace(",\n            { \"step\": 0, \"kind\": \"setVelocity\", \"body\": 1, \"value\": { \"x\": 2, \"y\": 0, \"z\": 0 } }", "", StringComparison.Ordinal).Replace(", \"pointB\": { \"x\": 2, \"y\": 2, \"z\": 0 }", "", StringComparison.Ordinal),
+        })
+        {
+            Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(invalid)).Code);
+        }
+    }
 }
