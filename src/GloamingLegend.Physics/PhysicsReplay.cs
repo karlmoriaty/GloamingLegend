@@ -14,6 +14,8 @@ public enum ReplayCommandKind
     MoveKinematic,
     SetGravity,
     RemoveBody,
+    AddDistanceConstraint,
+    AddPointConstraint,
 }
 
 public sealed record ReplayBody(
@@ -30,7 +32,11 @@ public sealed record ReplayCommand(
     ReplayCommandKind Kind,
     int BodyIndex,
     Vec3 Value,
-    Quat Rotation = default);
+    Quat Rotation = default,
+    int SecondBodyIndex = -1,
+    Vec3 SecondPoint = default,
+    float MinDistance = 0f,
+    float MaxDistance = 0f);
 
 public sealed class ReplayDefinition
 {
@@ -176,6 +182,26 @@ public static class ReplayRunner
         if (removed[command.BodyIndex])
         {
             throw new PhysicsException("PHY2002", $"Command step {command.Step} targets body {command.BodyIndex}, which was already removed.");
+        }
+        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint)
+        {
+            if (command.SecondBodyIndex < 0 || command.SecondBodyIndex >= bodyIds.Count || command.SecondBodyIndex == command.BodyIndex)
+            {
+                throw new PhysicsException("PHY2002", $"Command step {command.Step} references invalid second body {command.SecondBodyIndex}.");
+            }
+            if (removed[command.SecondBodyIndex])
+            {
+                throw new PhysicsException("PHY2002", $"Command step {command.Step} targets body {command.SecondBodyIndex}, which was already removed.");
+            }
+            if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
+            {
+                world.AddDistanceConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.MinDistance, command.MaxDistance);
+            }
+            else
+            {
+                world.AddPointConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint);
+            }
+            return;
         }
         var bodyId = bodyIds[command.BodyIndex];
         var applied = command.Kind switch
@@ -330,8 +356,21 @@ public static class ReplayJson
                 {
                     throw new PhysicsException("PHY2002", $"Replay command body index {bodyIndex} is out of range.");
                 }
+                var isConstraint = kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint;
+                var secondBodyIndex = isConstraint ? ReadInt(command, "bodyB", -1) : -1;
+                if (isConstraint && (secondBodyIndex < 0 || secondBodyIndex >= definition.Bodies.Count || secondBodyIndex == bodyIndex))
+                {
+                    throw new PhysicsException("PHY2002", $"Replay command second body index {secondBodyIndex} is out of range.");
+                }
                 var value = kind == ReplayCommandKind.RemoveBody ? Vec3.Zero : ReadVec3(command["value"], "value", null);
-                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity)));
+                var secondPoint = isConstraint ? ReadVec3(command["pointB"], "pointB", null) : Vec3.Zero;
+                var minDistance = kind == ReplayCommandKind.AddDistanceConstraint ? ReadFloat(command, "minDistance", float.NaN, "command") : 0f;
+                var maxDistance = kind == ReplayCommandKind.AddDistanceConstraint ? ReadFloat(command, "maxDistance", float.NaN, "command") : 0f;
+                if (kind == ReplayCommandKind.AddDistanceConstraint && (minDistance < 0f || maxDistance < minDistance))
+                {
+                    throw new PhysicsException("PHY2002", "Replay addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
+                }
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance));
             }
         }
         // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
@@ -392,6 +431,16 @@ public static class ReplayJson
             if (command.Kind == ReplayCommandKind.MoveKinematic)
             {
                 item["rotation"] = WriteQuat(IsIdentityQuat(command.Rotation) ? Quat.Identity : command.Rotation);
+            }
+            if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint)
+            {
+                item["bodyB"] = command.SecondBodyIndex;
+                item["pointB"] = WriteVec3(command.SecondPoint);
+                if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
+                {
+                    item["minDistance"] = command.MinDistance;
+                    item["maxDistance"] = command.MaxDistance;
+                }
             }
             commands.Add((JsonNode)item);
         }
@@ -588,6 +637,8 @@ public static class ReplayJson
         "moveKinematic" => ReplayCommandKind.MoveKinematic,
         "setGravity" => ReplayCommandKind.SetGravity,
         "removeBody" => ReplayCommandKind.RemoveBody,
+        "addDistanceConstraint" => ReplayCommandKind.AddDistanceConstraint,
+        "addPointConstraint" => ReplayCommandKind.AddPointConstraint,
         _ => throw new PhysicsException("PHY2002", $"Unknown replay command '{value}'."),
     };
 
@@ -615,6 +666,8 @@ public static class ReplayJson
         ReplayCommandKind.MoveKinematic => "moveKinematic",
         ReplayCommandKind.SetGravity => "setGravity",
         ReplayCommandKind.RemoveBody => "removeBody",
+        ReplayCommandKind.AddDistanceConstraint => "addDistanceConstraint",
+        ReplayCommandKind.AddPointConstraint => "addPointConstraint",
         _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
     };
 

@@ -118,6 +118,18 @@ internal static class PhysicsNative
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_move_kinematic(IntPtr world, int bodyId, float[] position, float[] rotation);
 
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_distance_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2, float minDistance, float maxDistance);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_remove_constraint(IntPtr world, int constraintId);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_point_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint gj_world_constraint_count(IntPtr world);
+
     internal static string LastError()
     {
         var pointer = gj_last_error();

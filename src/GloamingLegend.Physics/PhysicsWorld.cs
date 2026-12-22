@@ -138,6 +138,8 @@ public sealed class PhysicsWorld : IDisposable
 
     public int BodyCount => _handle == IntPtr.Zero ? 0 : checked((int)PhysicsNative.gj_world_body_count(_handle));
 
+    public int ConstraintCount => _handle == IntPtr.Zero ? 0 : checked((int)PhysicsNative.gj_world_constraint_count(_handle));
+
     public bool IsDisposed => _handle == IntPtr.Zero;
 
     public void SetGravity(Vec3 gravity)
@@ -286,6 +288,62 @@ public sealed class PhysicsWorld : IDisposable
             throw new PhysicsException("PHY1002", "Kinematic target must be finite.");
         }
         return PhysicsNative.gj_world_move_kinematic(handle, bodyId, [position.X, position.Y, position.Z], [rotation.X, rotation.Y, rotation.Z, rotation.W]) == 1;
+    }
+
+    /// <summary>
+    /// Connects two bodies with a world-space distance constraint (rope): their world points are kept within [minDistance, maxDistance].
+    /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+    /// </summary>
+    public int AddDistanceConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, float minDistance, float maxDistance)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Distance constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB))
+        {
+            throw new PhysicsException("PHY1002", "Constraint world points must be finite.");
+        }
+        if (!float.IsFinite(minDistance) || !float.IsFinite(maxDistance) || minDistance < 0f || maxDistance < minDistance)
+        {
+            throw new PhysicsException("PHY1002", "Distance limits must satisfy 0 <= min <= max.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_distance_constraint(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z], minDistance, maxDistance);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
+    /// <summary>
+    /// Pins a world point of body A to a world point of body B (ball joint / point constraint, 3 degrees of freedom removed).
+    /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+    /// </summary>
+    public int AddPointConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Point constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB))
+        {
+            throw new PhysicsException("PHY1002", "Constraint world points must be finite.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_point_constraint(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z]);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt point constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
+    public bool TryRemoveConstraint(int constraintId)
+    {
+        var handle = RequireHandle();
+        return PhysicsNative.gj_world_remove_constraint(handle, constraintId) == 1;
     }
 
     public RayHit? CastRay(Vec3 origin, Vec3 direction, float maxDistance, RayLayerMask layers = RayLayerMask.All)
