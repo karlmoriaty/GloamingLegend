@@ -46,7 +46,7 @@
 - 约束命令：`addDistanceConstraint` 需 `body`、`bodyB`（不同且未移除）、`value`（世界点 A）、`pointB`（世界点 B）、`minDistance`、`maxDistance`（`0 <= min <= max`）；`addPointConstraint` 需 `body`、`bodyB`、`value`、`pointB`；`addHingeConstraint` 与 `addSliderConstraint` 还需非零 `axis`（`{x,y,z}`），可选 `limitMin`/`limitMax`（必须成对：hinge 为弧度且 `-π ≤ min ≤ 0 ≤ max ≤ π`，slider 为米且 `min ≤ 0 ≤ max`；省略则无限位）；约束在指定 step 的 `world.Step` 之前创建并持续到回放结束（随刚体移除/世界销毁自动清理）。
 - 语义：`commands[].step` 在该步 `world.Step` 之前执行（0 起）；`plane` 仅允许 `static`，其 `position.y` 为地面高度；`params`：box `[hx,hy,hz]`、sphere `[radius]`、capsule `[radius, cylinderHalfHeight]`、plane `[]`；对已移除刚体发命令或越界步数报 `PHY2002`。
 - 验证：`ReplayRunner.RunVerified` 用同一 `ReplayDefinition` 独立创建两个世界各跑一遍，比较 SHA-256 状态哈希（包含步数、dt、每个刚体位置/旋转/线速度/active/removed 的 round-trip 文本），不一致抛 `PHY2001`。
-- CLI：`gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；成功输出 `physics replay: ok deterministic=true steps=… bodies=… commands=… stateHash=…` 或结果 JSON；回放/物理错误退出码 1（`PHY2002` 等），文件/参数错误退出码 2。
+- CLI：`gloaming physics simulate <replay.json> [--json] [--output <result.json>]`；成功输出 `physics replay: ok deterministic=true steps=… bodies=… commands=… stateHash=…` 或结果 JSON；回放/物理错误退出码 1（`PHY2002` 等），文件/参数错误退出码 2。`gloaming physics scene <scene.json> [--json]` 读取场景顶层 `physics` 段（未声明时报告 defaults 与 `hasPhysics:false`，非法场景按 `GL1702` 等诊断失败退出码 1）。
 - 输出 JSON：`{"steps","commandsApplied","deterministic","stateHash","bodies":[{"index","position","rotation","linearVelocity","active","removed"}]}`。
 
 ## 5.1 场景 Schema v2 `physics` 顶层段

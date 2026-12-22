@@ -771,6 +771,7 @@ public static class GloamingCli
         output.WriteLine("  gloaming budget <scene.glb> --output <budget.json> [--runtime-stats <stats.json>] [--profile interactive|low|cinematic]");
         output.WriteLine("  gloaming integrations list|show <id>|verify [--json] [--catalog <path>]");
         output.WriteLine("  gloaming physics simulate <replay.json> [--json] [--output <result.json>]");
+        output.WriteLine("  gloaming physics scene <scene.json> [--json]");
         output.WriteLine("      [--max-draw-calls 150] [--max-triangles 500000] [--max-texture-mib 128] [--max-first-frame-ms 3000]");
         output.WriteLine($"  gloaming --version");
         output.WriteLine(Attribution);
