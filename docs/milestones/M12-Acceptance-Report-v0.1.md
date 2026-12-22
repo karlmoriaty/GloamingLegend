@@ -21,7 +21,7 @@ M12 的基础治理与接入层已落地：集成目录与许可校验、受管 
 
 ## 3. 未完成与后续
 
-1. **M12-D 剩余**：`pbr-bake` 已完成 albedo/normal/roughness/AO/metallic/emissive 六图（PNG + `pbr-bake.json` ZIP，size 64–4096 默认 2048，默认六图、`maps` 子集可选；metallic/emissive 通过临时 Emission + EMIT 烘焙捕获 Principled 输入）；`splat-import` 已实现 `.ply`/`.spz` 元数据检查与运行属性字节估算（`tools/splat-import.mjs`），但尚未接入资产库入库与预算；`nerf-capture` 当前为内置环绕相机采集（输出 NeRF 兼容 transforms 格式 + PNG 帧，含 `testEvery` 划分，暂存目录在工作区内），BlenderNeRF 插件 SOF/TTC/COS 高级模式与可选 `points3d.ply` 待接入。`hdri-export`、`nerf-capture` 与 `pbr-bake` 六图已用真实 Blender 4.5.10 实跑并纳入 `tools/blender-capture-check.mjs` 与 CI。
+1. **M12-D 剩余**：`pbr-bake` 已完成 albedo/normal/roughness/AO/metallic/emissive 六图（PNG + `pbr-bake.json` ZIP，size 64–4096 默认 2048，默认六图、`maps` 子集可选；metallic/emissive 通过临时 Emission + EMIT 烘焙捕获 Principled 输入）；`splat-import` 已实现 `.ply`/`.spz` 元数据检查与运行属性字节估算（`tools/splat-import.mjs`），并接入资产库入库：`AssetLibrary.ImportSplats` 将 `.ply`/`.spz` 写入 `splat/{id}/{name}`（校验 PLY `ply` 魔数、SPZ gzip + `NGSP` header；同 SHA 幂等复用；`GL6002` 拒绝缺失/未知扩展名/畸形文件），CLI `gloaming asset import-splat <files...> [--library <dir>]`；`AssetLibrarySplatTests` 2 项（Assets 8/8）、`AssetsSplatCliTests` 2 项（Cli 63/63）通过。预算接入与运行时仍未实现；`nerf-capture` 当前为内置环绕相机采集（输出 NeRF 兼容 transforms 格式 + PNG 帧，含 `testEvery` 划分，暂存目录在工作区内），BlenderNeRF 插件 SOF/TTC/COS 高级模式与可选 `points3d.ply` 待接入。`hdri-export`、`nerf-capture` 与 `pbr-bake` 六图已用真实 Blender 4.5.10 实跑并纳入 `tools/blender-capture-check.mjs` 与 CI。
 2. **M12-E 3DGS / splat**：`@sparkjsdev/spark` 2.4.0 运行时插件、Schema `assets` 注册表与 `splat` 资产类型、预算项、端到端样例（Blender 模型 → 数据集 → 外部训练 → `.spz` → 场景渲染）。
 3. 真实 `blender install` 下载未在会话内执行（约 350MB；遵守“数据只在工作空间”的约束，单元测试已用合成 zip 覆盖安装器路径）。
 4. 许可清单复核：catalog 已记录固定 commit 与许可，但 NOTICE/第三方清单的最终法务审查未做。
