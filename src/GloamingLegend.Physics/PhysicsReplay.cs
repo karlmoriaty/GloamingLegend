@@ -360,9 +360,9 @@ public static class ReplayJson
             var parameters = new JsonArray();
             foreach (var value in body.Parameters)
             {
-                parameters.Add(value);
+                parameters.Add((JsonNode)JsonValue.Create(value)!);
             }
-            bodies.Add(new JsonObject
+            bodies.Add((JsonNode)new JsonObject
             {
                 ["shape"] = ShapeName(body.Shape),
                 ["motion"] = MotionName(body.Motion),
@@ -393,7 +393,7 @@ public static class ReplayJson
             {
                 item["rotation"] = WriteQuat(IsIdentityQuat(command.Rotation) ? Quat.Identity : command.Rotation);
             }
-            commands.Add(item);
+            commands.Add((JsonNode)item);
         }
         var root = new JsonObject
         {
@@ -412,7 +412,7 @@ public static class ReplayJson
         var bodies = new JsonArray();
         foreach (var body in result.FinalBodies)
         {
-            bodies.Add(new JsonObject
+            bodies.Add((JsonNode)new JsonObject
             {
                 ["index"] = body.Index,
                 ["position"] = WriteVec3(body.Position),
