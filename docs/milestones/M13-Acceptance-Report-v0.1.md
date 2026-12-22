@@ -75,4 +75,6 @@
 
 CLI 读取（同分支）：`gloaming physics scene <scene.json> [--json]` 使用 `SceneJsonSerializer.Load` 解析场景并输出 `scene/hasPhysics/gravity/fixedDeltaSeconds`（未声明 `physics` 时回退默认 `[0,-9.81,0]` 与 `1/60`），场景校验错误按 `GL1702` 等诊断退出码 1；`PhysicsCliTests.SceneCommandReadsPhysicsSegmentAndFallsBackToDefaults` 覆盖声明场景 JSON/文本输出、缺省回退、缺失文件 `GL2001` 退出码 2、非法 `fixedDeltaSeconds` 0.5 拒绝；Cli 测试 **61/61 通过**。
 
-缺口：场景级 `physics` 尚未包含刚体/碰撞体/关节等组件，也未接入 `_col_*` 自动映射、回放自动生成或运行时步进；CLI 目前仅读取报告该段；编辑器/PIE 尚未消费该字段。
+场景 → 回放生成（同分支）：`gloaming physics scene <scene.json> --emit-replay <replay.json> [--steps <n>]` 将带 `physics:static|physics:dynamic|physics:kinematic` 标签的节点映射为 `ReplayDefinition` 刚体（box `size` 折半为半长、sphere `radius`、plane 仅 static 且高度为 `translation.y`；写出的回放可直接交给 `physics simulate` 验证确定性）；`PhysicsCliTests.SceneCommandEmitsReplayFromPhysicsTaggedNodes` 验证 3 个标签节点（ground plane / 1×2×3 动态箱 / 半径 0.5 运动学球）生成 30 步、gravity −3.71、dt 0.02 的回放，box 参数 [0.5,1,1.5]、sphere 参数 [0.5]，并对生成回放真实 `simulate` 输出 `deterministic:true`；无标签场景 `--emit-replay` 报 `PHY2002`；Cli 测试 **64/64 通过**。
+
+缺口：场景级 `physics` 尚未包含逐节点刚体/碰撞体/关节组件与 `_col_*` 自动映射，当前映射基于节点标签约定且仅取根节点变换；运行时物理步进与编辑器/PIE 尚未消费该字段。
