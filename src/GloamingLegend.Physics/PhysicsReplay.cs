@@ -39,7 +39,9 @@ public sealed record ReplayCommand(
     Vec3 SecondPoint = default,
     float MinDistance = 0f,
     float MaxDistance = 0f,
-    Vec3 Axis = default);
+    Vec3 Axis = default,
+    float LimitMin = float.NaN,
+    float LimitMax = float.NaN);
 
 public sealed class ReplayDefinition
 {
@@ -206,11 +208,25 @@ public static class ReplayRunner
             }
             else if (command.Kind == ReplayCommandKind.AddHingeConstraint)
             {
-                world.AddHingeConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
+                if (float.IsNaN(command.LimitMin))
+                {
+                    world.AddHingeConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
+                }
+                else
+                {
+                    world.AddHingeConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis, command.LimitMin, command.LimitMax);
+                }
             }
             else
             {
-                world.AddSliderConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
+                if (float.IsNaN(command.LimitMin))
+                {
+                    world.AddSliderConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis);
+                }
+                else
+                {
+                    world.AddSliderConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis, command.LimitMin, command.LimitMax);
+                }
             }
             return;
         }
@@ -387,7 +403,21 @@ public static class ReplayJson
                 {
                     throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} requires a non-zero axis.");
                 }
-                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis));
+                var limitMin = float.NaN;
+                var limitMax = float.NaN;
+                if (usesAxis && (command.ContainsKey("limitMin") || command.ContainsKey("limitMax")))
+                {
+                    limitMin = ReadFloat(command, "limitMin", float.NaN, "command");
+                    limitMax = ReadFloat(command, "limitMax", float.NaN, "command");
+                    var validLimits = kind == ReplayCommandKind.AddHingeConstraint
+                        ? limitMin >= -MathF.PI - 1e-4f && limitMax <= MathF.PI + 1e-4f && limitMin <= 0f && limitMax >= 0f && limitMin <= limitMax
+                        : limitMin <= 0f && limitMax >= 0f && limitMin <= limitMax;
+                    if (!validLimits)
+                    {
+                        throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} has invalid limitMin/limitMax.");
+                    }
+                }
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax));
             }
         }
         // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
@@ -461,6 +491,11 @@ public static class ReplayJson
                 else if (command.Kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
                 {
                     item["axis"] = WriteVec3(command.Axis);
+                    if (!float.IsNaN(command.LimitMin))
+                    {
+                        item["limitMin"] = command.LimitMin;
+                        item["limitMax"] = command.LimitMax;
+                    }
                 }
             }
             commands.Add((JsonNode)item);
