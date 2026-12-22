@@ -693,19 +693,19 @@ def nerf_capture(params, output_path):
 
 
 def pbr_bake(params, output_path):
-    """Bake albedo/normal/roughness/AO maps with Cycles CPU and zip the PNGs."""
+    """Bake albedo/normal/roughness/AO/metallic/emissive maps with Cycles CPU and zip the PNGs."""
     import shutil
     import zipfile
 
     import bpy
 
     size = int(params.get("size", 2048))
-    maps = params.get("maps", ["albedo", "normal", "roughness", "ao"])
-    valid_maps = ("albedo", "normal", "roughness", "ao")
+    maps = params.get("maps", ["albedo", "normal", "roughness", "ao", "metallic", "emissive"])
+    valid_maps = ("albedo", "normal", "roughness", "ao", "metallic", "emissive")
     if size < 64 or size > 4096:
         raise RecipeError("BL7205", "pbr-bake size must be between 64 and 4096.")
     if not isinstance(maps, list) or not maps or any(item not in valid_maps for item in maps) or len(set(maps)) != len(maps):
-        raise RecipeError("BL7205", "pbr-bake maps must be a non-empty unique subset of albedo, normal, roughness and ao.")
+        raise RecipeError("BL7205", "pbr-bake maps must be a non-empty unique subset of albedo, normal, roughness, ao, metallic and emissive.")
     objects = mesh_objects()
     if not objects:
         raise RecipeError("BL7205", "pbr-bake requires mesh geometry.")
@@ -749,14 +749,68 @@ def pbr_bake(params, output_path):
             for material, node in targets:
                 node.image = image
                 material.node_tree.nodes.active = node
-            if map_name == "albedo":
-                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True, margin=4)
-            elif map_name == "normal":
-                bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_clear=True, margin=4)
-            elif map_name == "roughness":
-                bpy.ops.object.bake(type="ROUGHNESS", use_clear=True, margin=4)
-            else:
-                bpy.ops.object.bake(type="AO", use_clear=True, margin=4)
+            emission_swaps = []
+            if map_name in ("metallic", "emissive"):
+                # Scalar Principled inputs have no direct Cycles bake type: temporarily route them through an Emission shader.
+                for material, _ in targets:
+                    tree = material.node_tree
+                    bsdf = next((item for item in tree.nodes if item.type == "BSDF_PRINCIPLED"), None)
+                    outputs = [item for item in tree.nodes if item.type == "OUTPUT_MATERIAL" and item.is_active_output]
+                    if not outputs:
+                        outputs = [item for item in tree.nodes if item.type == "OUTPUT_MATERIAL"]
+                    if bsdf is None or not outputs or not outputs[0].inputs["Surface"].links:
+                        continue
+                    output = outputs[0]
+                    original_source = output.inputs["Surface"].links[0].from_socket
+                    emission = tree.nodes.new("ShaderNodeEmission")
+                    created = [emission]
+                    if map_name == "metallic":
+                        socket = bsdf.inputs.get("Metallic")
+                        if socket is not None and socket.links:
+                            tree.links.new(socket.links[0].from_socket, emission.inputs["Color"])
+                        else:
+                            value = float(socket.default_value) if socket is not None else 0.0
+                            rgb = tree.nodes.new("ShaderNodeRGB")
+                            rgb.outputs[0].default_value = (value, value, value, 1.0)
+                            created.append(rgb)
+                            tree.links.new(rgb.outputs[0], emission.inputs["Color"])
+                    else:
+                        colour_socket = bsdf.inputs.get("Emission Color")
+                        strength_socket = bsdf.inputs.get("Emission Strength")
+                        if colour_socket is not None and colour_socket.links:
+                            tree.links.new(colour_socket.links[0].from_socket, emission.inputs["Color"])
+                        else:
+                            colour = colour_socket.default_value if colour_socket is not None else (0.0, 0.0, 0.0, 1.0)
+                            rgb = tree.nodes.new("ShaderNodeRGB")
+                            rgb.outputs[0].default_value = (float(colour[0]), float(colour[1]), float(colour[2]), 1.0)
+                            created.append(rgb)
+                            tree.links.new(rgb.outputs[0], emission.inputs["Color"])
+                        if strength_socket is not None and strength_socket.links:
+                            tree.links.new(strength_socket.links[0].from_socket, emission.inputs["Strength"])
+                        elif strength_socket is not None:
+                            emission.inputs["Strength"].default_value = float(strength_socket.default_value)
+                    for link in list(output.inputs["Surface"].links):
+                        tree.links.remove(link)
+                    tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+                    emission_swaps.append((tree, output, original_source, created))
+            try:
+                if map_name == "albedo":
+                    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True, margin=4)
+                elif map_name == "normal":
+                    bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_clear=True, margin=4)
+                elif map_name == "roughness":
+                    bpy.ops.object.bake(type="ROUGHNESS", use_clear=True, margin=4)
+                elif map_name in ("metallic", "emissive"):
+                    bpy.ops.object.bake(type="EMIT", use_clear=True, margin=4)
+                else:
+                    bpy.ops.object.bake(type="AO", use_clear=True, margin=4)
+            finally:
+                for tree, output, original_source, created in emission_swaps:
+                    for link in list(output.inputs["Surface"].links):
+                        tree.links.remove(link)
+                    tree.links.new(original_source, output.inputs["Surface"])
+                    for temp_node in created:
+                        tree.nodes.remove(temp_node)
             file_path = os.path.join(staging, f"{map_name}.png")
             image.file_format = "PNG"
             image.filepath_raw = file_path

@@ -39,9 +39,10 @@ const environment = {
   BLENDER_USER_DATAFILES: join(profile, "datafiles"),
 };
 
-function runJob(name, recipe, params, output) {
+function runJob(name, recipe, params, output, sourceFixture = fixture) {
   const jobPath = join(work, `${name}.job.json`);
   const resultPath = join(work, `${name}.result.json`);
+  copyFileSync(sourceFixture, join(work, "input.glb"));
   writeFileSync(jobPath, `${JSON.stringify({ version: 1, id: `${name}-check`, input: "./input.glb", output, recipe, params }, null, 2)}\n`);
   execFileSync(blender, ["--background", "--factory-startup", "--python", worker, "--", "--job", jobPath, "--result", resultPath], {
     stdio: "pipe",
@@ -94,18 +95,22 @@ check("nerf-capture", () => {
 });
 
 check("pbr-bake", () => {
-  const result = runJob("pbr", "pbr-bake", { size: 64, maps: ["albedo", "normal", "roughness", "ao"] }, "out/pbr.zip");
+  const result = runJob("pbr", "pbr-bake", { size: 64 }, "out/pbr.zip", resolve(root, "tests/blender-fixtures/pbr-maps.glb"));
   const file = join(work, "out", "pbr.zip");
   if (!existsSync(file)) throw new Error("pbr-bake produced no zip");
   const zip = readFileSync(file);
-  for (const name of ["albedo.png", "normal.png", "roughness.png", "ao.png", "pbr-bake.json"]) {
+  for (const name of ["albedo.png", "normal.png", "roughness.png", "ao.png", "metallic.png", "emissive.png", "pbr-bake.json"]) {
     if (!zip.includes(Buffer.from(name))) throw new Error(`zip is missing '${name}'`);
   }
-  if (result.metrics.mapCount !== 4 || result.metrics.bakeSize !== 64 || result.metrics.maps.join(",") !== "albedo,normal,roughness,ao") {
+  if (result.metrics.mapCount !== 6 || result.metrics.bakeSize !== 64 || result.metrics.maps.join(",") !== "albedo,normal,roughness,ao,metallic,emissive") {
     throw new Error(`unexpected metrics ${JSON.stringify(result.metrics)}`);
   }
   for (const [map, stats] of Object.entries(result.metrics.bakes ?? {})) {
     if (!(stats.bytes > 0) || !Number.isFinite(stats.mean)) throw new Error(`bake '${map}' has no pixels`);
+  }
+  // The pbr-maps fixture has metallic=0.8 and an orange emission; both maps must carry non-zero data.
+  if (!(result.metrics.bakes.metallic.mean > 0.05) || !(result.metrics.bakes.emissive.mean > 0.05)) {
+    throw new Error(`metallic/emissive bakes are empty: ${JSON.stringify(result.metrics.bakes)}`);
   }
   const maps = result.metrics.maps;
   return { status: "ok", bakeSize: result.metrics.bakeSize, maps, zipBytes: result.metrics.zipBytes, bakes: result.metrics.bakes };
