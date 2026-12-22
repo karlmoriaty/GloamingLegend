@@ -56,7 +56,7 @@ public static class SceneValidator
             ValidateEnvironment(scene.Environment);
             if (scene.Physics is { } physics)
             {
-                ValidatePhysics(physics);
+                ValidatePhysics(scene, physics);
             }
             for (var index = 0; index < scene.Nodes.Count; index++)
             {
@@ -439,13 +439,75 @@ public static class SceneValidator
             }
         }
 
-        private void ValidatePhysics(PhysicsSettings physics)
+        private void ValidatePhysics(SceneDocument scene, PhysicsSettings physics)
         {
             ValidateVector(physics.Gravity, 3, "/physics/gravity", DiagnosticCodes.InvalidPhysics);
             ValidateNumber(physics.FixedDeltaSeconds, "/physics/fixedDeltaSeconds", DiagnosticCodes.InvalidPhysics);
             if (IsValidNumber(physics.FixedDeltaSeconds) && (physics.FixedDeltaSeconds < 0.001 || physics.FixedDeltaSeconds > 0.25))
             {
                 Error(DiagnosticCodes.InvalidPhysics, "/physics/fixedDeltaSeconds", "Physics fixedDeltaSeconds must be within 0.001 and 0.25.");
+            }
+            var nodeIds = scene.Nodes.Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
+            var jointIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < physics.Joints.Count; index++)
+            {
+                ValidatePhysicsJoint(physics.Joints[index], index, nodeIds, jointIds);
+            }
+        }
+
+        private void ValidatePhysicsJoint(PhysicsJointSettings joint, int index, HashSet<string> nodeIds, HashSet<string> jointIds)
+        {
+            var path = $"/physics/joints/{index}";
+            ValidateId(joint.Id, path + "/id");
+            if (!string.IsNullOrEmpty(joint.Id) && !jointIds.Add(joint.Id))
+            {
+                Error(DiagnosticCodes.DuplicateId, path + "/id", $"Duplicate physics joint id '{joint.Id}'.");
+            }
+            if (!Enum.IsDefined(joint.Kind))
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/kind", $"Unknown physics joint kind '{joint.Kind}'.");
+                return;
+            }
+            if (!nodeIds.Contains(joint.BodyA)) Error(DiagnosticCodes.InvalidPhysics, path + "/bodyA", $"Joint bodyA references unknown node '{joint.BodyA}'.");
+            if (!nodeIds.Contains(joint.BodyB)) Error(DiagnosticCodes.InvalidPhysics, path + "/bodyB", $"Joint bodyB references unknown node '{joint.BodyB}'.");
+            if (string.Equals(joint.BodyA, joint.BodyB, StringComparison.Ordinal)) Error(DiagnosticCodes.InvalidPhysics, path + "/bodyB", "A physics joint must connect two different nodes.");
+            ValidateVector(joint.PointA, 3, path + "/pointA", DiagnosticCodes.InvalidPhysics);
+            ValidateVector(joint.PointB, 3, path + "/pointB", DiagnosticCodes.InvalidPhysics);
+            if (joint.Kind is PhysicsJointKind.Hinge or PhysicsJointKind.Slider)
+            {
+                if (joint.Axis is null) Error(DiagnosticCodes.InvalidPhysics, path + "/axis", $"{joint.Kind} joints require an axis.");
+                else ValidateVector(joint.Axis, 3, path + "/axis", DiagnosticCodes.InvalidPhysics, requireNonZero: true);
+            }
+            else if (joint.Axis is not null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/axis", $"{joint.Kind} joints do not accept an axis.");
+            }
+            switch (joint.Kind)
+            {
+                case PhysicsJointKind.Distance:
+                    if (joint.Min is { } distanceMin) ValidateNumber(distanceMin, path + "/min", DiagnosticCodes.InvalidPhysics);
+                    if (joint.Max is { } distanceMax) ValidateNumber(distanceMax, path + "/max", DiagnosticCodes.InvalidPhysics);
+                    if (joint.Min is null || joint.Max is null) Error(DiagnosticCodes.InvalidPhysics, path + (joint.Min is null ? "/min" : "/max"), "Distance joints require min and max distances.");
+                    else if (IsValidNumber(joint.Min.Value) && IsValidNumber(joint.Max.Value) && (joint.Min < 0 || joint.Min > joint.Max)) Error(DiagnosticCodes.InvalidPhysics, path + "/max", "Distance joint requires 0 <= min <= max.");
+                    break;
+                case PhysicsJointKind.Point:
+                    if (joint.Min is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/min", "Point joints do not accept min.");
+                    if (joint.Max is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/max", "Point joints do not accept max.");
+                    break;
+                case PhysicsJointKind.Hinge:
+                    if (joint.Min is null != joint.Max is null) Error(DiagnosticCodes.InvalidPhysics, path + (joint.Min is null ? "/min" : "/max"), "Hinge joint min and max must be provided together.");
+                    else if (joint.Min is not null && joint.Max is not null && IsValidNumber(joint.Min.Value) && IsValidNumber(joint.Max.Value) && (joint.Min < -Math.PI - 1e-9 || joint.Max > Math.PI + 1e-9 || joint.Min > 0 || joint.Max < 0))
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/min", "Hinge joint limits require -pi <= min <= 0 <= max <= pi.");
+                    }
+                    break;
+                case PhysicsJointKind.Slider:
+                    if (joint.Min is null != joint.Max is null) Error(DiagnosticCodes.InvalidPhysics, path + (joint.Min is null ? "/min" : "/max"), "Slider joint min and max must be provided together.");
+                    else if (joint.Min is not null && joint.Max is not null && IsValidNumber(joint.Min.Value) && IsValidNumber(joint.Max.Value) && (joint.Min > 0 || joint.Max < 0))
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/min", "Slider joint limits require min <= 0 <= max.");
+                    }
+                    break;
             }
         }
 
@@ -629,22 +691,28 @@ public static class SceneValidator
         }
 
         private void ValidateVector(IReadOnlyList<double> values, int count, string path, string code,
-            double? minimum = null, double? maximum = null)
+            double? minimum = null, double? maximum = null, bool requireNonZero = false)
         {
             if (values.Count != count)
             {
                 Error(code, path, $"Expected {count} numeric components; actual {values.Count}.");
                 return;
             }
+            var nonZero = false;
             for (var index = 0; index < values.Count; index++)
             {
                 ValidateNumber(values[index], $"{path}/{index}", code);
+                if (IsValidNumber(values[index]) && Math.Abs(values[index]) > 1e-9) nonZero = true;
                 if (IsValidNumber(values[index])
                     && ((minimum is not null && values[index] < minimum)
                         || (maximum is not null && values[index] > maximum)))
                 {
                     Error(code, $"{path}/{index}", $"Value must be between {minimum} and {maximum}.");
                 }
+            }
+            if (requireNonZero && !nonZero)
+            {
+                Error(code, path, "Vector must not be zero.");
             }
         }
 

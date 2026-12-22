@@ -198,6 +198,7 @@ internal static class PhysicsCli
         {
             byId[item.Id] = item;
         }
+        var bodyIndexByNode = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var node in scene.Nodes)
         {
             PhysicsMotionType? motion = node.PhysicsBody is { } bodySettings
@@ -247,11 +248,39 @@ internal static class PhysicsCli
             var (position, orientation, _) = ResolveWorldTransform(node, byId, 0);
             var friction = node.PhysicsBody is { } frictionSource ? (float)frictionSource.Friction : 0.5f;
             var restitution = node.PhysicsBody is { } restitutionSource ? (float)restitutionSource.Restitution : 0f;
+            bodyIndexByNode[node.Id] = definition.Bodies.Count;
             definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution));
         }
         if (definition.Bodies.Count == 0)
         {
             throw new PhysicsException("PHY2002", "Scene has no nodes tagged physics:static, physics:dynamic or physics:kinematic.");
+        }
+        if (physics is { Joints.Count: > 0 })
+        {
+            if (steps == 0)
+            {
+                throw new PhysicsException("PHY2002", "Physics joints require --steps greater than zero when emitting a replay.");
+            }
+            foreach (var joint in physics.Joints)
+            {
+                if (!bodyIndexByNode.TryGetValue(joint.BodyA, out var bodyA) || !bodyIndexByNode.TryGetValue(joint.BodyB, out var bodyB))
+                {
+                    throw new PhysicsException("PHY2002", $"Physics joint '{joint.Id}' references a node without a physics body.");
+                }
+                var pointA = ToVec3(joint.PointA);
+                var pointB = ToVec3(joint.PointB);
+                var axis = joint.Axis is null ? default : ToVec3(joint.Axis);
+                var limitMin = joint.Min is { } min ? (float)min : float.NaN;
+                var limitMax = joint.Max is { } max ? (float)max : float.NaN;
+                definition.Commands.Add(joint.Kind switch
+                {
+                    PhysicsJointKind.Distance => new ReplayCommand(0, ReplayCommandKind.AddDistanceConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, MinDistance: (float)joint.Min!.Value, MaxDistance: (float)joint.Max!.Value),
+                    PhysicsJointKind.Point => new ReplayCommand(0, ReplayCommandKind.AddPointConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB),
+                    PhysicsJointKind.Hinge => new ReplayCommand(0, ReplayCommandKind.AddHingeConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),
+                    PhysicsJointKind.Slider => new ReplayCommand(0, ReplayCommandKind.AddSliderConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),
+                    _ => throw new PhysicsException("PHY2002", $"Unknown physics joint kind '{joint.Kind}'."),
+                });
+            }
         }
         return definition;
     }
@@ -281,7 +310,9 @@ internal static class PhysicsCli
         return (localTranslation, localRotation, localScale);
     }
 
-    private static Vec3 ToVec3(IReadOnlyList<double> values, float defaultX, float defaultY, float defaultZ)
+        private static Vec3 ToVec3(IReadOnlyList<double> values) => new((float)values[0], (float)values[1], (float)values[2]);
+
+        private static Vec3 ToVec3(IReadOnlyList<double> values, float defaultX, float defaultY, float defaultZ)
     {
         return values.Count == 3
             ? new Vec3((float)values[0], (float)values[1], (float)values[2])

@@ -62,9 +62,38 @@ internal static class SceneCanonicalJsonWriter
                 writer.WriteNumberValue(Normalize(component));
             }
             writer.WriteEndArray();
-            writer.WriteNumber("fixedDeltaSeconds", Normalize(physics.FixedDeltaSeconds));
-            writer.WriteEndObject();
-        }
+                writer.WriteNumber("fixedDeltaSeconds", Normalize(physics.FixedDeltaSeconds));
+                if (physics.Joints.Count > 0)
+                {
+                    writer.WritePropertyName("joints");
+                    writer.WriteStartArray();
+                    foreach (var joint in physics.Joints.OrderBy(static item => item.Id, StringComparer.Ordinal))
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("id", joint.Id);
+                        writer.WriteString("kind", EnumName(joint.Kind));
+                        writer.WriteString("bodyA", joint.BodyA);
+                        writer.WriteString("bodyB", joint.BodyB);
+                        WriteNumbers(writer, "pointA", joint.PointA);
+                        WriteNumbers(writer, "pointB", joint.PointB);
+                        if (joint.Axis is { } axis)
+                        {
+                            WriteNumbers(writer, "axis", axis);
+                        }
+                        if (joint.Min is { } min)
+                        {
+                            writer.WriteNumber("min", Normalize(min));
+                        }
+                        if (joint.Max is { } max)
+                        {
+                            writer.WriteNumber("max", Normalize(max));
+                        }
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndObject();
+            }
         if (scene.Animations.Count > 0)
         {
             writer.WritePropertyName("animations");
@@ -379,7 +408,15 @@ internal static class SceneCanonicalJsonWriter
         writer.WriteEndObject();
     }
 
-    private static void WriteNumbersIfNotDefault(Utf8JsonWriter writer, string name,
+        private static void WriteNumbers(Utf8JsonWriter writer, string name, IReadOnlyList<double> values)
+        {
+            writer.WritePropertyName(name);
+            writer.WriteStartArray();
+            foreach (var value in values) writer.WriteNumberValue(Normalize(value));
+            writer.WriteEndArray();
+        }
+
+        private static void WriteNumbersIfNotDefault(Utf8JsonWriter writer, string name,
         IReadOnlyList<double>? values, IReadOnlyList<double> defaults)
     {
         if (values is null || ValuesEqual(values, defaults)) return;

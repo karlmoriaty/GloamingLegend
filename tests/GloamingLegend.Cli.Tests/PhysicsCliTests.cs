@@ -240,6 +240,56 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsAndSimulatesPhysicsJoints()
+    {
+        const string jointScene = """
+        {
+          "schemaVersion": 2, "id": "physics-joints", "name": "Physics Joints",
+          "nodes": [
+            { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "transform": { "translation": [0, 2, 0] }, "physicsBody": { "motion": "static" } },
+            { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "transform": { "translation": [0, 1.5, 0] }, "physicsBody": { "motion": "dynamic", "friction": 0.2, "restitution": 0.4 } }
+          ],
+          "physics": { "joints": [
+            { "id": "hinge-1", "kind": "hinge", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axis": [0, 1, 0], "min": -0.5, "max": 0.5 },
+            { "id": "spider", "kind": "distance", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "min": 0.5, "max": 2 }
+          ] },
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("joints.scene.json", jointScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "joints-replay.json");
+        var zero = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--json");
+        Assert.Equal(1, zero.Exit);
+        Assert.Contains("PHY2002", zero.Stderr, StringComparison.Ordinal);
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "5", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        Assert.Equal(2, JsonNode.Parse(emit.Stdout)!["replayBodies"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.Equal(2, definition.Commands.Count);
+        var hinge = definition.Commands.Single(command => command.Kind == ReplayCommandKind.AddHingeConstraint);
+        Assert.Equal(0, hinge.Step);
+        Assert.Equal(0, hinge.BodyIndex);
+        Assert.Equal(1, hinge.SecondBodyIndex);
+        Assert.Equal(0f, hinge.Axis.X);
+        Assert.Equal(1f, hinge.Axis.Y);
+        Assert.Equal(0f, hinge.Axis.Z);
+        Assert.Equal(-0.5f, hinge.LimitMin);
+        Assert.Equal(0.5f, hinge.LimitMax);
+        var distance = definition.Commands.Single(command => command.Kind == ReplayCommandKind.AddDistanceConstraint);
+        Assert.Equal(0.5f, distance.MinDistance);
+        Assert.Equal(2f, distance.MaxDistance);
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.Equal(2, result["commandsApplied"]!.GetValue<int>());
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");
