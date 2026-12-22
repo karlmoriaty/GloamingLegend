@@ -29,6 +29,7 @@ if (!blender) {
 
 rmSync(work, { recursive: true, force: true });
 mkdirSync(join(work, "out"), { recursive: true });
+for (const name of ["scripts", "config", "extensions", "datafiles"]) mkdirSync(join(profile, name), { recursive: true });
 copyFileSync(fixture, join(work, "input.glb"));
 const environment = {
   ...process.env,
