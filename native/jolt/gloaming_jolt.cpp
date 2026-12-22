@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Constraints/Constraint.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
@@ -494,6 +495,52 @@ GJ_EXPORT int32_t gj_world_remove_constraint(void *inWorld, int32_t inConstraint
     world->mPhysics.RemoveConstraint(entry.mConstraint);
     entry.mConstraint = nullptr;
     return 1;
+}
+
+GJ_EXPORT int32_t gj_world_add_point_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inPoint1 == nullptr || inPoint2 == nullptr) {
+        set_error("constraint world points are required");
+        return -1;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis])) {
+            set_error("constraint world points must be finite");
+            return -1;
+        }
+    }
+    if (inBody1 == inBody2) {
+        set_error("point constraint requires two different bodies");
+        return -1;
+    }
+    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
+    BodyID id1(static_cast<uint32>(inBody1));
+    BodyID id2(static_cast<uint32>(inBody2));
+    {
+        BodyLockWrite lock1(lock_interface, id1);
+        if (!lock1.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody1);
+            return -1;
+        }
+        BodyLockWrite lock2(lock_interface, id2);
+        if (!lock2.Succeeded()) {
+            set_error("constraint body %d does not exist", inBody2);
+            return -1;
+        }
+        PointConstraintSettings settings;
+        settings.mSpace = EConstraintSpace::WorldSpace;
+        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
+        world->mPhysics.AddConstraint(constraint);
+        ConstraintEntry entry;
+        entry.mConstraint = constraint;
+        entry.mBody1 = id1.GetIndexAndSequenceNumber();
+        entry.mBody2 = id2.GetIndexAndSequenceNumber();
+        world->mConstraints.push_back(entry);
+        return static_cast<int32_t>(world->mConstraints.size());
+    }
 }
 
 GJ_EXPORT uint32_t gj_world_constraint_count(void *inWorld) {

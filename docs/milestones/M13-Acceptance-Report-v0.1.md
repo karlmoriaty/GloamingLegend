@@ -52,4 +52,6 @@
 | 原生 `native/jolt/gloaming_jolt.cpp` | `World` 维护 `ConstraintEntry` 列表（`Ref<Constraint>` + 两刚体 id）；`gj_world_add_distance_constraint` 用 `BodyLockWrite` 锁定两个刚体并创建世界空间 `DistanceConstraintSettings`（`mMinDistance/mMaxDistance`）；`gj_world_remove_constraint`、`gj_world_constraint_count`；`gj_world_remove_body` 与 `~World` 自动移除相关/全部约束 | 本机 MSVC 重建 `gloaming_jolt.dll`：1,424,896 字节，SHA-256 `a50855ca608cfde7cf6f40c4a785a2a67a68b029b0b55418d07c5205a0847f5a`，仅依赖 `KERNEL32.dll` |
 | 托管 `GloamingLegend.Physics` | `PhysicsWorld.AddDistanceConstraint` / `TryRemoveConstraint` / `ConstraintCount`；非法输入（同刚体、负距离、min>max、NaN 点、对象不存在）分别抛 `PHY1002`/`PHY1001` | `GloamingLegend.Physics.Tests` **29/29 通过**（新增 `ConstraintTests` 3 项：绳长 2 m 约束下相向/反向速度均保持距离 1.85–2.15 m、移除约束后 0.5s 内自由分离 > 2.4 m；移除刚体自动清理约束；非法输入与未知约束 id 校验） |
 
-已知限制：仅距离约束（rope）一种关节；点约束/铰链/滑动/六自由度/弹簧参数未暴露；约束尚未进入回放 JSON 命令或场景 `physics` schema；编辑器/PIE 无约束可视化。
+点约束（球铰，同分支）：新增 `gj_world_add_point_constraint(world, body1, body2, worldPoint1, worldPoint2)`（世界空间 `PointConstraintSettings`，`BodyLockWrite` 双锁）与托管 `AddPointConstraint(bodyA, bodyB, worldPointA, worldPointB)`；`ConstraintTests` 新增单摆用例（静态锚点 + 动态球，球心距支点约 1 m 摆动 120 步后半径保持 0.85–1.15 m，移除约束 30 步后自由下落半径 > 1.2 m），Physics 测试 **30/30 通过**；重建 DLL 1,426,432 字节，SHA-256 `94b8466b61b2f581d70afb49ed1b7affaa485603af239ffc410f91cef652f299`，仍仅依赖 `KERNEL32.dll`。
+
+已知限制：仅距离约束（rope）与点约束（ball joint）两种关节；铰链/滑动/六自由度/弹簧参数未暴露；约束尚未进入回放 JSON 命令或场景 `physics` schema；编辑器/PIE 无约束可视化。

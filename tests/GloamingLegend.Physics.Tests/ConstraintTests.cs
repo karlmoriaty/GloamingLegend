@@ -64,6 +64,35 @@ public sealed class ConstraintTests
     }
 
     [Fact]
+    public void PointConstraintKeepsAPendulumPinnedAndReleasesAfterRemoval()
+    {
+        using var world = new PhysicsWorld(new Vec3(0f, -9.81f, 0f));
+        var anchor = world.AddBox(new Vec3(0.2f, 0.2f, 0.2f), PhysicsMotionType.Static, new Vec3(0f, 3f, 0f));
+        var bob = world.AddSphere(0.2f, PhysicsMotionType.Dynamic, new Vec3(1f, 3f, 0f));
+        var pivot = new Vec3(0f, 3f, 0f);
+        var constraint = world.AddPointConstraint(anchor, bob, pivot, pivot);
+        Assert.Equal(1, world.ConstraintCount);
+        for (var step = 0; step < 120; step += 1)
+        {
+            world.Step(Dt);
+        }
+        var position = world.GetTransform(bob)!.Value.Position;
+        Assert.True(position.Y < 2.7f, $"pendulum bob should swing down, y={position.Y}");
+        var radius = MathF.Sqrt(position.X * position.X + (position.Y - 3f) * (position.Y - 3f) + position.Z * position.Z);
+        Assert.InRange(radius, 0.85f, 1.15f);
+
+        Assert.True(world.TryRemoveConstraint(constraint));
+        for (var step = 0; step < 30; step += 1)
+        {
+            world.Step(Dt);
+        }
+        var released = world.GetTransform(bob)!.Value.Position;
+        var releasedRadius = MathF.Sqrt(released.X * released.X + (released.Y - 3f) * (released.Y - 3f) + released.Z * released.Z);
+        Assert.True(releasedRadius > 1.2f, $"bob should fall away after release, radius={releasedRadius}");
+        Assert.True(released.Y < position.Y, "released bob should keep falling");
+    }
+
+    [Fact]
     public void InvalidConstraintInputsAreRejected()
     {
         using var world = new PhysicsWorld(Vec3.Zero);
@@ -74,6 +103,9 @@ public sealed class ConstraintTests
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddDistanceConstraint(body, other, Vec3.Zero, Vec3.Zero, -1f, 1f)).Code);
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddDistanceConstraint(body, other, new Vec3(float.NaN, 0f, 0f), Vec3.Zero, 0f, 1f)).Code);
         Assert.Equal("PHY1001", Assert.Throws<PhysicsException>(() => world.AddDistanceConstraint(body, 987654, Vec3.Zero, new Vec3(1f, 0f, 0f), 0f, 1f)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, body, Vec3.Zero, Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, other, new Vec3(0f, float.NaN, 0f), Vec3.Zero)).Code);
+        Assert.Equal("PHY1001", Assert.Throws<PhysicsException>(() => world.AddPointConstraint(body, 987654, Vec3.Zero, Vec3.Zero)).Code);
         Assert.False(world.TryRemoveConstraint(42));
         Assert.Equal(0, world.ConstraintCount);
     }

@@ -317,6 +317,29 @@ public sealed class PhysicsWorld : IDisposable
         return constraintId;
     }
 
+    /// <summary>
+    /// Pins a world point of body A to a world point of body B (ball joint / point constraint, 3 degrees of freedom removed).
+    /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+    /// </summary>
+    public int AddPointConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB)
+    {
+        var handle = RequireHandle();
+        if (bodyA == bodyB)
+        {
+            throw new PhysicsException("PHY1002", "Point constraint requires two different bodies.");
+        }
+        if (!IsFinite(worldPointA) || !IsFinite(worldPointB))
+        {
+            throw new PhysicsException("PHY1002", "Constraint world points must be finite.");
+        }
+        var constraintId = PhysicsNative.gj_world_add_point_constraint(handle, bodyA, bodyB, [worldPointA.X, worldPointA.Y, worldPointA.Z], [worldPointB.X, worldPointB.Y, worldPointB.Z]);
+        if (constraintId < 1)
+        {
+            throw new PhysicsException("PHY1001", $"Jolt point constraint creation failed: {PhysicsNative.LastError()}");
+        }
+        return constraintId;
+    }
+
     public bool TryRemoveConstraint(int constraintId)
     {
         var handle = RequireHandle();
