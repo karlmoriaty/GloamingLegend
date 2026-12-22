@@ -11,6 +11,8 @@ public enum ReplayCommandKind
 {
     SetVelocity,
     ApplyImpulse,
+    SetAngularVelocity,
+    ApplyTorque,
     MoveKinematic,
     SetGravity,
     RemoveBody,
@@ -244,6 +246,8 @@ public static class ReplayRunner
         {
             ReplayCommandKind.SetVelocity => world.SetLinearVelocity(bodyId, command.Value),
             ReplayCommandKind.ApplyImpulse => world.ApplyImpulse(bodyId, command.Value),
+            ReplayCommandKind.SetAngularVelocity => world.SetAngularVelocity(bodyId, command.Value),
+            ReplayCommandKind.ApplyTorque => world.ApplyTorque(bodyId, command.Value),
             ReplayCommandKind.MoveKinematic => world.MoveKinematic(bodyId, command.Value, IsIdentity(command.Rotation) ? Quat.Identity : command.Rotation),
             ReplayCommandKind.RemoveBody => world.TryRemoveBody(bodyId),
             _ => false,
@@ -724,6 +728,8 @@ public static class ReplayJson
     {
         "setVelocity" => ReplayCommandKind.SetVelocity,
         "applyImpulse" => ReplayCommandKind.ApplyImpulse,
+        "setAngularVelocity" => ReplayCommandKind.SetAngularVelocity,
+        "applyTorque" => ReplayCommandKind.ApplyTorque,
         "moveKinematic" => ReplayCommandKind.MoveKinematic,
         "setGravity" => ReplayCommandKind.SetGravity,
         "removeBody" => ReplayCommandKind.RemoveBody,
@@ -755,6 +761,8 @@ public static class ReplayJson
     {
         ReplayCommandKind.SetVelocity => "setVelocity",
         ReplayCommandKind.ApplyImpulse => "applyImpulse",
+        ReplayCommandKind.SetAngularVelocity => "setAngularVelocity",
+        ReplayCommandKind.ApplyTorque => "applyTorque",
         ReplayCommandKind.MoveKinematic => "moveKinematic",
         ReplayCommandKind.SetGravity => "setGravity",
         ReplayCommandKind.RemoveBody => "removeBody",

@@ -296,6 +296,33 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void ReplayAppliesAngularVelocityAndTorque()
+    {
+        const string angularReplay = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 30, "gravity": { "x": 0, "y": 0, "z": 0 },
+          "bodies": [ { "shape": "box", "motion": "dynamic", "params": [0.5, 0.5, 0.5], "position": { "x": 0, "y": 2, "z": 0 } } ],
+          "commands": [
+            { "step": 0, "kind": "setAngularVelocity", "body": 0, "value": { "x": 0, "y": 2, "z": 0 } },
+            { "step": 2, "kind": "applyTorque", "body": 0, "value": { "x": 0, "y": 0.5, "z": 0 } }
+          ]
+        }
+        """;
+        var replayPath = TempFile("angular.replay.json", angularReplay);
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.Equal(2, result["commandsApplied"]!.GetValue<int>());
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+
+        var roundTrip = ReplayJson.Parse(ReplayJson.Write(ReplayJson.Parse(angularReplay)));
+        Assert.Equal(ReplayCommandKind.SetAngularVelocity, roundTrip.Commands[0].Kind);
+        Assert.Equal(ReplayCommandKind.ApplyTorque, roundTrip.Commands[1].Kind);
+        Assert.Equal(0.5f, roundTrip.Commands[1].Value.Y);
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");
