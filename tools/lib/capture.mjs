@@ -44,8 +44,16 @@ export async function captureScene(browser, url, scenePath, glbPath, options = {
       { timeout: READY_TIMEOUT_MS },
     );
     await delay(SETTLE_MS);
-    const canvas = page.locator("[data-testid='scene-canvas'] canvas");
-    const box = await canvas.boundingBox();
+    // Read the canvas rect through CDP evaluate instead of locator.boundingBox(): the locator path waits on
+    // requestAnimationFrame-based stability checks, which can starve behind SwiftShader rendering on loaded CI runners
+    // and time out even though the canvas is already visible and laid out.
+    const box = await page.evaluate(() => {
+      const canvas = document.querySelector("[data-testid='scene-canvas'] canvas");
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    });
     if (!box) throw new Error("scene canvas has no bounding box");
     return await page.screenshot({ clip: box, animations: "disabled", timeout: 120_000 });
   } finally {

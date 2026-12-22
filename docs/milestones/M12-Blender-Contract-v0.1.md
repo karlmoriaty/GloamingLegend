@@ -1,6 +1,6 @@
 # M12 Blender 管理 + 集成目录 + 3DGS 契约 v0.1（基础切片完成）
 
-> 状态：**部分完成** —— 集成目录治理、受管 Blender 安装/探测与 profile 隔离、MCP `scene_migrate` / `budget profile`、`hdri-export` / `nerf-capture` / `pbr-bake`（albedo/normal/roughness/AO 四图）已实现；`splat-import`、`pbr-bake` 的 metallic/emissive 贴图与 `nerf-capture` 高级模式、3DGS splat 运行时与端到端样例尚未实现（见 [M12-Acceptance-Report-v0.1](M12-Acceptance-Report-v0.1.md)）
+> 状态：**部分完成** —— 集成目录治理、受管 Blender 安装/探测与 profile 隔离、MCP `scene_migrate` / `budget profile`、`hdri-export` / `nerf-capture` / `pbr-bake`（albedo/normal/roughness/AO/metallic/emissive 六图，默认全部六图）已实现；`splat-import` 与 `nerf-capture` 高级模式、3DGS splat 运行时与端到端样例尚未实现（见 [M12-Acceptance-Report-v0.1](M12-Acceptance-Report-v0.1.md)）
 >
 > 上游：[引擎大改方案 v0.1](../GloamingLegend-Overhaul-Plan-v0.1.md) §4.3、[ADR-051](../adr/ADR-051-Overhaul-Plan-Decisions.md)（D25/D26/D27）、[ADR-053](../adr/ADR-053-Scene-Schema-V2.md)
 
@@ -11,7 +11,7 @@
 | M12-A | `integrations/catalog.json` + `integrations/README.md`：BlenderNeRF（MIT，commit `30e6691d`，固定依赖）、mcp-for-blender（GPL-3.0，外部进程、不 vendor/不 bundled）、Poly Haven / ambientCG（CC0 资产源）；CLI `gloaming integrations list|show <id>|verify [--json] [--catalog <path>]` 校验必填字段、稳定 ID、URL 与 GPL/不捆绑策略；CI 增加 `integrations verify` 步骤 | 完成 |
 | M12-B | 受管 Blender：`BlenderLocator` 查找顺序 `GLOAMING_BLENDER` → 受管根（`--home` / `GLOAMING_BLENDER_HOME` / `%LocalAppData%/GloamingLegend/blender`）→ PATH → Program Files；`BlenderManagedInstaller` 规划官方 zip URL（`https://download.blender.org/release/Blender<major.minor>/blender-<ver>-windows-x64.zip`）、下载/解压/可选 SHA-256 校验/幂等复用；CLI `blender install --version <x.y[.z]> [--home <dir>] [--sha256 <hex>] [--json]`；`BlenderProfile` 将 `BLENDER_USER_SCRIPTS/CONFIG/EXTENSIONS/DATAFILES` 指向项目 `.blender-profile/` 并由 `SystemBlenderProcessRunner` 注入所有 Blender 子进程；`.blender-profile/` 已 gitignore | 完成（单元测试覆盖下载/校验/解压/复用；未在会话内执行 350MB 真下载以遵守数据本地化约束） |
 | M12-C | MCP 扩展：`scene_migrate`（强制 `expectedSha256`，经 `gloaming migrate` 输出/原地迁移，返回 from/to version、changed、backup）；`scene_budget` 支持 `profile`（interactive/low/cinematic）；`scene_mutate` 的 toneMapping 枚举加入 `agx`；MCP 测试 18/18 | 完成 |
-| M12-D | 配方升级：`hdri-export` equirect Radiance HDR 导出（Cycles CPU，`width == height*2`，可指定 samples/分辨率）、`nerf-capture`（环绕相机数据集 ZIP：`transforms_train/test.json` + PNG 帧，`fl_x/fl_y`、`testEvery` 划分，暂存目录位于工作区内）、`pbr-bake`（Cycles CPU 烘焙 albedo/normal/roughness/AO 四图 PNG + `pbr-bake.json` 打包 ZIP，`size` 64–4096 默认 2048，可 `maps` 子集）；`splat-import` 与 metallic/emissive 贴图未做 | **部分完成** |
+| M12-D | 配方升级：`hdri-export` equirect Radiance HDR 导出（Cycles CPU，`width == height*2`，可指定 samples/分辨率）、`nerf-capture`（环绕相机数据集 ZIP：`transforms_train/test.json` + PNG 帧，`fl_x/fl_y`、`testEvery` 划分，暂存目录位于工作区内）、`pbr-bake`（Cycles CPU 烘焙 albedo/normal/roughness/AO/metallic/emissive 六图 PNG + `pbr-bake.json` 打包 ZIP，`size` 64–4096 默认 2048，默认六图、可 `maps` 子集；metallic/emissive 通过临时切换 Emission 节点 + EMIT 烘焙捕获 Principled 标量/发光输入并恢复原连接）；`splat-import` 未做 | **部分完成** |
 | M12-E | 3DGS/splat 运行时（`@sparkjsdev/spark` 2.4.0 可插拔层 + schema `splat` 资产类型 + 预算项）与端到端样例（Blender 模型 → 数据集 → 外部训练 → `.spz` → 场景渲染） | 未开始 |
 
 ## 2. 关键决策与边界
@@ -24,7 +24,7 @@
 ## 3. 明确不做（本轮）
 
 - 真实下载安装 Blender 二进制（约 350MB；由用户按需执行 `gloaming blender install`）。
-- `pbr-bake` 的 metallic/emissive 贴图、`splat-import`（`.spz`/`.ply` 资产化 + 预算）未实现。
+- `splat-import`（`.spz`/`.ply` 资产化 + 预算）未实现。
 - 真实 BlenderNeRF 插件下载/安装（当前 `nerf-capture` 为内置环绕相机采集，输出 NeRF 兼容 transforms 格式；BlenderNeRF SOF/TTC/COS 高级模式待接入）。
 - 3DGS 训练（外部 CUDA 工具链）与 splat 渲染。
-- `hdri-export`、`nerf-capture` 与 `pbr-bake`（四图）已用真实 Blender 4.5.10 无头实跑（见验收报告），CI 步骤 `Blender capture recipes (M12)` 覆盖。
+- `hdri-export`、`nerf-capture` 与 `pbr-bake`（六图）已用真实 Blender 4.5.10 无头实跑（见验收报告），CI 步骤 `Blender capture recipes (M12)` 覆盖。
