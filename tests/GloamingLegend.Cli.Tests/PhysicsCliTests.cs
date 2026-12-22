@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 using System.Text.Json.Nodes;
 using GloamingLegend.Cli;
+using GloamingLegend.Physics;
 using Xunit;
 
 namespace GloamingLegend.Cli.Tests;
@@ -118,6 +119,59 @@ public sealed class PhysicsCliTests
         var rejected = RunCli("physics", "scene", invalid);
         Assert.Equal(1, rejected.Exit);
         Assert.Contains("GL1702", rejected.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SceneCommandEmitsReplayFromPhysicsTaggedNodes()
+    {
+        const string taggedScene = """
+        {
+          "schemaVersion": 2, "id": "physics-tagged", "name": "Physics Tagged",
+          "nodes": [
+            { "id": "ground", "name": "Ground", "kind": "mesh", "tags": ["physics:static"], "geometry": { "kind": "plane" } },
+            { "id": "crate", "name": "Crate", "kind": "mesh", "tags": ["physics:dynamic"], "geometry": { "kind": "box", "size": [1, 2, 3] }, "transform": { "translation": [0, 5, 0] } },
+            { "id": "ball", "name": "Ball", "kind": "mesh", "tags": ["physics:kinematic"], "geometry": { "kind": "sphere", "radius": 0.5 }, "transform": { "translation": [2, 3, 0] } }
+          ],
+          "materials": [], "environment": {},
+          "physics": { "gravity": [0, -3.71, 0], "fixedDeltaSeconds": 0.02 }
+        }
+        """;
+        var scenePath = TempFile("tagged.scene.json", taggedScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "emitted", "replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "30", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        var payload = JsonNode.Parse(emit.Stdout)!;
+        Assert.True(payload["hasPhysics"]!.GetValue<bool>());
+        Assert.Equal(3, payload["replayBodies"]!.GetValue<int>());
+        Assert.Equal(30, payload["steps"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.Equal(30, definition.Steps);
+        Assert.Equal(0.02f, definition.FixedDeltaSeconds);
+        Assert.Equal(-3.71f, definition.Gravity.Y);
+        Assert.Equal(3, definition.Bodies.Count);
+        Assert.Equal(PhysicsShapeKind.Plane, definition.Bodies[0].Shape);
+        Assert.Equal(PhysicsMotionType.Static, definition.Bodies[0].Motion);
+        var crate = definition.Bodies[1];
+        Assert.Equal(PhysicsShapeKind.Box, crate.Shape);
+        Assert.Equal(PhysicsMotionType.Dynamic, crate.Motion);
+        Assert.Equal([0.5f, 1f, 1.5f], crate.Parameters);
+        Assert.Equal(5f, crate.Position.Y);
+        var ball = definition.Bodies[2];
+        Assert.Equal(PhysicsShapeKind.Sphere, ball.Shape);
+        Assert.Equal(PhysicsMotionType.Kinematic, ball.Motion);
+        Assert.Equal([0.5f], ball.Parameters);
+        Assert.Equal(2f, ball.Position.X);
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.True(JsonNode.Parse(simulate.Stdout)!["deterministic"]!.GetValue<bool>());
+
+        var noTags = TempFile("untagged.scene.json", """{"schemaVersion":2,"id":"untagged","name":"Untagged","nodes":[],"materials":[],"environment":{}}""");
+        var rejected = RunCli("physics", "scene", noTags, "--emit-replay", Path.Combine(Path.GetDirectoryName(noTags)!, "none.json"));
+        Assert.Equal(1, rejected.Exit);
+        Assert.Contains("PHY2002", rejected.Stderr, StringComparison.Ordinal);
     }
 
     [Fact]

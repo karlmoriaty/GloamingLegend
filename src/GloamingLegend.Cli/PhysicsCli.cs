@@ -19,7 +19,7 @@ internal static class PhysicsCli
         }
         if (command == "scene")
         {
-            return RunScene(args, output);
+            return RunScene(args, output, error);
         }
         if (command != "simulate")
         {
@@ -98,9 +98,11 @@ internal static class PhysicsCli
         return 0;
     }
 
-    private static int RunScene(string[] args, TextWriter output)
+    private static int RunScene(string[] args, TextWriter output, TextWriter error)
     {
         string? input = null;
+        string? emitReplay = null;
+        var steps = 0;
         var json = false;
         for (var index = 1; index < args.Length; index++)
         {
@@ -112,6 +114,16 @@ internal static class PhysicsCli
                 case "--input" or "-i":
                     if (++index >= args.Length) throw new ArgumentException("--input requires a value.");
                     input = args[index];
+                    break;
+                case "--emit-replay":
+                    if (++index >= args.Length) throw new ArgumentException("--emit-replay requires a value.");
+                    emitReplay = args[index];
+                    break;
+                case "--steps":
+                    if (++index >= args.Length || !int.TryParse(args[index], NumberStyles.None, CultureInfo.InvariantCulture, out steps) || steps < 0 || steps > ReplayDefinition.MaxSteps)
+                    {
+                        throw new ArgumentException($"--steps requires an integer within 0..{ReplayDefinition.MaxSteps}.");
+                    }
                     break;
                 default:
                     if (args[index].StartsWith("-", StringComparison.Ordinal))
@@ -132,19 +144,108 @@ internal static class PhysicsCli
         var declared = physics is not null;
         var gravity = physics?.Gravity ?? [0d, -9.81, 0d];
         var fixedDelta = physics?.FixedDeltaSeconds ?? 1.0 / 60.0;
+        var replayBodies = -1;
+        if (emitReplay is not null)
+        {
+            ReplayDefinition definition;
+            try
+            {
+                definition = BuildSceneReplay(scene, steps);
+            }
+            catch (PhysicsException exception)
+            {
+                error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{exception.Code}: {exception.Message}"));
+                return 1;
+            }
+            var fullOutput = Path.GetFullPath(emitReplay);
+            var directory = Path.GetDirectoryName(fullOutput);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+            File.WriteAllText(fullOutput, ReplayJson.Write(definition) + "\n", new UTF8Encoding(false));
+            replayBodies = definition.Bodies.Count;
+        }
         if (json)
         {
+            var replayPart = replayBodies >= 0 ? string.Create(CultureInfo.InvariantCulture, $",\"replayBodies\":{replayBodies},\"steps\":{steps}") : string.Empty;
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"scene\":\"{scene.Id}\",\"hasPhysics\":{(declared ? "true" : "false")},\"gravity\":[{gravity[0]:R},{gravity[1]:R},{gravity[2]:R}],\"fixedDeltaSeconds\":{fixedDelta:R}}}"));
+                $"{{\"scene\":\"{scene.Id}\",\"hasPhysics\":{(declared ? "true" : "false")},\"gravity\":[{gravity[0]:R},{gravity[1]:R},{gravity[2]:R}],\"fixedDeltaSeconds\":{fixedDelta:R}{replayPart}}}"));
         }
         else
         {
+            var replayPart = replayBodies >= 0 ? string.Create(CultureInfo.InvariantCulture, $" replay={emitReplay} replayBodies={replayBodies} steps={steps}") : string.Empty;
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"physics scene: id={scene.Id} physics={(declared ? "declared" : "defaults")} gravity=[{gravity[0]:0.###},{gravity[1]:0.###},{gravity[2]:0.###}] fixedDeltaSeconds={fixedDelta:0.######}"));
+                $"physics scene: id={scene.Id} physics={(declared ? "declared" : "defaults")} gravity=[{gravity[0]:0.###},{gravity[1]:0.###},{gravity[2]:0.###}] fixedDeltaSeconds={fixedDelta:0.######}{replayPart}"));
         }
         return 0;
+    }
+
+    private static ReplayDefinition BuildSceneReplay(SceneDocument scene, int steps)
+    {
+        var physics = scene.Physics;
+        var gravity = physics?.Gravity ?? [0d, -9.81, 0d];
+        var definition = new ReplayDefinition
+        {
+            Steps = steps,
+            FixedDeltaSeconds = (float)(physics?.FixedDeltaSeconds ?? 1.0 / 60.0),
+            Gravity = new Vec3((float)gravity[0], (float)gravity[1], (float)gravity[2]),
+        };
+        foreach (var node in scene.Nodes)
+        {
+            PhysicsMotionType? motion = node.Tags.Contains("physics:dynamic")
+                ? PhysicsMotionType.Dynamic
+                : node.Tags.Contains("physics:kinematic")
+                    ? PhysicsMotionType.Kinematic
+                    : node.Tags.Contains("physics:static") ? PhysicsMotionType.Static : null;
+            if (motion is null)
+            {
+                continue;
+            }
+            if (node.Geometry is not { } geometry)
+            {
+                throw new PhysicsException("PHY2002", $"Node '{node.Id}' is physics-tagged but has no geometry.");
+            }
+            PhysicsShapeKind shape;
+            float[] parameters;
+            switch (geometry.Kind)
+            {
+                case GeometryKind.Box when geometry.Size is { Count: 3 } size && size[0] > 0 && size[1] > 0 && size[2] > 0:
+                    shape = PhysicsShapeKind.Box;
+                    parameters = [(float)(size[0] / 2.0), (float)(size[1] / 2.0), (float)(size[2] / 2.0)];
+                    break;
+                case GeometryKind.Sphere when geometry.Radius is > 0:
+                    shape = PhysicsShapeKind.Sphere;
+                    parameters = [(float)geometry.Radius.Value];
+                    break;
+                case GeometryKind.Plane:
+                    if (motion != PhysicsMotionType.Static)
+                    {
+                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which only supports physics:static.");
+                    }
+                    shape = PhysicsShapeKind.Plane;
+                    parameters = [];
+                    break;
+                default:
+                    throw new PhysicsException("PHY2002", $"Node '{node.Id}' cannot be mapped to a physics shape (supported: box with size, sphere with radius, static plane).");
+            }
+            var translation = node.Transform.Translation;
+            var rotation = node.Transform.Rotation;
+            var position = translation.Count == 3
+                ? new Vec3((float)translation[0], (float)translation[1], (float)translation[2])
+                : new Vec3(0f, 0f, 0f);
+            var orientation = rotation.Count == 4
+                ? new Quat((float)rotation[0], (float)rotation[1], (float)rotation[2], (float)rotation[3])
+                : Quat.Identity;
+            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, 0.5f, 0f));
+        }
+        if (definition.Bodies.Count == 0)
+        {
+            throw new PhysicsException("PHY2002", "Scene has no nodes tagged physics:static, physics:dynamic or physics:kinematic.");
+        }
+        return definition;
     }
 
     private static void WriteHelp(TextWriter output)
@@ -152,7 +253,7 @@ internal static class PhysicsCli
         output.WriteLine("Physics (M13):");
         output.WriteLine("  gloaming physics simulate <replay.json> [--json] [--output <result.json>]");
         output.WriteLine("  Runs the fixed-step Jolt replay twice and reports whether both runs produced the same SHA-256 state hash.");
-        output.WriteLine("  gloaming physics scene <scene.json> [--json]");
-        output.WriteLine("  Reads the scene's top-level physics segment (or reports defaults when absent).");
+        output.WriteLine("  gloaming physics scene <scene.json> [--json] [--emit-replay <replay.json>] [--steps <n>]");
+        output.WriteLine("  Reads the scene's top-level physics segment (or reports defaults when absent) and can emit a replay from physics-tagged nodes.");
     }
 }
