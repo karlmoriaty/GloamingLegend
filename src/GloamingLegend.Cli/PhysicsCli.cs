@@ -193,6 +193,11 @@ internal static class PhysicsCli
             FixedDeltaSeconds = (float)(physics?.FixedDeltaSeconds ?? 1.0 / 60.0),
             Gravity = new Vec3((float)gravity[0], (float)gravity[1], (float)gravity[2]),
         };
+        var byId = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
+        foreach (var item in scene.Nodes)
+        {
+            byId[item.Id] = item;
+        }
         foreach (var node in scene.Nodes)
         {
             PhysicsMotionType? motion = node.Tags.Contains("physics:dynamic")
@@ -231,14 +236,7 @@ internal static class PhysicsCli
                 default:
                     throw new PhysicsException("PHY2002", $"Node '{node.Id}' cannot be mapped to a physics shape (supported: box with size, sphere with radius, static plane).");
             }
-            var translation = node.Transform.Translation;
-            var rotation = node.Transform.Rotation;
-            var position = translation.Count == 3
-                ? new Vec3((float)translation[0], (float)translation[1], (float)translation[2])
-                : new Vec3(0f, 0f, 0f);
-            var orientation = rotation.Count == 4
-                ? new Quat((float)rotation[0], (float)rotation[1], (float)rotation[2], (float)rotation[3])
-                : Quat.Identity;
+            var (position, orientation, _) = ResolveWorldTransform(node, byId, 0);
             definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, 0.5f, 0f));
         }
         if (definition.Bodies.Count == 0)
@@ -246,6 +244,65 @@ internal static class PhysicsCli
             throw new PhysicsException("PHY2002", "Scene has no nodes tagged physics:static, physics:dynamic or physics:kinematic.");
         }
         return definition;
+    }
+
+    /// <summary>
+    /// Accumulates parent -> child translation, rotation and scale (TRS) along ParentId links so tagged bodies use world-space transforms.
+    /// </summary>
+    private static (Vec3 Translation, Quat Rotation, Vec3 Scale) ResolveWorldTransform(SceneNode node, IReadOnlyDictionary<string, SceneNode> byId, int depth)
+    {
+        if (depth > 64)
+        {
+            throw new PhysicsException("PHY2002", $"Node '{node.Id}' parent chain exceeds 64 levels (possible cycle).");
+        }
+        var localTranslation = ToVec3(node.Transform.Translation, 0f, 0f, 0f);
+        var localRotation = ToQuat(node.Transform.Rotation);
+        var localScale = ToVec3(node.Transform.Scale, 1f, 1f, 1f);
+        if (!string.IsNullOrEmpty(node.ParentId) && byId.TryGetValue(node.ParentId, out var parent))
+        {
+            var (parentTranslation, parentRotation, parentScale) = ResolveWorldTransform(parent, byId, depth + 1);
+            var scaled = new Vec3(localTranslation.X * parentScale.X, localTranslation.Y * parentScale.Y, localTranslation.Z * parentScale.Z);
+            var rotated = RotateVector(parentRotation, scaled);
+            return (
+                new Vec3(parentTranslation.X + rotated.X, parentTranslation.Y + rotated.Y, parentTranslation.Z + rotated.Z),
+                MultiplyQuaternions(parentRotation, localRotation),
+                new Vec3(parentScale.X * localScale.X, parentScale.Y * localScale.Y, parentScale.Z * localScale.Z));
+        }
+        return (localTranslation, localRotation, localScale);
+    }
+
+    private static Vec3 ToVec3(IReadOnlyList<double> values, float defaultX, float defaultY, float defaultZ)
+    {
+        return values.Count == 3
+            ? new Vec3((float)values[0], (float)values[1], (float)values[2])
+            : new Vec3(defaultX, defaultY, defaultZ);
+    }
+
+    private static Quat ToQuat(IReadOnlyList<double> values)
+    {
+        return values.Count == 4
+            ? new Quat((float)values[0], (float)values[1], (float)values[2], (float)values[3])
+            : Quat.Identity;
+    }
+
+    private static Quat MultiplyQuaternions(Quat a, Quat b)
+    {
+        return new Quat(
+            a.W * b.X + a.X * b.W + a.Y * b.Z - a.Z * b.Y,
+            a.W * b.Y - a.X * b.Z + a.Y * b.W + a.Z * b.X,
+            a.W * b.Z + a.X * b.Y - a.Y * b.X + a.Z * b.W,
+            a.W * b.W - a.X * b.X - a.Y * b.Y - a.Z * b.Z);
+    }
+
+    private static Vec3 RotateVector(Quat q, Vec3 v)
+    {
+        var tx = 2f * (q.Y * v.Z - q.Z * v.Y);
+        var ty = 2f * (q.Z * v.X - q.X * v.Z);
+        var tz = 2f * (q.X * v.Y - q.Y * v.X);
+        return new Vec3(
+            v.X + q.W * tx + (q.Y * tz - q.Z * ty),
+            v.Y + q.W * ty + (q.Z * tx - q.X * tz),
+            v.Z + q.W * tz + (q.X * ty - q.Y * tx));
     }
 
     private static void WriteHelp(TextWriter output)
