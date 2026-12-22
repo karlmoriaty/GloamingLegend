@@ -77,4 +77,6 @@ CLI 读取（同分支）：`gloaming physics scene <scene.json> [--json]` 使�
 
 场景 → 回放生成（同分支）：`gloaming physics scene <scene.json> --emit-replay <replay.json> [--steps <n>]` 将带 `physics:static|physics:dynamic|physics:kinematic` 标签的节点映射为 `ReplayDefinition` 刚体（box `size` 折半为半长、sphere `radius`、plane 仅 static 且高度为 `translation.y`；写出的回放可直接交给 `physics simulate` 验证确定性）；`PhysicsCliTests.SceneCommandEmitsReplayFromPhysicsTaggedNodes` 验证 3 个标签节点（ground plane / 1×2×3 动态箱 / 半径 0.5 运动学球）生成 30 步、gravity −3.71、dt 0.02 的回放，box 参数 [0.5,1,1.5]、sphere 参数 [0.5]，并对生成回放真实 `simulate` 输出 `deterministic:true`；无标签场景 `--emit-replay` 报 `PHY2002`；Cli 测试 **64/64 通过**。
 
-缺口：场景级 `physics` 尚未包含逐节点刚体/碰撞体/关节组件与 `_col_*` 自动映射，当前映射基于节点标签约定且仅取根节点变换；运行时物理步进与编辑器/PIE 尚未消费该字段。
+父级层级累积（同分支）：`ResolveWorldTransform` 沿 `ParentId` 递归累积 TRS（父缩放作用于子局部位移，四元数按 parent × child 相乘，超过 64 层报 `PHY2002`）。`PhysicsCliTests.SceneCommandAccumulatesParentTranslationRotationAndScale`：父节点平移 (10,0,0)、绕 Y 90°、缩放 (2,1,1)，子节点局部平移 (1,0,2)、绕 Z 180° → 世界位置 (12,0,−2)、世界旋转 (0.7071,0,0.7071,0)（绕 (1,0,1)/√2 转 180°），Cli 测试 **65/65 通过**。
+
+缺口：场景级 `physics` 尚未包含逐节点刚体/碰撞体/关节组件与 `_col_*` 自动映射，当前映射基于节点标签约定；运行时物理步进与编辑器/PIE 尚未消费该字段。
