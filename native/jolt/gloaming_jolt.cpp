@@ -135,6 +135,12 @@ struct RayLayerMaskFilter final : public ObjectLayerFilter {
 	}
 };
 
+struct CollisionLayerMaskFilter final : public ObjectLayerFilter {
+	uint32_t mMask;
+	explicit CollisionLayerMaskFilter(uint32_t inMask) : mMask(inMask) {}
+	bool ShouldCollide(ObjectLayer inLayer) const override { return (mMask & (1u << (inLayer & (kCollisionLayerCount - 1)))) != 0; }
+};
+
 struct ConstraintEntry {
     Ref<Constraint> mConstraint;
     uint32 mBody1 = 0;
@@ -634,6 +640,37 @@ GJ_EXPORT int32_t gj_world_cast_ray(void *inWorld, const float *inOrigin, const 
     if (outDistance != nullptr) *outDistance = hit.mFraction * inMaxDistance;
     if (outBodyId != nullptr) *outBodyId = static_cast<int32_t>(hit.mBodyID.GetIndexAndSequenceNumber());
     return 1;
+}
+
+GJ_EXPORT int32_t gj_world_cast_ray_layers(void *inWorld, const float *inOrigin, const float *inDirection, float inMaxDistance, uint32_t inCollisionLayerMask, float *outDistance, int32_t *outBodyId) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world) || inOrigin == nullptr || inDirection == nullptr) return 0;
+	if (!std::isfinite(inMaxDistance) || inMaxDistance <= 0.0f) {
+		set_error("max distance must be positive");
+		return 0;
+	}
+	for (int axis = 0; axis < 3; ++axis) {
+		if (!std::isfinite(inOrigin[axis]) || !std::isfinite(inDirection[axis])) {
+			set_error("ray origin and direction must be finite");
+			return 0;
+		}
+	}
+	Vec3 direction(inDirection[0], inDirection[1], inDirection[2]);
+	const float length_sq = direction.LengthSq();
+	if (length_sq < 1e-12f) {
+		set_error("ray direction must be non-zero");
+		return 0;
+	}
+	direction = direction / std::sqrt(length_sq) * inMaxDistance;
+	RayCastResult hit;
+	CollisionLayerMaskFilter layer_filter(inCollisionLayerMask);
+	const NarrowPhaseQuery &query = world->mPhysics.GetNarrowPhaseQuery();
+	if (!query.CastRay(RRayCast(RVec3(inOrigin[0], inOrigin[1], inOrigin[2]), direction), hit, BroadPhaseLayerFilter(), layer_filter)) {
+		return 0;
+	}
+	if (outDistance != nullptr) *outDistance = hit.mFraction * inMaxDistance;
+	if (outBodyId != nullptr) *outBodyId = static_cast<int32_t>(hit.mBodyID.GetIndexAndSequenceNumber());
+	return 1;
 }
 
 GJ_EXPORT int32_t gj_world_move_kinematic(void *inWorld, int32_t inBodyId, const float *inPosition, const float *inRotation) {
