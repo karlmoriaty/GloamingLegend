@@ -171,6 +171,8 @@ public sealed class PhysicsJointSettings
     public double? SpringDamping { get; set; }
     public IReadOnlyList<double>? AxisX { get; set; }
     public IReadOnlyList<double>? AxisY { get; set; }
+    public IReadOnlyList<double>? AxisX2 { get; set; }
+    public IReadOnlyList<double>? AxisY2 { get; set; }
     public IReadOnlyList<PhysicsAxisLimit>? LinearLimits { get; set; }
     public IReadOnlyList<PhysicsAxisLimit>? AngularLimits { get; set; }
 }

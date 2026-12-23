@@ -304,6 +304,16 @@ export interface PhysicsJoint {
    * @minItems 3
    * @maxItems 3
    */
+  axisX2?: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  axisY2?: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
   linearLimits?: [PhysicsAxisLimit, PhysicsAxisLimit, PhysicsAxisLimit];
   /**
    * @minItems 3

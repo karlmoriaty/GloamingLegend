@@ -54,7 +54,9 @@ public sealed record ReplayCommand(
     Vec3 AxisX = default,
     Vec3 AxisY = default,
     SixDofLimit[]? LinearLimits = null,
-    SixDofLimit[]? AngularLimits = null);
+    SixDofLimit[]? AngularLimits = null,
+    Vec3 AxisX2 = default,
+    Vec3 AxisY2 = default);
 
 public sealed class ReplayDefinition
 {
@@ -306,7 +308,9 @@ public static class ReplayRunner
                 {
                     throw new PhysicsException("PHY2002", "addSixDofConstraint requires linearLimits and angularLimits.");
                 }
-                world.AddSixDofConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.AxisX, command.AxisY, command.LinearLimits, command.AngularLimits);
+                var axisX2 = command.AxisX2 == default ? command.AxisX : command.AxisX2;
+                var axisY2 = command.AxisY2 == default ? command.AxisY : command.AxisY2;
+                world.AddSixDofConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.AxisX, command.AxisY, command.LinearLimits, command.AngularLimits, axisX2, axisY2, command.SpringFrequency, command.SpringDamping);
             }
             return;
         }
@@ -540,13 +544,13 @@ public static class ReplayJson
             var springDamping = 0f;
             if (hasSpring)
             {
-                if (kind != ReplayCommandKind.AddDistanceConstraint)
+                if (kind is not (ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddSixDofConstraint))
                 {
                     throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} does not support springFrequency/springDamping.");
                 }
                 if (!command.ContainsKey("springFrequency") || !command.ContainsKey("springDamping"))
                 {
-                    throw new PhysicsException("PHY2002", "Replay addDistanceConstraint spring requires both springFrequency and springDamping.");
+                    throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} spring requires both springFrequency and springDamping.");
                 }
                 springFrequency = ReadFloat(command, "springFrequency", float.NaN, "command");
                 springDamping = ReadFloat(command, "springDamping", float.NaN, "command");
@@ -560,24 +564,25 @@ public static class ReplayJson
             {
                 throw new PhysicsException("PHY2002", "Replay addSixDofConstraint uses axisX/axisY/linearLimits/angularLimits instead of axis/limitMin/limitMax.");
             }
-            if (!isSixDof && (command.ContainsKey("axisX") || command.ContainsKey("axisY") || command.ContainsKey("linearLimits") || command.ContainsKey("angularLimits")))
+            if (!isSixDof && (command.ContainsKey("axisX") || command.ContainsKey("axisY") || command.ContainsKey("axisX2") || command.ContainsKey("axisY2") || command.ContainsKey("linearLimits") || command.ContainsKey("angularLimits")))
             {
-                throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} does not support axisX/axisY/linearLimits/angularLimits.");
+                throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} does not support axisX/axisY/axisX2/axisY2/linearLimits/angularLimits.");
             }
             var axisX = new Vec3(1f, 0f, 0f);
             var axisY = new Vec3(0f, 1f, 0f);
+            var axisX2 = axisX;
+            var axisY2 = axisY;
             SixDofLimit[]? linearLimits = null;
             SixDofLimit[]? angularLimits = null;
             if (isSixDof)
             {
                 axisX = ReadVec3(command["axisX"], "axisX", new Vec3(1f, 0f, 0f));
                 axisY = ReadVec3(command["axisY"], "axisY", new Vec3(0f, 1f, 0f));
-                var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
-                var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
-                var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
-                if (axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z < 1e-12f || axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z < 1e-12f || crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-12f)
+                axisX2 = ReadVec3(command["axisX2"], "axisX2", axisX);
+                axisY2 = ReadVec3(command["axisY2"], "axisY2", axisY);
+                if (!IsValidFrame(axisX, axisY) || !IsValidFrame(axisX2, axisY2))
                 {
-                    throw new PhysicsException("PHY2002", "Replay addSixDofConstraint requires non-zero, non-collinear axisX and axisY.");
+                    throw new PhysicsException("PHY2002", "Replay addSixDofConstraint requires non-zero, non-collinear frame axes (axisX/axisY and axisX2/axisY2).");
                 }
                 linearLimits = ReadSixDofLimits(command, "linearLimits", angular: false);
                 angularLimits = ReadSixDofLimits(command, "angularLimits", angular: true);
@@ -602,7 +607,7 @@ public static class ReplayJson
                         throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} has invalid limitMin/limitMax.");
                     }
                 }
-                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax, springFrequency, springDamping, axisX, axisY, linearLimits, angularLimits));
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax, springFrequency, springDamping, axisX, axisY, linearLimits, angularLimits, axisX2, axisY2));
             }
         }
         // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
@@ -681,8 +686,15 @@ public static class ReplayJson
                 }
                 item["axisX"] = WriteVec3(command.AxisX);
                 item["axisY"] = WriteVec3(command.AxisY);
+                item["axisX2"] = WriteVec3(command.AxisX2 == default ? command.AxisX : command.AxisX2);
+                item["axisY2"] = WriteVec3(command.AxisY2 == default ? command.AxisY : command.AxisY2);
                 item["linearLimits"] = WriteSixDofLimits(command.LinearLimits);
                 item["angularLimits"] = WriteSixDofLimits(command.AngularLimits);
+                if (command.SpringFrequency > 0f)
+                {
+                    item["springFrequency"] = command.SpringFrequency;
+                    item["springDamping"] = command.SpringDamping;
+                }
             }
             else if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
                 {
@@ -1000,6 +1012,16 @@ public static class ReplayJson
             throw new PhysicsException("PHY2002", "Replay 'solver' settings are out of range.");
         }
         return settings;
+    }
+
+    private static bool IsValidFrame(Vec3 axisX, Vec3 axisY)
+    {
+        var xLengthSquared = axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z;
+        var yLengthSquared = axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z;
+        var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
+        var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
+        var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
+        return xLengthSquared >= 1e-12f && yLengthSquared >= 1e-12f && crossX * crossX + crossY * crossY + crossZ * crossZ >= 1e-12f;
     }
 
     private static bool ReadBool(JsonObject obj, string name, bool fallback)

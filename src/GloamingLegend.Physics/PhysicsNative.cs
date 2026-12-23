@@ -167,7 +167,7 @@ internal static class PhysicsNative
     internal static extern int gj_world_add_slider_constraint_limited(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axis, float minLimit, float maxLimit);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int gj_world_add_six_dof_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axisX, float[] axisY, int[] modes, float[] minLimits, float[] maxLimits);
+    internal static extern int gj_world_add_six_dof_constraint(IntPtr world, int body1, int body2, float[] point1, float[] point2, float[] axisX, float[] axisY, float[] axisX2, float[] axisY2, int[] modes, float[] minLimits, float[] maxLimits, float springFrequency, float springDamping);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint gj_world_constraint_count(IntPtr world);

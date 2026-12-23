@@ -349,24 +349,30 @@ public sealed class PhysicsWorld : IDisposable
         /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
         /// </summary>
         public int AddSixDofConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 axisX, Vec3 axisY, IReadOnlyList<SixDofLimit> linearLimits, IReadOnlyList<SixDofLimit> angularLimits)
+            => AddSixDofConstraint(bodyA, bodyB, worldPointA, worldPointB, axisX, axisY, linearLimits, angularLimits, axisX, axisY, 0f, 0f);
+
+        /// <summary>
+        /// Creates a 6DOF constraint with independent body A / body B world-space frames (X/Y axes, Z = X cross Y) and optional
+        /// soft translation limits (frequency/damping, both 0 for hard limits).
+        /// </summary>
+        public int AddSixDofConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 axisX, Vec3 axisY, IReadOnlyList<SixDofLimit> linearLimits, IReadOnlyList<SixDofLimit> angularLimits, Vec3 axisX2, Vec3 axisY2, float springFrequency, float springDamping)
         {
             var handle = RequireHandle();
             if (bodyA == bodyB)
             {
                 throw new PhysicsException("PHY1002", "SixDOF constraint requires two different bodies.");
             }
-            if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(axisX) || !IsFinite(axisY))
+            if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(axisX) || !IsFinite(axisY) || !IsFinite(axisX2) || !IsFinite(axisY2))
             {
                 throw new PhysicsException("PHY1002", "Constraint world points and frame axes must be finite.");
             }
-            var xLengthSquared = axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z;
-            var yLengthSquared = axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z;
-            var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
-            var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
-            var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
-            if (xLengthSquared < 1e-12f || yLengthSquared < 1e-12f || crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-12f)
+            if (!IsValidFrame(axisX, axisY) || !IsValidFrame(axisX2, axisY2))
             {
                 throw new PhysicsException("PHY1002", "SixDOF frame axes must be non-zero and non-collinear.");
+            }
+            if ((springFrequency != 0f || springDamping != 0f) && (!float.IsFinite(springFrequency) || springFrequency <= 0f || springFrequency > 100f || !float.IsFinite(springDamping) || springDamping < 0f || springDamping > 10f))
+            {
+                throw new PhysicsException("PHY1002", "SixDOF translation spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.");
             }
             if (linearLimits is null || angularLimits is null || linearLimits.Count != 3 || angularLimits.Count != 3)
             {
@@ -406,9 +412,13 @@ public sealed class PhysicsWorld : IDisposable
                 [worldPointB.X, worldPointB.Y, worldPointB.Z],
                 [axisX.X, axisX.Y, axisX.Z],
                 [axisY.X, axisY.Y, axisY.Z],
+                [axisX2.X, axisX2.Y, axisX2.Z],
+                [axisY2.X, axisY2.Y, axisY2.Z],
                 modes,
                 minLimits,
-                maxLimits);
+                maxLimits,
+                springFrequency,
+                springDamping);
             if (constraintId < 1)
             {
                 throw new PhysicsException("PHY1001", $"Jolt constraint creation failed: {PhysicsNative.LastError()}");
@@ -785,7 +795,17 @@ public sealed class PhysicsWorld : IDisposable
 
     private static bool IsIdentity(Quat value) => value == default || value == Quat.Identity;
 
-    private static bool IsFinite(Vec3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+        private static bool IsFinite(Vec3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+
+        private static bool IsValidFrame(Vec3 axisX, Vec3 axisY)
+        {
+            var xLengthSquared = axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z;
+            var yLengthSquared = axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z;
+            var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
+            var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
+            var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
+            return xLengthSquared >= 1e-12f && yLengthSquared >= 1e-12f && crossX * crossX + crossY * crossY + crossZ * crossZ >= 1e-12f;
+        }
 
     private static bool IsFinite(Quat value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) && float.IsFinite(value.W);
 }
