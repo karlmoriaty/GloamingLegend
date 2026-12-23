@@ -153,6 +153,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "physics_validate",
+    description:
+      "Map a scene's physics bodies and joints to a deterministic Jolt replay, simulate it twice and return steps, body count, commands, state hash and trigger events.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scene: { type: "string", description: "Scene path relative to the project root." },
+        steps: { type: "integer", minimum: 1, maximum: 100000, default: 60, description: "Fixed steps to simulate." },
+      },
+      required: ["scene"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export class McpError extends Error {
@@ -231,6 +245,8 @@ async function dispatch(context, name, args) {
       return sceneBudget(context, args);
     case "scene_migrate":
       return sceneMigrate(context, args);
+    case "physics_validate":
+      return scenePhysicsValidate(context, args);
     default:
       throw new McpError("GLMCP0004", `unknown tool '${name}'.`);
   }
@@ -479,6 +495,33 @@ async function readDiagnostics(context, scene) {
     return JSON.parse(stdout || "[]");
   } catch {
     return [];
+  }
+}
+
+async function scenePhysicsValidate(context, args) {
+  const scene = resolveInput(context, args?.scene, "scene");
+  ensureFile(scene, "scene");
+  const steps = args?.steps ?? 60;
+  if (!Number.isInteger(steps) || steps < 1 || steps > 100000) {
+    throw new McpError("GLMCP0003", "steps must be an integer within 1..100000.");
+  }
+  const temporary = temporaryPath(context, "physics-replay", ".json");
+  try {
+    await runCli(context, ["physics", "scene", scene, "--emit-replay", temporary, "--steps", String(steps), "--json"]);
+    const { stdout } = await runCli(context, ["physics", "simulate", temporary, "--json"]);
+    const simulation = JSON.parse(stdout);
+    return {
+      scene: relativePath(context, scene),
+      sha256: sha256File(scene),
+      steps: simulation.steps,
+      bodies: Array.isArray(simulation.bodies) ? simulation.bodies.length : 0,
+      commandsApplied: simulation.commandsApplied,
+      deterministic: simulation.deterministic,
+      stateHash: simulation.stateHash,
+      triggerEvents: Array.isArray(simulation.triggerEvents) ? simulation.triggerEvents : [],
+    };
+  } finally {
+    rmSync(temporary, { force: true });
   }
 }
 
