@@ -208,6 +208,56 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
   expect(poseDistance(startPose, await readPose())).toBeLessThan(0.02);
 
+  // Director move JSON I/O: import a custom two-key move, export it back, reject malformed JSON.
+  const importedMove = {
+    version: 1,
+    duration: 3,
+    loop: false,
+    keyframes: [
+      { time: 0, position: [4, 2.5, 5], target: [0, 1.1, 0], easing: "linear" },
+      { time: 3, position: [2.5, 2.2, 3.2], target: [0, 1.1, 0], easing: "linear" },
+    ],
+  };
+  await page.getByTestId("timeline-import").setInputFiles({
+    name: "move.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(importedMove)),
+  });
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  await expect(page.getByTestId("timeline-preset")).toHaveValue("custom");
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("MOVE LOADED");
+  expect(poseDistance(await readPose(), { position: [4, 2.5, 5], target: [0, 1.1, 0] })).toBeLessThan(0.05);
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  expect(poseDistance(await readPose(), { position: [2.5, 2.2, 3.2], target: [0, 1.1, 0] })).toBeLessThan(0.05);
+  const moveExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const moveExport = await moveExportPromise;
+  expect(moveExport.suggestedFilename()).toMatch(/^gloaming-move-\d+\.json$/);
+  const moveExportPath = await moveExport.path();
+  expect(moveExportPath).toBeTruthy();
+  const exportedMove = JSON.parse(readFileSync(moveExportPath as string, "utf8"));
+  expect(exportedMove.version).toBe(1);
+  expect(exportedMove.loop).toBe(false);
+  expect(exportedMove.duration).toBe(3);
+  expect(exportedMove.keyframes).toHaveLength(2);
+  expect(exportedMove.keyframes[0].easing).toBe("linear");
+  await expect(page.getByTestId("timeline-note")).toContainText("MOVE EXPORTED");
+  await page.getByTestId("timeline-import").setInputFiles({
+    name: "broken.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{ not json"),
+  });
+  await expect(page.getByTestId("timeline-note")).toContainText("MOVE IMPORT FAILED");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+
   // Physics PIE: live Jolt WASM world steps in real time, burst/zero-G commands apply, stop cleans up meshes.
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
