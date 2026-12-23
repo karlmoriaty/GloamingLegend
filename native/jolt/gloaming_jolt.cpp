@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
@@ -588,6 +589,90 @@ GJ_EXPORT int32_t gj_world_add_distance_constraint_spring(void *inWorld, int32_t
 		settings.mMinDistance = inMinDistance;
 		settings.mMaxDistance = inMaxDistance;
 		settings.mLimitsSpringSettings = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
+		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
+		world->mPhysics.AddConstraint(constraint);
+		ConstraintEntry entry;
+		entry.mConstraint = constraint;
+		entry.mBody1 = id1.GetIndexAndSequenceNumber();
+		entry.mBody2 = id2.GetIndexAndSequenceNumber();
+		world->mConstraints.push_back(entry);
+		return static_cast<int32_t>(world->mConstraints.size());
+	}
+}
+
+GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxisX, const float *inAxisY, const int32_t *inModes, const float *inMinLimits, const float *inMaxLimits) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return -1;
+	if (inPoint1 == nullptr || inPoint2 == nullptr || inAxisX == nullptr || inAxisY == nullptr || inModes == nullptr || inMinLimits == nullptr || inMaxLimits == nullptr) {
+		set_error("six dof constraint arguments are required");
+		return -1;
+	}
+	for (int axis = 0; axis < 3; ++axis) {
+		if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis]) || !std::isfinite(inAxisX[axis]) || !std::isfinite(inAxisY[axis])) {
+			set_error("six dof points and axes must be finite");
+			return -1;
+		}
+	}
+	for (int axis = 0; axis < 6; ++axis) {
+		if (inModes[axis] < 0 || inModes[axis] > 2) {
+			set_error("six dof mode must be 0 (fixed), 1 (free) or 2 (limited)");
+			return -1;
+		}
+		if (inModes[axis] == 2) {
+			if (!std::isfinite(inMinLimits[axis]) || !std::isfinite(inMaxLimits[axis]) || inMinLimits[axis] > inMaxLimits[axis]) {
+				set_error("six dof limited axis requires finite min <= max");
+				return -1;
+			}
+			if (axis >= 3 && (inMinLimits[axis] < -JPH_PI - 1e-4f || inMaxLimits[axis] > JPH_PI + 1e-4f)) {
+				set_error("six dof angular limits must be within [-pi, pi]");
+				return -1;
+			}
+		}
+	}
+	Vec3 x(inAxisX[0], inAxisX[1], inAxisX[2]);
+	Vec3 y(inAxisY[0], inAxisY[1], inAxisY[2]);
+	if (x.Length() < 1e-6f || y.Length() < 1e-6f) {
+		set_error("six dof frame axes must be non-zero");
+		return -1;
+	}
+	x = x.Normalized();
+	y = y - x * x.Dot(y);
+	if (y.Length() < 1e-6f) {
+		set_error("six dof frame axes must not be collinear");
+		return -1;
+	}
+	y = y.Normalized();
+	if (inBody1 == inBody2) {
+		set_error("six dof constraint requires two different bodies");
+		return -1;
+	}
+	const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
+	BodyID id1(static_cast<uint32>(inBody1));
+	BodyID id2(static_cast<uint32>(inBody2));
+	{
+		BodyLockWrite lock1(lock_interface, id1);
+		if (!lock1.Succeeded()) {
+			set_error("constraint body %d does not exist", inBody1);
+			return -1;
+		}
+		BodyLockWrite lock2(lock_interface, id2);
+		if (!lock2.Succeeded()) {
+			set_error("constraint body %d does not exist", inBody2);
+			return -1;
+		}
+		SixDOFConstraintSettings settings;
+		settings.mSpace = EConstraintSpace::WorldSpace;
+		settings.mSwingType = ESwingType::Pyramid;
+		settings.mPosition1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+		settings.mPosition2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+		settings.mAxisX1 = settings.mAxisX2 = x;
+		settings.mAxisY1 = settings.mAxisY2 = y;
+		for (int axis = 0; axis < 6; ++axis) {
+			const SixDOFConstraintSettings::EAxis eAxis = static_cast<SixDOFConstraintSettings::EAxis>(axis);
+			if (inModes[axis] == 0) settings.MakeFixedAxis(eAxis);
+			else if (inModes[axis] == 1) settings.MakeFreeAxis(eAxis);
+			else settings.SetLimitedAxis(eAxis, inMinLimits[axis], inMaxLimits[axis]);
+		}
 		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
 		world->mPhysics.AddConstraint(constraint);
 		ConstraintEntry entry;

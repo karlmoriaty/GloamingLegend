@@ -253,6 +253,91 @@ public sealed class PhysicsSchemaTests
         static PhysicsJointSettings WithSpring(PhysicsJointSettings joint, double? frequency, double? damping) => new() { Id = joint.Id, Kind = joint.Kind, BodyA = joint.BodyA, BodyB = joint.BodyB, PointA = joint.PointA, PointB = joint.PointB, Axis = joint.Axis, Min = joint.Min, Max = joint.Max, SpringFrequency = frequency, SpringDamping = damping };
     }
 
+    [Fact]
+    public void SixDofJointRoundTripsCanonicallyAndValidates()
+    {
+        const string json = """{ "schemaVersion": 2, "id": "sixdof", "name": "Six DOF", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axisX": [1, 0, 0], "axisY": [0, 0, 1], "linearLimits": [ { "mode": "limited", "min": -0.5, "max": 0.5 }, { "mode": "fixed" }, { "mode": "free" } ], "angularLimits": [ { "mode": "limited", "min": -0.25, "max": 0.25 }, { "mode": "fixed" }, { "mode": "free" } ] } ] }, "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        var joint = Assert.Single(scene.Physics!.Joints);
+        Assert.Equal(PhysicsJointKind.SixDof, joint.Kind);
+        Assert.Equal([1, 0, 0], joint.AxisX!);
+        Assert.Equal([0, 0, 1], joint.AxisY!);
+        Assert.Equal(PhysicsAxisMode.Limited, joint.LinearLimits![0].Mode);
+        Assert.Equal(0.5, joint.LinearLimits![0].Max);
+        Assert.Equal(PhysicsAxisMode.Fixed, joint.LinearLimits![1].Mode);
+        Assert.Equal(PhysicsAxisMode.Free, joint.LinearLimits![2].Mode);
+
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var canonicalJoint = JsonNode.Parse(canonical)!["physics"]!["joints"]![0]!;
+        Assert.Equal("sixdof", canonicalJoint["kind"]!.GetValue<string>());
+        Assert.Equal("[1,0,0]", canonicalJoint["axisX"]!.ToJsonString());
+        Assert.Equal("[0,0,1]", canonicalJoint["axisY"]!.ToJsonString());
+        Assert.Equal("[{\"mode\":\"limited\",\"min\":-0.5,\"max\":0.5},{\"mode\":\"fixed\"},{\"mode\":\"free\"}]", canonicalJoint["linearLimits"]!.ToJsonString());
+        Assert.Equal("[{\"mode\":\"limited\",\"min\":-0.25,\"max\":0.25},{\"mode\":\"fixed\"},{\"mode\":\"free\"}]", canonicalJoint["angularLimits"]!.ToJsonString());
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        Assert.Equal(PhysicsJointKind.SixDof, roundTrip.Physics!.Joints[0].Kind);
+        Assert.Equal(3, roundTrip.Physics!.Joints[0].AngularLimits!.Count);
+        Assert.Equal(PhysicsAxisMode.Limited, roundTrip.Physics!.Joints[0].AngularLimits![0].Mode);
+
+        const string defaultsJson = """{ "schemaVersion": 2, "id": "sixdof-defaults", "name": "Six DOF Defaults", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "linearLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ], "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ] } ] }, "materials": [], "environment": {} }""";
+        var defaultsScene = SceneJsonSerializer.Deserialize(defaultsJson);
+        var defaultsCanonical = JsonNode.Parse(SceneJsonSerializer.Serialize(defaultsScene))!["physics"]!["joints"]![0]!;
+        Assert.Equal("[1,0,0]", defaultsCanonical["axisX"]!.ToJsonString());
+        Assert.Equal("[0,1,0]", defaultsCanonical["axisY"]!.ToJsonString());
+
+        SceneDocument Build(PhysicsJointSettings joint) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "sixdof-invalid",
+            Name = "Six DOF Invalid",
+            Nodes =
+            [
+                new SceneNode { Id = "anchor", Name = "Anchor", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] }, PhysicsBody = new PhysicsBodySettings() },
+                new SceneNode { Id = "bob", Name = "Bob", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Sphere, Radius = 0.25 }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic } },
+            ],
+            Physics = new PhysicsSettings { Joints = [joint] },
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        static PhysicsAxisLimit Limit(PhysicsAxisMode mode, double? min = null, double? max = null) => new() { Mode = mode, Min = min, Max = max };
+        PhysicsJointSettings Joint(PhysicsJointKind kind = PhysicsJointKind.SixDof, double[]? axisX = null, double[]? axisY = null, PhysicsAxisLimit[]? linear = null, PhysicsAxisLimit[]? angular = null) => new()
+        {
+            Id = "dof-1",
+            Kind = kind,
+            BodyA = "anchor",
+            BodyB = "bob",
+            PointA = [0, 0, 0],
+            PointB = [0, 0, 0],
+            AxisX = axisX,
+            AxisY = axisY,
+            LinearLimits = linear ?? [Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)],
+            AngularLimits = angular ?? [Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)],
+        };
+        static bool Has(IReadOnlyList<SceneDiagnostic> diagnostics, string code, string path) => diagnostics.Any(item => item.Code == code && item.Path == path);
+
+        var missingAngularDiagnostics = SceneValidator.Validate(Build(WithAngular(Joint(), null))).Diagnostics;
+        Assert.True(Has(missingAngularDiagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/angularLimits"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(angular: [Limit(PhysicsAxisMode.Limited, -4, 0.2), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/angularLimits/0/min"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(linear: [Limit(PhysicsAxisMode.Limited, -1, null), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/linearLimits/0/max"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(linear: [Limit(PhysicsAxisMode.Free, 0, null), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/linearLimits/0/min"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(linear: [Limit(PhysicsAxisMode.Limited, 2, 1), Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/linearLimits/0/max"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(linear: [Limit(PhysicsAxisMode.Fixed), Limit(PhysicsAxisMode.Fixed)]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/linearLimits"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(axisX: [1, 0, 0], axisY: [2, 0, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisY"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(axisX: [1, 0, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisY"));
+        Assert.True(Has(SceneValidator.Validate(Build(Joint(kind: PhysicsJointKind.Distance, axisX: [1, 0, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisX"));
+
+        static PhysicsJointSettings WithAngular(PhysicsJointSettings joint, PhysicsAxisLimit[]? angular) => new()
+        {
+            Id = joint.Id, Kind = joint.Kind, BodyA = joint.BodyA, BodyB = joint.BodyB, PointA = joint.PointA, PointB = joint.PointB,
+            AxisX = joint.AxisX, AxisY = joint.AxisY, LinearLimits = joint.LinearLimits, AngularLimits = angular,
+        };
+
+        const string baseJson = """{ "schemaVersion": 2, "id": "sixdof-null", "name": "Null", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axisX": null, "linearLimits": [ { "mode": null }, { "mode": "fixed" }, { "mode": "fixed" } ], "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ] } ] }, "materials": [], "environment": {} }""";
+        var nullException = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(baseJson));
+        Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/joints/0/axisX"));
+        Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/joints/0/linearLimits/0/mode"));
+    }
+
     [Theory]
     [InlineData("\"physics\": null", "/physics")]
     [InlineData("\"physics\": { \"gravity\": null }", "/physics/gravity")]

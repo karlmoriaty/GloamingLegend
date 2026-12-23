@@ -328,6 +328,61 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsAndSimulatesSixDofJoint()
+    {
+        const string sixDofScene = """
+        {
+          "schemaVersion": 2, "id": "physics-sixdof", "name": "Physics SixDOF",
+          "nodes": [
+            { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "transform": { "translation": [0, 3, 0] }, "physicsBody": { "motion": "static" } },
+            { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "transform": { "translation": [0, 2.5, 0] }, "physicsBody": { "motion": "dynamic" } }
+          ],
+          "physics": { "joints": [
+            { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0],
+              "linearLimits": [ { "mode": "free" }, { "mode": "limited", "min": -0.5, "max": 0.5 }, { "mode": "fixed" } ],
+              "angularLimits": [ { "mode": "limited", "min": -0.25, "max": 0.25 }, { "mode": "fixed" }, { "mode": "fixed" } ] }
+          ] },
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("sixdof.scene.json", sixDofScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "sixdof-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "5", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        Assert.Equal(2, JsonNode.Parse(emit.Stdout)!["replayBodies"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        var dof = Assert.Single(definition.Commands);
+        Assert.Equal(ReplayCommandKind.AddSixDofConstraint, dof.Kind);
+        Assert.Equal(0, dof.BodyIndex);
+        Assert.Equal(1, dof.SecondBodyIndex);
+        Assert.Equal(1f, dof.AxisX.X);
+        Assert.Equal(1f, dof.AxisY.Y);
+        Assert.Equal(SixDofAxisMode.Free, dof.LinearLimits![0].Mode);
+        Assert.Equal(SixDofAxisMode.Limited, dof.LinearLimits![1].Mode);
+        Assert.Equal(-0.5f, dof.LinearLimits![1].Min);
+        Assert.Equal(0.5f, dof.LinearLimits![1].Max);
+        Assert.Equal(SixDofAxisMode.Fixed, dof.LinearLimits![2].Mode);
+        Assert.Equal(SixDofAxisMode.Limited, dof.AngularLimits![0].Mode);
+        Assert.Equal(-0.25f, dof.AngularLimits![0].Min);
+        Assert.Equal(0.25f, dof.AngularLimits![0].Max);
+        Assert.Equal(SixDofAxisMode.Fixed, dof.AngularLimits![1].Mode);
+
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!["commands"]![0]!;
+        Assert.Equal("addSixDofConstraint", replayJson["kind"]!.GetValue<string>());
+        Assert.Equal("{\"mode\":\"free\"}", replayJson["linearLimits"]![0]!.ToJsonString());
+        Assert.Equal("{\"mode\":\"limited\",\"min\":-0.25,\"max\":0.25}", replayJson["angularLimits"]![0]!.ToJsonString());
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.Equal(1, result["commandsApplied"]!.GetValue<int>());
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

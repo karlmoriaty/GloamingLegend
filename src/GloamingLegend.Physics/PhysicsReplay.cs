@@ -20,6 +20,7 @@ public enum ReplayCommandKind
     AddPointConstraint,
     AddHingeConstraint,
     AddSliderConstraint,
+    AddSixDofConstraint,
 }
 
 public sealed record ReplayBody(
@@ -47,7 +48,11 @@ public sealed record ReplayCommand(
     float LimitMin = float.NaN,
     float LimitMax = float.NaN,
     float SpringFrequency = 0f,
-    float SpringDamping = 0f);
+    float SpringDamping = 0f,
+    Vec3 AxisX = default,
+    Vec3 AxisY = default,
+    SixDofLimit[]? LinearLimits = null,
+    SixDofLimit[]? AngularLimits = null);
 
 public sealed class ReplayDefinition
 {
@@ -199,7 +204,7 @@ public static class ReplayRunner
         {
             throw new PhysicsException("PHY2002", $"Command step {command.Step} targets body {command.BodyIndex}, which was already removed.");
         }
-        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
+        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint or ReplayCommandKind.AddSixDofConstraint)
         {
             if (command.SecondBodyIndex < 0 || command.SecondBodyIndex >= bodyIds.Count || command.SecondBodyIndex == command.BodyIndex)
             {
@@ -235,7 +240,7 @@ public static class ReplayRunner
                     world.AddHingeConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis, command.LimitMin, command.LimitMax);
                 }
             }
-            else
+            else if (command.Kind == ReplayCommandKind.AddSliderConstraint)
             {
                 if (float.IsNaN(command.LimitMin))
                 {
@@ -245,6 +250,14 @@ public static class ReplayRunner
                 {
                     world.AddSliderConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.Axis, command.LimitMin, command.LimitMax);
                 }
+            }
+            else
+            {
+                if (command.LinearLimits is null || command.AngularLimits is null)
+                {
+                    throw new PhysicsException("PHY2002", "addSixDofConstraint requires linearLimits and angularLimits.");
+                }
+                world.AddSixDofConstraint(bodyIds[command.BodyIndex], bodyIds[command.SecondBodyIndex], command.Value, command.SecondPoint, command.AxisX, command.AxisY, command.LinearLimits, command.AngularLimits);
             }
             return;
         }
@@ -411,7 +424,7 @@ public static class ReplayJson
                 {
                     throw new PhysicsException("PHY2002", $"Replay command body index {bodyIndex} is out of range.");
                 }
-                var isConstraint = kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
+                var isConstraint = kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint or ReplayCommandKind.AddSixDofConstraint;
                 var secondBodyIndex = isConstraint ? ReadInt(command, "bodyB", -1) : -1;
                 if (isConstraint && (secondBodyIndex < 0 || secondBodyIndex >= definition.Bodies.Count || secondBodyIndex == bodyIndex))
                 {
@@ -445,8 +458,35 @@ public static class ReplayJson
                     throw new PhysicsException("PHY2002", "Replay spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.");
                 }
             }
-                var usesAxis = kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
-                var axis = usesAxis ? ReadVec3(command["axis"], "axis", null) : Vec3.Zero;
+            var isSixDof = kind == ReplayCommandKind.AddSixDofConstraint;
+            if (isSixDof && (command.ContainsKey("axis") || command.ContainsKey("limitMin") || command.ContainsKey("limitMax")))
+            {
+                throw new PhysicsException("PHY2002", "Replay addSixDofConstraint uses axisX/axisY/linearLimits/angularLimits instead of axis/limitMin/limitMax.");
+            }
+            if (!isSixDof && (command.ContainsKey("axisX") || command.ContainsKey("axisY") || command.ContainsKey("linearLimits") || command.ContainsKey("angularLimits")))
+            {
+                throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} does not support axisX/axisY/linearLimits/angularLimits.");
+            }
+            var axisX = new Vec3(1f, 0f, 0f);
+            var axisY = new Vec3(0f, 1f, 0f);
+            SixDofLimit[]? linearLimits = null;
+            SixDofLimit[]? angularLimits = null;
+            if (isSixDof)
+            {
+                axisX = ReadVec3(command["axisX"], "axisX", new Vec3(1f, 0f, 0f));
+                axisY = ReadVec3(command["axisY"], "axisY", new Vec3(0f, 1f, 0f));
+                var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
+                var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
+                var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
+                if (axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z < 1e-12f || axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z < 1e-12f || crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-12f)
+                {
+                    throw new PhysicsException("PHY2002", "Replay addSixDofConstraint requires non-zero, non-collinear axisX and axisY.");
+                }
+                linearLimits = ReadSixDofLimits(command, "linearLimits", angular: false);
+                angularLimits = ReadSixDofLimits(command, "angularLimits", angular: true);
+            }
+            var usesAxis = kind is ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint;
+            var axis = usesAxis ? ReadVec3(command["axis"], "axis", null) : Vec3.Zero;
                 if (usesAxis && axis.X * axis.X + axis.Y * axis.Y + axis.Z * axis.Z < 1e-12f)
                 {
                     throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} requires a non-zero axis.");
@@ -465,7 +505,7 @@ public static class ReplayJson
                         throw new PhysicsException("PHY2002", $"Replay {CommandName(kind)} has invalid limitMin/limitMax.");
                     }
                 }
-                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax, springFrequency, springDamping));
+                definition.Commands.Add(new ReplayCommand(step, kind, bodyIndex, value, ReadQuat(command["rotation"], Quat.Identity), secondBodyIndex, secondPoint, minDistance, maxDistance, axis, limitMin, limitMax, springFrequency, springDamping, axisX, axisY, linearLimits, angularLimits));
             }
         }
         // Run validation through a zero-step-free dry check so malformed replays fail at parse time.
@@ -530,11 +570,22 @@ public static class ReplayJson
             {
                 item["rotation"] = WriteQuat(IsIdentityQuat(command.Rotation) ? Quat.Identity : command.Rotation);
             }
-            if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint)
+        if (command.Kind is ReplayCommandKind.AddDistanceConstraint or ReplayCommandKind.AddPointConstraint or ReplayCommandKind.AddHingeConstraint or ReplayCommandKind.AddSliderConstraint or ReplayCommandKind.AddSixDofConstraint)
+        {
+            item["bodyB"] = command.SecondBodyIndex;
+            item["pointB"] = WriteVec3(command.SecondPoint);
+            if (command.Kind == ReplayCommandKind.AddSixDofConstraint)
             {
-                item["bodyB"] = command.SecondBodyIndex;
-                item["pointB"] = WriteVec3(command.SecondPoint);
-                if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
+                if (command.LinearLimits is null || command.AngularLimits is null)
+                {
+                    throw new PhysicsException("PHY2002", "addSixDofConstraint requires linearLimits and angularLimits.");
+                }
+                item["axisX"] = WriteVec3(command.AxisX);
+                item["axisY"] = WriteVec3(command.AxisY);
+                item["linearLimits"] = WriteSixDofLimits(command.LinearLimits);
+                item["angularLimits"] = WriteSixDofLimits(command.AngularLimits);
+            }
+            else if (command.Kind == ReplayCommandKind.AddDistanceConstraint)
                 {
                 item["minDistance"] = command.MinDistance;
                 item["maxDistance"] = command.MaxDistance;
@@ -755,6 +806,7 @@ public static class ReplayJson
         "addPointConstraint" => ReplayCommandKind.AddPointConstraint,
         "addHingeConstraint" => ReplayCommandKind.AddHingeConstraint,
         "addSliderConstraint" => ReplayCommandKind.AddSliderConstraint,
+        "addSixDofConstraint" => ReplayCommandKind.AddSixDofConstraint,
         _ => throw new PhysicsException("PHY2002", $"Unknown replay command '{value}'."),
     };
 
@@ -788,8 +840,79 @@ public static class ReplayJson
         ReplayCommandKind.AddPointConstraint => "addPointConstraint",
         ReplayCommandKind.AddHingeConstraint => "addHingeConstraint",
         ReplayCommandKind.AddSliderConstraint => "addSliderConstraint",
+        ReplayCommandKind.AddSixDofConstraint => "addSixDofConstraint",
         _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
     };
+
+    private static SixDofLimit[] ReadSixDofLimits(JsonObject command, string name, bool angular)
+    {
+        if (command[name] is not JsonArray array || array.Count != 3)
+        {
+            throw new PhysicsException("PHY2002", $"Replay addSixDofConstraint requires a three-element '{name}' array.");
+        }
+        var result = new SixDofLimit[3];
+        for (var index = 0; index < 3; index++)
+        {
+            var item = array[index] as JsonObject ?? throw new PhysicsException("PHY2002", $"Replay '{name}[{index}]' must be an object.");
+            var mode = ParseSixDofMode(ReadString(item, "mode"));
+            if (mode == SixDofAxisMode.Limited)
+            {
+                var min = ReadFloat(item, "min", float.NaN, "axis limit");
+                var max = ReadFloat(item, "max", float.NaN, "axis limit");
+                if (!float.IsFinite(min) || !float.IsFinite(max) || min > max)
+                {
+                    throw new PhysicsException("PHY2002", $"Replay '{name}[{index}]' limited mode requires finite min <= max.");
+                }
+                if (angular && (min < -MathF.PI - 1e-4f || max > MathF.PI + 1e-4f))
+                {
+                    throw new PhysicsException("PHY2002", $"Replay '{name}[{index}]' angular limits must be within [-pi, pi].");
+                }
+                result[index] = new SixDofLimit(mode, min, max);
+            }
+            else
+            {
+                if (item.ContainsKey("min") || item.ContainsKey("max"))
+                {
+                    throw new PhysicsException("PHY2002", $"Replay '{name}[{index}]' only accepts min/max when mode is 'limited'.");
+                }
+                result[index] = new SixDofLimit(mode);
+            }
+        }
+        return result;
+    }
+
+    private static SixDofAxisMode ParseSixDofMode(string value) => value switch
+    {
+        "fixed" => SixDofAxisMode.Fixed,
+        "free" => SixDofAxisMode.Free,
+        "limited" => SixDofAxisMode.Limited,
+        _ => throw new PhysicsException("PHY2002", $"Unknown 6DOF axis mode '{value}'."),
+    };
+
+    private static JsonArray WriteSixDofLimits(SixDofLimit[] limits)
+    {
+        var array = new JsonArray();
+        foreach (var limit in limits)
+        {
+            var item = new JsonObject
+            {
+                ["mode"] = limit.Mode switch
+                {
+                    SixDofAxisMode.Fixed => "fixed",
+                    SixDofAxisMode.Free => "free",
+                    SixDofAxisMode.Limited => "limited",
+                    _ => throw new PhysicsException("PHY2002", $"Unknown 6DOF axis mode '{limit.Mode}'."),
+                },
+            };
+            if (limit.Mode == SixDofAxisMode.Limited)
+            {
+                item["min"] = limit.Min;
+                item["max"] = limit.Max;
+            }
+            array.Add((JsonNode)item);
+        }
+        return array;
+    }
 
     private static bool IsIdentityQuat(Quat value) => value == default || value == Quat.Identity;
 }

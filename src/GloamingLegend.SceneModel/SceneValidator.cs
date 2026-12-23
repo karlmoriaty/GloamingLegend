@@ -487,6 +487,13 @@ public static class SceneValidator
                 if (joint.SpringFrequency is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springFrequency", $"{joint.Kind} joints do not accept springFrequency.");
                 if (joint.SpringDamping is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springDamping", $"{joint.Kind} joints do not accept springDamping.");
             }
+            if (joint.Kind != PhysicsJointKind.SixDof)
+            {
+                if (joint.AxisX is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisX", $"{joint.Kind} joints do not accept axisX.");
+                if (joint.AxisY is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisY", $"{joint.Kind} joints do not accept axisY.");
+                if (joint.LinearLimits is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/linearLimits", $"{joint.Kind} joints do not accept linearLimits.");
+                if (joint.AngularLimits is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/angularLimits", $"{joint.Kind} joints do not accept angularLimits.");
+            }
             switch (joint.Kind)
             {
                 case PhysicsJointKind.Distance:
@@ -524,6 +531,80 @@ public static class SceneValidator
                         Error(DiagnosticCodes.InvalidPhysics, path + "/min", "Slider joint limits require min <= 0 <= max.");
                     }
                     break;
+                case PhysicsJointKind.SixDof:
+                    ValidateSixDofJoint(joint, path);
+                    break;
+            }
+        }
+
+        private void ValidateSixDofJoint(PhysicsJointSettings joint, string path)
+        {
+            if (joint.AxisX is null != joint.AxisY is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + (joint.AxisX is null ? "/axisX" : "/axisY"), "Sixdof joint axisX and axisY must be provided together (or both omitted for world X/Y defaults).");
+            }
+            else if (joint.AxisX is { } axisX && joint.AxisY is { } axisY)
+            {
+                ValidateVector(axisX, 3, path + "/axisX", DiagnosticCodes.InvalidPhysics, requireNonZero: true);
+                ValidateVector(axisY, 3, path + "/axisY", DiagnosticCodes.InvalidPhysics, requireNonZero: true);
+                if (axisX.Count == 3 && axisY.Count == 3)
+                {
+                    var crossX = axisX[1] * axisY[2] - axisX[2] * axisY[1];
+                    var crossY = axisX[2] * axisY[0] - axisX[0] * axisY[2];
+                    var crossZ = axisX[0] * axisY[1] - axisX[1] * axisY[0];
+                    if (IsValidNumber(crossX) && IsValidNumber(crossY) && IsValidNumber(crossZ) && crossX * crossX + crossY * crossY + crossZ * crossZ <= 1e-12)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/axisY", "Sixdof joint axisX and axisY must not be collinear.");
+                    }
+                }
+            }
+            ValidateAxisLimits(joint.LinearLimits, path + "/linearLimits", angular: false);
+            ValidateAxisLimits(joint.AngularLimits, path + "/angularLimits", angular: true);
+        }
+
+        private void ValidateAxisLimits(IReadOnlyList<PhysicsAxisLimit>? limits, string path, bool angular)
+        {
+            if (limits is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, "Sixdof joint requires linearLimits and angularLimits arrays with three axes each (translation/rotation X, Y, Z).");
+                return;
+            }
+            if (limits.Count != 3)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"Expected 3 axis limits (X, Y, Z); actual {limits.Count}.");
+                return;
+            }
+            for (var index = 0; index < limits.Count; index++)
+            {
+                var limit = limits[index];
+                var itemPath = $"{path}/{index}";
+                if (!Enum.IsDefined(limit.Mode))
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, itemPath + "/mode", $"Unknown sixdof axis mode '{limit.Mode}'.");
+                    continue;
+                }
+                if (limit.Mode != PhysicsAxisMode.Limited)
+                {
+                    if (limit.Min is not null) Error(DiagnosticCodes.InvalidPhysics, itemPath + "/min", "Sixdof min is only valid when mode is limited.");
+                    if (limit.Max is not null) Error(DiagnosticCodes.InvalidPhysics, itemPath + "/max", "Sixdof max is only valid when mode is limited.");
+                    continue;
+                }
+                if (limit.Min is null || limit.Max is null)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, itemPath + (limit.Min is null ? "/min" : "/max"), "Sixdof limited axis requires both min and max.");
+                    continue;
+                }
+                ValidateNumber(limit.Min.Value, itemPath + "/min", DiagnosticCodes.InvalidPhysics);
+                ValidateNumber(limit.Max.Value, itemPath + "/max", DiagnosticCodes.InvalidPhysics);
+                if (IsValidNumber(limit.Min.Value) && IsValidNumber(limit.Max.Value) && limit.Min > limit.Max)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, itemPath + "/max", "Sixdof limited axis requires min <= max.");
+                }
+                if (angular && IsValidNumber(limit.Min.Value) && IsValidNumber(limit.Max.Value))
+                {
+                    if (limit.Min < -Math.PI - 1e-9) Error(DiagnosticCodes.InvalidPhysics, itemPath + "/min", "Sixdof angular limits must be within [-pi, pi].");
+                    if (limit.Max > Math.PI + 1e-9) Error(DiagnosticCodes.InvalidPhysics, itemPath + "/max", "Sixdof angular limits must be within [-pi, pi].");
+                }
             }
         }
 

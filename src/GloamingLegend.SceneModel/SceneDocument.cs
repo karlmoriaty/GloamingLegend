@@ -130,7 +130,17 @@ public sealed class PhysicsSettings
 }
 
 [JsonConverter(typeof(LowercaseEnumConverter<PhysicsJointKind>))]
-public enum PhysicsJointKind { Distance, Point, Hinge, Slider }
+public enum PhysicsJointKind { Distance, Point, Hinge, Slider, SixDof }
+
+[JsonConverter(typeof(LowercaseEnumConverter<PhysicsAxisMode>))]
+public enum PhysicsAxisMode { Fixed, Free, Limited }
+
+public sealed class PhysicsAxisLimit
+{
+    public PhysicsAxisMode Mode { get; set; } = PhysicsAxisMode.Fixed;
+    public double? Min { get; set; }
+    public double? Max { get; set; }
+}
 
 public sealed class PhysicsJointSettings
 {
@@ -145,6 +155,10 @@ public sealed class PhysicsJointSettings
     public double? Max { get; set; }
     public double? SpringFrequency { get; set; }
     public double? SpringDamping { get; set; }
+    public IReadOnlyList<double>? AxisX { get; set; }
+    public IReadOnlyList<double>? AxisY { get; set; }
+    public IReadOnlyList<PhysicsAxisLimit>? LinearLimits { get; set; }
+    public IReadOnlyList<PhysicsAxisLimit>? AngularLimits { get; set; }
 }
 
 public sealed class PhysicsBodySettings

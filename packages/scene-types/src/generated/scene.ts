@@ -217,7 +217,7 @@ export interface Physics {
 }
 export interface PhysicsJoint {
   id: string;
-  kind: "distance" | "point" | "hinge" | "slider";
+  kind: "distance" | "point" | "hinge" | "slider" | "sixdof";
   bodyA: string;
   bodyB: string;
   /**
@@ -239,6 +239,31 @@ export interface PhysicsJoint {
   max?: number;
   springFrequency?: number;
   springDamping?: number;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  axisX?: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  axisY?: [number, number, number];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  linearLimits?: [PhysicsAxisLimit, PhysicsAxisLimit, PhysicsAxisLimit];
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  angularLimits?: [PhysicsAxisLimit, PhysicsAxisLimit, PhysicsAxisLimit];
+}
+export interface PhysicsAxisLimit {
+  mode: "fixed" | "free" | "limited";
+  min?: number;
+  max?: number;
 }
 export interface AnimationClip {
   id: Id;

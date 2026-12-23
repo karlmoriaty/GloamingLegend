@@ -65,11 +65,18 @@ internal static class SceneModelCloner
                     Max = joint.Max,
                     SpringFrequency = joint.SpringFrequency,
                     SpringDamping = joint.SpringDamping,
+                    AxisX = joint.AxisX is null ? null : ReadOnlyNumbers(joint.AxisX),
+                    AxisY = joint.AxisY is null ? null : ReadOnlyNumbers(joint.AxisY),
+                    LinearLimits = CloneAxisLimits(joint.LinearLimits),
+                    AngularLimits = CloneAxisLimits(joint.AngularLimits),
                 }).ToList().AsReadOnly(),
             },
             Animations = source.Animations.Select(CloneAnimationClip).ToList().AsReadOnly(),
         };
     }
+
+    private static IReadOnlyList<PhysicsAxisLimit>? CloneAxisLimits(IReadOnlyList<PhysicsAxisLimit>? source) =>
+        source?.Select(static item => new PhysicsAxisLimit { Mode = item.Mode, Min = item.Min, Max = item.Max }).ToList().AsReadOnly();
 
     private static AnimationClip CloneAnimationClip(AnimationClip source)
     {

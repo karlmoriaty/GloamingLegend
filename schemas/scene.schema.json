@@ -978,7 +978,8 @@
             "distance",
             "point",
             "hinge",
-            "slider"
+            "slider",
+            "sixdof"
           ]
         },
         "bodyA": {
@@ -1028,6 +1029,60 @@
           "type": "number",
           "minimum": 0,
           "maximum": 10
+        },
+        "axisX": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "axisY": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "linearLimits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/physicsAxisLimit"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "angularLimits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/physicsAxisLimit"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      }
+    },
+    "physicsAxisLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "fixed",
+            "free",
+            "limited"
+          ]
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
         }
       }
     },

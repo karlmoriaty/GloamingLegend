@@ -100,6 +100,28 @@ internal static class SceneJsonShapeValidator
                     RejectNull(joint, "max", path, diagnostics);
                     RejectNull(joint, "springFrequency", path, diagnostics);
                     RejectNull(joint, "springDamping", path, diagnostics);
+                    RejectNull(joint, "axisX", path, diagnostics);
+                    RejectNull(joint, "axisY", path, diagnostics);
+                    RejectNull(joint, "linearLimits", path, diagnostics);
+                    RejectNull(joint, "angularLimits", path, diagnostics);
+                    if (joint.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var limitsName in new[] { "linearLimits", "angularLimits" })
+                        {
+                            if (joint.TryGetProperty(limitsName, out var limitArray) && limitArray.ValueKind == JsonValueKind.Array)
+                            {
+                                var limitIndex = 0;
+                                foreach (var limit in limitArray.EnumerateArray())
+                                {
+                                    var limitPath = $"{path}/{limitsName}/{limitIndex}";
+                                    RejectNull(limit, "mode", limitPath, diagnostics);
+                                    RejectNull(limit, "min", limitPath, diagnostics);
+                                    RejectNull(limit, "max", limitPath, diagnostics);
+                                    limitIndex++;
+                                }
+                            }
+                        }
+                    }
                     jointIndex++;
                 }
             }

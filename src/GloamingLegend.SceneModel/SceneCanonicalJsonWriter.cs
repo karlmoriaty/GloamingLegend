@@ -96,6 +96,13 @@ internal static class SceneCanonicalJsonWriter
                         {
                             writer.WriteNumber("springDamping", Normalize(springDamping));
                         }
+                        if (joint.Kind == PhysicsJointKind.SixDof)
+                        {
+                            WriteNumbers(writer, "axisX", joint.AxisX ?? [1, 0, 0]);
+                            WriteNumbers(writer, "axisY", joint.AxisY ?? [0, 1, 0]);
+                            WriteAxisLimits(writer, "linearLimits", joint.LinearLimits);
+                            WriteAxisLimits(writer, "angularLimits", joint.AngularLimits);
+                        }
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
@@ -423,6 +430,22 @@ internal static class SceneCanonicalJsonWriter
         WriteNumbersIfNotDefault(writer, "rotation", anchor.Rotation, DefaultRotation);
         writer.WriteEndObject();
     }
+
+        private static void WriteAxisLimits(Utf8JsonWriter writer, string name, IReadOnlyList<PhysicsAxisLimit>? limits)
+        {
+            if (limits is null) return;
+            writer.WritePropertyName(name);
+            writer.WriteStartArray();
+            foreach (var limit in limits)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("mode", EnumName(limit.Mode));
+                if (limit.Min is { } min) writer.WriteNumber("min", Normalize(min));
+                if (limit.Max is { } max) writer.WriteNumber("max", Normalize(max));
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
 
         private static void WriteNumbers(Utf8JsonWriter writer, string name, IReadOnlyList<double> values)
         {

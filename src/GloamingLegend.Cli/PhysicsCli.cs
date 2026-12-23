@@ -280,6 +280,7 @@ internal static class PhysicsCli
                     PhysicsJointKind.Point => new ReplayCommand(0, ReplayCommandKind.AddPointConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB),
                     PhysicsJointKind.Hinge => new ReplayCommand(0, ReplayCommandKind.AddHingeConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),
                     PhysicsJointKind.Slider => new ReplayCommand(0, ReplayCommandKind.AddSliderConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, Axis: axis, LimitMin: limitMin, LimitMax: limitMax),
+                    PhysicsJointKind.SixDof => new ReplayCommand(0, ReplayCommandKind.AddSixDofConstraint, bodyA, pointA, SecondBodyIndex: bodyB, SecondPoint: pointB, AxisX: joint.AxisX is null ? new Vec3(1f, 0f, 0f) : ToVec3(joint.AxisX), AxisY: joint.AxisY is null ? new Vec3(0f, 1f, 0f) : ToVec3(joint.AxisY), LinearLimits: ToSixDofLimits(joint.LinearLimits!), AngularLimits: ToSixDofLimits(joint.AngularLimits!)),
                     _ => throw new PhysicsException("PHY2002", $"Unknown physics joint kind '{joint.Kind}'."),
                 });
             }
@@ -313,6 +314,17 @@ internal static class PhysicsCli
     }
 
         private static Vec3 ToVec3(IReadOnlyList<double> values) => new((float)values[0], (float)values[1], (float)values[2]);
+
+        private static SixDofLimit[] ToSixDofLimits(IReadOnlyList<PhysicsAxisLimit> limits) => limits.Select(item => new SixDofLimit(
+            item.Mode switch
+            {
+                PhysicsAxisMode.Fixed => SixDofAxisMode.Fixed,
+                PhysicsAxisMode.Free => SixDofAxisMode.Free,
+                PhysicsAxisMode.Limited => SixDofAxisMode.Limited,
+                _ => throw new PhysicsException("PHY2002", $"Unknown physics axis mode '{item.Mode}'."),
+            },
+            item.Min is { } min ? (float)min : 0f,
+            item.Max is { } max ? (float)max : 0f)).ToArray();
 
         private static Vec3 ToVec3(IReadOnlyList<double> values, float defaultX, float defaultY, float defaultZ)
     {

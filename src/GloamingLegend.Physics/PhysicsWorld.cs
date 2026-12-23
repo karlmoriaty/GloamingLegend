@@ -40,6 +40,15 @@ public readonly record struct PhysicsTransform(Vec3 Position, Quat Rotation);
 
 public readonly record struct RayHit(float Distance, int BodyId);
 
+public enum SixDofAxisMode
+{
+    Fixed = 0,
+    Free = 1,
+    Limited = 2,
+}
+
+public readonly record struct SixDofLimit(SixDofAxisMode Mode, float Min = 0f, float Max = 0f);
+
 public sealed class PhysicsException : Exception
 {
     public PhysicsException(string code, string message) : base(message)
@@ -225,7 +234,80 @@ public sealed class PhysicsWorld : IDisposable
         return bodyId;
     }
 
-    public bool TryRemoveBody(int bodyId)
+        /// <summary>
+        /// Creates a 6DOF constraint between two bodies using one shared world-space frame (X/Y axes, Z = X cross Y).
+        /// Axis order is [translation X, Y, Z, rotation X, Y, Z]; fixed = locked at 0, free = unconstrained, limited = [Min, Max].
+        /// Returns a 1-based constraint id; the constraint is automatically dropped if either body is removed.
+        /// </summary>
+        public int AddSixDofConstraint(int bodyA, int bodyB, Vec3 worldPointA, Vec3 worldPointB, Vec3 axisX, Vec3 axisY, IReadOnlyList<SixDofLimit> linearLimits, IReadOnlyList<SixDofLimit> angularLimits)
+        {
+            var handle = RequireHandle();
+            if (bodyA == bodyB)
+            {
+                throw new PhysicsException("PHY1002", "SixDOF constraint requires two different bodies.");
+            }
+            if (!IsFinite(worldPointA) || !IsFinite(worldPointB) || !IsFinite(axisX) || !IsFinite(axisY))
+            {
+                throw new PhysicsException("PHY1002", "Constraint world points and frame axes must be finite.");
+            }
+            var xLengthSquared = axisX.X * axisX.X + axisX.Y * axisX.Y + axisX.Z * axisX.Z;
+            var yLengthSquared = axisY.X * axisY.X + axisY.Y * axisY.Y + axisY.Z * axisY.Z;
+            var crossX = axisX.Y * axisY.Z - axisX.Z * axisY.Y;
+            var crossY = axisX.Z * axisY.X - axisX.X * axisY.Z;
+            var crossZ = axisX.X * axisY.Y - axisX.Y * axisY.X;
+            if (xLengthSquared < 1e-12f || yLengthSquared < 1e-12f || crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-12f)
+            {
+                throw new PhysicsException("PHY1002", "SixDOF frame axes must be non-zero and non-collinear.");
+            }
+            if (linearLimits is null || angularLimits is null || linearLimits.Count != 3 || angularLimits.Count != 3)
+            {
+                throw new PhysicsException("PHY1002", "SixDOF constraint requires three linear limits and three angular limits.");
+            }
+            var modes = new int[6];
+            var minLimits = new float[6];
+            var maxLimits = new float[6];
+            for (var index = 0; index < 6; index++)
+            {
+                var limit = index < 3 ? linearLimits[index] : angularLimits[index - 3];
+                if (!Enum.IsDefined(limit.Mode))
+                {
+                    throw new PhysicsException("PHY1002", "SixDOF axis mode must be Fixed, Free or Limited.");
+                }
+                modes[index] = (int)limit.Mode;
+                if (limit.Mode != SixDofAxisMode.Limited)
+                {
+                    continue;
+                }
+                if (!float.IsFinite(limit.Min) || !float.IsFinite(limit.Max) || limit.Min > limit.Max)
+                {
+                    throw new PhysicsException("PHY1002", "SixDOF limited axes require finite Min <= Max.");
+                }
+                if (index >= 3 && (limit.Min < -MathF.PI - 1e-4f || limit.Max > MathF.PI + 1e-4f))
+                {
+                    throw new PhysicsException("PHY1002", "SixDOF angular limits must be within [-pi, pi].");
+                }
+                minLimits[index] = limit.Min;
+                maxLimits[index] = limit.Max;
+            }
+            var constraintId = PhysicsNative.gj_world_add_six_dof_constraint(
+                handle,
+                bodyA,
+                bodyB,
+                [worldPointA.X, worldPointA.Y, worldPointA.Z],
+                [worldPointB.X, worldPointB.Y, worldPointB.Z],
+                [axisX.X, axisX.Y, axisX.Z],
+                [axisY.X, axisY.Y, axisY.Z],
+                modes,
+                minLimits,
+                maxLimits);
+            if (constraintId < 1)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt constraint creation failed: {PhysicsNative.LastError()}");
+            }
+            return constraintId;
+        }
+
+        public bool TryRemoveBody(int bodyId)
     {
         var handle = RequireHandle();
         return PhysicsNative.gj_world_remove_body(handle, bodyId) == 1;
