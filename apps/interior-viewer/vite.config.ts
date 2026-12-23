@@ -11,6 +11,8 @@ export default defineConfig({
     dedupe: ["three"],
     alias: [
       { find: /^three$/, replacement: fileURLToPath(new URL("../../node_modules/three/build/three.module.js", import.meta.url)) },
+      { find: /^three\/webgpu$/, replacement: fileURLToPath(new URL("../../node_modules/three/build/three.webgpu.js", import.meta.url)) },
+      { find: /^three\/tsl$/, replacement: fileURLToPath(new URL("../../node_modules/three/build/three.tsl.js", import.meta.url)) },
       { find: /^three\/addons\/(.*)$/, replacement: fileURLToPath(new URL("../../node_modules/three/examples/jsm/$1", import.meta.url)) },
       { find: /^three\/examples\/(.*)$/, replacement: fileURLToPath(new URL("../../node_modules/three/examples/$1", import.meta.url)) },
       {
