@@ -30,6 +30,7 @@ import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
 import { attachSplatLayer, parseSplatQuery, type SplatLayerHandle } from "./splatLayer";
 import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
+import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
   { value: "high", label: "High", note: "DPR 2 · Shadows" },
@@ -112,9 +113,24 @@ interface PieStatus {
   message?: string;
 }
 
+interface XmasStatus {
+  status: "idle" | "starting" | "running" | "error";
+  stepIndex?: number;
+  elapsedSeconds?: number;
+  gifts?: number;
+  candies?: number;
+  candiesHit?: number;
+  burstCount?: number;
+  zeroGravity?: boolean;
+  wireframe?: boolean;
+  hudVisible?: boolean;
+  message?: string;
+}
+
 type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
   __gloamingPie?: PieStatus;
+  __gloamingXmas?: XmasStatus;
   __gloamingSplat?: { status: SplatStatus["state"]; url: string; splatCount?: number; message?: string };
   __gloamingViewport?: {
     loadState(state: unknown): void;
@@ -129,6 +145,7 @@ export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
   const experience = useRef<Experience | null>(null);
   const driftMode = new URLSearchParams(window.location.search).has("drift");
+  const demoMode = new URLSearchParams(window.location.search).get("demo") === "christmas";
   const embedMode = new URLSearchParams(window.location.search).get("embed") === "1";
   const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1" || embedMode;
   const postToHost = (payload: Record<string, unknown>) => {
@@ -171,6 +188,10 @@ export function App() {
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
+  const xmasRef = useRef<ChristmasDemoHandle | null>(null);
+  const xmasPollRef = useRef<number | null>(null);
+  const xmasHudVisibleRef = useRef(true);
+  const [xmasState, setXmasState] = useState<XmasStatus>({ status: "idle", hudVisible: true });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
@@ -209,6 +230,14 @@ export function App() {
     pieRef.current = null;
     setPieState({ status: "idle" });
     (window as GloamingWindow).__gloamingPie = { status: "idle" };
+    if (xmasPollRef.current !== null) {
+      window.clearInterval(xmasPollRef.current);
+      xmasPollRef.current = null;
+    }
+    xmasRef.current?.dispose();
+    xmasRef.current = null;
+    setXmasState({ status: "idle", hudVisible: xmasHudVisibleRef.current });
+    delete (window as GloamingWindow).__gloamingXmas;
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
     const backendPreference = readBackendPreference();
@@ -315,6 +344,13 @@ export function App() {
       pieRef.current?.dispose();
       pieRef.current = null;
       delete (window as GloamingWindow).__gloamingPie;
+      if (xmasPollRef.current !== null) {
+        window.clearInterval(xmasPollRef.current);
+        xmasPollRef.current = null;
+      }
+      xmasRef.current?.dispose();
+      xmasRef.current = null;
+      delete (window as GloamingWindow).__gloamingXmas;
       if ((window as GloamingWindow).__gloamingExperience === experience.current) {
         delete (window as GloamingWindow).__gloamingExperience;
       }
@@ -830,6 +866,108 @@ export function App() {
     };
   }, [ready, reloadKey, quality, cameraId]);
 
+  const publishXmas = () => {
+    const handle = xmasRef.current;
+    if (!handle) return;
+    const snapshot = handle.snapshot();
+    const next: XmasStatus = {
+      status: "running",
+      stepIndex: snapshot.stepIndex,
+      elapsedSeconds: snapshot.elapsedSeconds,
+      gifts: snapshot.gifts,
+      candies: snapshot.candies,
+      candiesHit: snapshot.candiesHit,
+      burstCount: snapshot.burstCount,
+      zeroGravity: snapshot.zeroGravity,
+      wireframe: snapshot.wireframe,
+      hudVisible: xmasHudVisibleRef.current,
+    };
+    (window as GloamingWindow).__gloamingXmas = next;
+    setXmasState(next);
+  };
+  const toggleXmasHud = () => {
+    xmasHudVisibleRef.current = !xmasHudVisibleRef.current;
+    setXmasState((previous) => ({ ...previous, hudVisible: xmasHudVisibleRef.current }));
+    const exposed = (window as GloamingWindow).__gloamingXmas;
+    if (exposed) (window as GloamingWindow).__gloamingXmas = { ...exposed, hudVisible: xmasHudVisibleRef.current };
+  };
+  const resetXmas = () => {
+    const handle = xmasRef.current;
+    if (!handle) return;
+    void handle.reset().then(() => publishXmas());
+  };
+
+  useEffect(() => {
+    if (!demoMode) return;
+    const instance = ready ? experience.current : null;
+    if (!instance) return;
+    let cancelled = false;
+    let attachedHandle: ChristmasDemoHandle | null = null;
+    xmasHudVisibleRef.current = true;
+    const starting: XmasStatus = { status: "starting", hudVisible: true };
+    setXmasState(starting);
+    (window as GloamingWindow).__gloamingXmas = starting;
+    void attachChristmasDemo(instance.scene)
+      .then((attached) => {
+        if (cancelled || experience.current !== instance) {
+          attached.dispose();
+          return;
+        }
+        attachedHandle = attached;
+        xmasRef.current = attached;
+        publishXmas();
+        xmasPollRef.current = window.setInterval(publishXmas, 150);
+      })
+      .catch((issue: unknown) => {
+        if (cancelled) return;
+        const message = issue instanceof Error ? issue.message : String(issue);
+        const failed: XmasStatus = { status: "error", message, hudVisible: xmasHudVisibleRef.current };
+        setXmasState(failed);
+        (window as GloamingWindow).__gloamingXmas = failed;
+      });
+    return () => {
+      cancelled = true;
+      if (xmasPollRef.current !== null) {
+        window.clearInterval(xmasPollRef.current);
+        xmasPollRef.current = null;
+      }
+      attachedHandle?.dispose();
+      if (xmasRef.current === attachedHandle) xmasRef.current = null;
+      delete (window as GloamingWindow).__gloamingXmas;
+    };
+  }, [demoMode, ready, reloadKey]);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const handle = xmasRef.current;
+      if (!handle) return;
+      const key = event.key.toLowerCase();
+      if (key === "b" || key === " ") {
+        event.preventDefault();
+        handle.burst();
+        publishXmas();
+      } else if (key === "g") {
+        handle.toggleZeroGravity();
+        publishXmas();
+      } else if (key === "e") {
+        handle.toggleWireframe();
+        publishXmas();
+      } else if (key === "h") {
+        event.preventDefault();
+        toggleXmasHud();
+      } else if (key === "r") {
+        event.preventDefault();
+        resetXmas();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [demoMode]);
+
   return (
     <div className={`app-shell${driftMode ? " drift-mode" : ""}${embedMode ? " embed-mode" : ""}`}>
       <aside className="inspector">
@@ -1077,6 +1215,33 @@ export function App() {
             {splatStatus.state === "ready" && `3DGS READY · ${splatStatus.count ?? 0} SPLATS`}
             {splatStatus.state === "error" && `3DGS ERROR · ${splatStatus.message ?? "load failed"}`}
           </div>
+        )}
+        {demoMode && xmasState.status !== "idle" && (
+          <section
+            className="xmas-hud"
+            data-testid="xmas-hud"
+            data-status={xmasState.status}
+            data-hidden={xmasState.hudVisible === false ? "true" : "false"}
+          >
+            <header>
+              <span>MERRY CHRISTMAS</span>
+              <span className="mono">JOLT WASM · M15 DEMO</span>
+            </header>
+            {xmasState.status === "running" && (
+              <p className="xmas-stats" data-testid="xmas-stats">
+                GIFTS {xmasState.gifts ?? 0} · CANDIES {xmasState.candiesHit ?? 0}/{xmasState.candies ?? 0} · BURSTS {xmasState.burstCount ?? 0} · T+{(xmasState.elapsedSeconds ?? 0).toFixed(1)}s
+                {xmasState.zeroGravity ? " · ZERO-G" : ""}
+                {xmasState.wireframe ? " · WIREFRAME" : ""}
+              </p>
+            )}
+            {xmasState.status === "error" && (
+              <p className="xmas-stats" data-testid="xmas-stats">DEMO ERROR · {xmasState.message ?? "failed"}</p>
+            )}
+            {xmasState.status === "starting" && (
+              <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
+            )}
+            <p className="xmas-keys">B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
+          </section>
         )}
         <div
           ref={canvasHost}
