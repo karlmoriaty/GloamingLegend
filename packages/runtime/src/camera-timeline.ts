@@ -343,6 +343,24 @@ export function upsertCameraKeyframe(
   return normalizeKeyframes(next);
 }
 
+/** Updates the easing of every keyframe within `tolerance` seconds of `time`, keeping pose/timing unchanged. */
+export function setCameraKeyframeEasing(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  easing: CameraEasing,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const matches = frames.filter((frame) => Math.abs(frame.time - time) <= tolerance);
+  if (matches.length === 0) throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+  return normalizeKeyframes(frames.map((frame) => (
+    Math.abs(frame.time - time) <= tolerance ? { ...frame, easing } : { ...frame }
+  )));
+}
+
 /** Removes the keyframe nearest to `time` when more than one keyframe remains; returns the untouched list otherwise. */
 export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number, tolerance = 0.02): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);

@@ -13,7 +13,9 @@ import {
   parseCameraTimelineDocument,
   removeCameraKeyframe,
   serializeCameraTimeline,
+  setCameraKeyframeEasing,
   upsertCameraKeyframe,
+  type CameraEasing,
   type BackendPreference,
   type CameraBookmark,
   type CameraPose,
@@ -191,6 +193,7 @@ export function App() {
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
+  const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineAnchorRef = useRef<CameraPose | null>(null);
   const timelinePresetRef = useRef<TimelinePresetValue>("orbit-cw");
@@ -235,6 +238,7 @@ export function App() {
     setTimelinePreset("orbit-cw");
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
     setTimelineNote(null);
+    setTimelineEasing("ease-in-out");
     if (piePollRef.current !== null) {
       window.clearInterval(piePollRef.current);
       piePollRef.current = null;
@@ -703,7 +707,7 @@ export function App() {
     if (!timeline || !instance) return;
     let frames;
     try {
-      frames = upsertCameraKeyframe(timeline.keyframes, timeline.time, instance.getCameraPose());
+      frames = upsertCameraKeyframe(timeline.keyframes, timeline.time, instance.getCameraPose(), { easing: timelineEasing });
     } catch {
       return;
     }
@@ -716,6 +720,28 @@ export function App() {
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
+    setTimelineNote(`KEY ${timelineEasing} · ${cursor.toFixed(2)}s`);
+  };
+  const applyTimelineEasing = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    let frames;
+    try {
+      frames = setCameraKeyframeEasing(timeline.keyframes, timeline.time, timelineEasing);
+    } catch {
+      setTimelineNote("NO KEY AT CURSOR");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setTimelineNote(`EASE ${timelineEasing} · ${cursor.toFixed(2)}s`);
   };
   const removeTimelineKeyAtCursor = () => {
     const timeline = timelineRef.current;
@@ -1313,6 +1339,22 @@ export function App() {
               DEL KEY
             </button>
             <span className="tool-readout">AT {timelineTime.toFixed(2)}s</span>
+          </div>
+          <div className="director-transport">
+            <select
+              className="select"
+              data-testid="timeline-easing"
+              value={timelineEasing}
+              disabled={!ready}
+              onChange={(event) => setTimelineEasing(event.target.value as CameraEasing)}
+              aria-label="Keyframe easing"
+            >
+              <option value="ease-in-out">Ease in-out</option>
+              <option value="linear">Linear</option>
+              <option value="ease-out">Ease out</option>
+              <option value="hold">Hold</option>
+            </select>
+            <button type="button" className="tool-button" data-testid="timeline-apply-easing" disabled={!ready} onClick={applyTimelineEasing}>APPLY EASE</button>
           </div>
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="timeline-export" disabled={!ready} onClick={exportTimeline}>EXPORT MOVE</button>

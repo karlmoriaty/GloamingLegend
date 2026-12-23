@@ -258,6 +258,38 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
   await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
 
+  // Per-keyframe easing editing: APPLY EASE retags the key at the cursor; SET KEY uses the selected easing.
+  await page.getByTestId("timeline-easing").selectOption("hold");
+  await page.getByTestId("timeline-apply-easing").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("EASE hold");
+  const holdExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const holdExport = await holdExportPromise;
+  const holdPath = await holdExport.path();
+  const holdDoc = JSON.parse(readFileSync(holdPath as string, "utf8"));
+  expect(holdDoc.keyframes[1].easing).toBe("hold");
+  await page.getByTestId("timeline-easing").selectOption("ease-out");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 1.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await page.getByTestId("timeline-add-key").click();
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("3");
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY ease-out");
+  const easedExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const easedExport = await easedExportPromise;
+  const easedPath = await easedExport.path();
+  const easedDoc = JSON.parse(readFileSync(easedPath as string, "utf8"));
+  expect(easedDoc.keyframes).toHaveLength(3);
+  expect(easedDoc.keyframes[1].time).toBeCloseTo(1.5, 5);
+  expect(easedDoc.keyframes[1].easing).toBe("ease-out");
+  await page.getByTestId("timeline-remove-key").click();
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+
   // Physics PIE: live Jolt WASM world steps in real time, burst/zero-G commands apply, stop cleans up meshes.
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
