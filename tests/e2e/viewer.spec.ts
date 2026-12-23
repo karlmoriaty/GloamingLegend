@@ -436,6 +436,28 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     const host = window as unknown as { __gloamingXmas?: { lightsOn?: boolean } };
     return host.__gloamingXmas?.lightsOn;
   })).toBe(true);
+
+  // T shakes the tree/bells and jolts gifts, M toggles the procedural Jingle Bells loop.
+  await page.keyboard.press("t");
+  await expect(stats).toContainText("BELLS 1");
+  await page.keyboard.press("t");
+  await expect(stats).toContainText("BELLS 2");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { bellsRung?: number } };
+    return host.__gloamingXmas?.bellsRung;
+  })).toBe(2);
+  await page.keyboard.press("m");
+  await expect(stats).toContainText("MUSIC");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean } };
+    return host.__gloamingXmas?.musicOn;
+  })).toBe(true);
+  await page.keyboard.press("m");
+  await expect(stats).not.toContainText("MUSIC");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean } };
+    return host.__gloamingXmas?.musicOn;
+  })).toBe(false);
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

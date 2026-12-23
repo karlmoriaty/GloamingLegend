@@ -52,6 +52,8 @@ export interface ChristmasDemoSnapshot {
   wireframe: boolean;
   paused: boolean;
   lightsOn: boolean;
+  musicOn: boolean;
+  bellsRung: number;
   /** Last object hit by a pointer pick, e.g. `gift-3` or `candy-7`, or null before the first pick. */
   lastHit: string | null;
 }
@@ -65,6 +67,9 @@ export interface ChristmasDemoHandle {
   toggleWireframe(): boolean;
   togglePaused(): boolean;
   toggleLights(): boolean;
+  toggleMusic(): boolean;
+  /** Shakes the tree/bells for 0.9s and gently jolts gifts/candies; returns the total bell-ring count. */
+  shakeTree(): number;
   reset(): Promise<void>;
   dispose(): void;
 }
@@ -74,12 +79,22 @@ interface VisualEntry {
   index: number;
 }
 
-function buildWorld(): { bodies: WasmReplayBody[]; visuals: VisualEntry[]; decorGroup: Group; lights: PointLight[] } {
+function buildWorld(): {
+  bodies: WasmReplayBody[];
+  visuals: VisualEntry[];
+  decorGroup: Group;
+  treeGroup: Group;
+  bellMeshes: Mesh[];
+  lights: PointLight[];
+} {
   const bodies: WasmReplayBody[] = [
     { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
   ];
   const visuals: VisualEntry[] = [];
   const decorGroup = new Group();
+  const treeGroup = new Group();
+  decorGroup.add(treeGroup);
+  const bellMeshes: Mesh[] = [];
   const lights: PointLight[] = [];
   const giftColors = [0xc0392b, 0x1e7a4b, 0xd4a017, 0xe9e2d0, 0x8e2f3c];
   for (let index = 0; index < XMAS_GIFT_COUNT; index += 1) {
@@ -156,7 +171,7 @@ function buildWorld(): { bodies: WasmReplayBody[]; visuals: VisualEntry[]; decor
   const treeX = -1.55;
   const treeZ = -0.45;
   const addDecor = (mesh: Mesh) => {
-    decorGroup.add(mesh);
+    treeGroup.add(mesh);
     return mesh;
   };
   const trunk = new Mesh(
@@ -209,6 +224,7 @@ function buildWorld(): { bodies: WasmReplayBody[]; visuals: VisualEntry[]; decor
     bell.position.set(x, y, z);
     bell.name = `xmas-bell-${index}`;
     addDecor(bell);
+    bellMeshes.push(bell);
   }
   // Candy bowl visual (the matching physics body is the static trigger above it).
   const bowl = new Mesh(
@@ -216,15 +232,22 @@ function buildWorld(): { bodies: WasmReplayBody[]; visuals: VisualEntry[]; decor
     new MeshStandardMaterial({ color: 0x9b2c2c, roughness: 0.35, metalness: 0.2 }),
   );
   bowl.position.set(BOWL_CENTER.x, 0.1, BOWL_CENTER.z);
-  addDecor(bowl);
+  decorGroup.add(bowl);
   // Warm fairy lights.
   for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {
     const light = new PointLight(color, intensity, 7, 2);
     light.position.set(x, y, z);
     lights.push(light);
   }
-  return { bodies, visuals, decorGroup, lights };
+  return { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights };
 }
+
+const JINGLE_MELODY = [
+  659.25, 659.25, 659.25, 0,
+  659.25, 659.25, 659.25, 0,
+  659.25, 783.99, 523.25, 587.25,
+  659.25, 0, 0, 0,
+] as const;
 
 function playChime(): void {
   try {
@@ -264,7 +287,7 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
-  const { bodies, visuals, decorGroup, lights } = buildWorld();
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights } = buildWorld();
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -287,9 +310,27 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let wireframe = false;
   let paused = false;
   let lightsOn = true;
+  let musicOn = false;
+  let bellsRung = 0;
+  let shakeRemaining = 0;
   let lastHit: string | null = null;
   let disposed = false;
   const baseLightIntensities = lights.map((light) => light.intensity);
+  let musicContext: AudioContext | null = null;
+  let musicTimer: number | null = null;
+  let musicStep = 0;
+  const stopMusic = () => {
+    musicOn = false;
+    if (musicTimer !== null) {
+      window.clearInterval(musicTimer);
+      musicTimer = null;
+    }
+    if (musicContext) {
+      const context = musicContext;
+      musicContext = null;
+      void context.close().catch(() => undefined);
+    }
+  };
   let resetting = false;
   const candiesHit = new Set<number>();
   let accumulator = 0;
@@ -300,6 +341,18 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     if (disposed) return;
     const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
+    if (shakeRemaining > 0) {
+      shakeRemaining = Math.max(0, shakeRemaining - delta);
+      const envelope = shakeRemaining / 0.9;
+      const elapsed = 0.9 - shakeRemaining;
+      treeGroup.rotation.z = Math.sin(elapsed * 26) * 0.055 * envelope;
+      bellMeshes.forEach((bell, index) => {
+        bell.rotation.z = Math.sin(elapsed * 30 + index * 0.8) * 0.35 * envelope;
+      });
+    } else if (treeGroup.rotation.z !== 0) {
+      treeGroup.rotation.z = 0;
+      for (const bell of bellMeshes) bell.rotation.z = 0;
+    }
     if (!resetting && !paused) {
       accumulator += delta;
       let stepped = 0;
@@ -340,6 +393,8 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         wireframe,
         paused,
         lightsOn,
+        musicOn,
+        bellsRung,
         lastHit,
       };
     },
@@ -426,6 +481,72 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       }
       return lightsOn;
     },
+    toggleMusic() {
+      if (disposed) return musicOn;
+      if (musicOn) {
+        stopMusic();
+        return false;
+      }
+      try {
+        const Ctor = window.AudioContext;
+        if (!Ctor) return false;
+        const context = new Ctor();
+        if (context.state === "suspended") void context.resume().catch(() => undefined);
+        musicContext = context;
+        musicOn = true;
+        musicStep = 0;
+        const tick = () => {
+          const ctx = musicContext;
+          if (!ctx) return;
+          const note = JINGLE_MELODY[musicStep % JINGLE_MELODY.length] ?? 0;
+          musicStep += 1;
+          if (note <= 0) return;
+          try {
+            const at = ctx.currentTime;
+            const oscillator = ctx.createOscillator();
+            const gain = ctx.createGain();
+            oscillator.type = "triangle";
+            oscillator.frequency.value = note;
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(0.045, at + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+            oscillator.connect(gain);
+            gain.connect(ctx.destination);
+            oscillator.start(at);
+            oscillator.stop(at + 0.26);
+          } catch {
+            // Optional audio enhancement; keep stepping silently on failure.
+          }
+        };
+        tick();
+        musicTimer = window.setInterval(tick, 240);
+      } catch {
+        musicOn = false;
+        musicContext = null;
+      }
+      return musicOn;
+    },
+    shakeTree() {
+      if (disposed || resetting) return bellsRung;
+      bellsRung += 1;
+      shakeRemaining = 0.9;
+      for (let index = GIFT_START; index < SENSOR_INDEX; index += 1) {
+        const isGift = index < CANDY_START;
+        const angle = index * 2.399963;
+        session.applyCommand({
+          step: 0,
+          kind: "setVelocity",
+          body: index,
+          value: {
+            x: Math.cos(angle) * (isGift ? 0.45 : 0.9),
+            y: isGift ? 0.8 : 2.2,
+            z: Math.sin(angle) * (isGift ? 0.45 : 0.9),
+          },
+        });
+      }
+      playChime();
+      return bellsRung;
+    },
     async reset() {
       if (disposed || resetting) return;
       resetting = true;
@@ -447,6 +568,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         burstCount = 0;
         zeroGravity = false;
         paused = false;
+        shakeRemaining = 0;
+        treeGroup.rotation.z = 0;
+        for (const bell of bellMeshes) bell.rotation.z = 0;
         lastHit = null;
         candiesHit.clear();
         accumulator = 0;
@@ -458,6 +582,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopMusic();
       if (raf !== null) window.cancelAnimationFrame(raf);
       raf = null;
       scene.remove(root);

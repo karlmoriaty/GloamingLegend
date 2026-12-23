@@ -128,6 +128,8 @@ interface XmasStatus {
   wireframe?: boolean;
   paused?: boolean;
   lightsOn?: boolean;
+  musicOn?: boolean;
+  bellsRung?: number;
   crouch?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
@@ -932,6 +934,8 @@ export function App() {
       wireframe: snapshot.wireframe,
       paused: snapshot.paused,
       lightsOn: snapshot.lightsOn,
+      musicOn: snapshot.musicOn,
+      bellsRung: snapshot.bellsRung,
       crouch: xmasCrouchRef.current,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
@@ -1050,6 +1054,14 @@ export function App() {
       } else if (key === "f") {
         event.preventDefault();
         handle.toggleLights();
+        publishXmas();
+      } else if (key === "m") {
+        event.preventDefault();
+        handle.toggleMusic();
+        publishXmas();
+      } else if (key === "t") {
+        event.preventDefault();
+        handle.shakeTree();
         publishXmas();
       } else if (key === "escape") {
         event.preventDefault();
@@ -1406,6 +1418,8 @@ export function App() {
                 {xmasState.wireframe ? " · WIREFRAME" : ""}
                 {xmasState.paused ? " · PAUSED" : ""}
                 {xmasState.lightsOn === false ? " · LIGHTS OFF" : ""}
+                {xmasState.musicOn ? " · MUSIC" : ""}
+                {xmasState.bellsRung ? ` · BELLS ${xmasState.bellsRung}` : ""}
                 {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
@@ -1416,7 +1430,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift or candy · B / SPACE burst · F lights · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift or candy · B / SPACE burst · T shake tree · F lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
