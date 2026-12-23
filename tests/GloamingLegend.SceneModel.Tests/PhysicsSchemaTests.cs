@@ -338,6 +338,64 @@ public sealed class PhysicsSchemaTests
         Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/joints/0/linearLimits/0/mode"));
     }
 
+    [Fact]
+    public void CollisionMatrixAndLayerRoundTripValidate()
+    {
+        var matrix = Enumerable.Repeat(4294967295L, 32).ToArray();
+        matrix[0] = 4294967293L;
+        matrix[1] = 4294967294L;
+        matrix[2] = 4294967291L;
+        var matrixJson = "[" + string.Join(",", matrix) + "]";
+        var json = $$"""{ "schemaVersion": 2, "id": "collision-layers", "name": "Collision Layers", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "dynamic", "collisionLayer": 2 } } ], "physics": { "collisionMatrix": {{matrixJson}} }, "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        Assert.Equal(32, scene.Physics!.CollisionMatrix!.Count);
+        Assert.Equal(4294967293L, scene.Physics!.CollisionMatrix![0]);
+        Assert.Equal(2, scene.Nodes[0].PhysicsBody!.CollisionLayer);
+
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var canonicalRoot = JsonNode.Parse(canonical)!;
+        Assert.Equal(32, canonicalRoot["physics"]!["collisionMatrix"]!.AsArray().Count);
+        Assert.Equal(4294967293L, canonicalRoot["physics"]!["collisionMatrix"]![0]!.GetValue<long>());
+        Assert.Equal(2, canonicalRoot["nodes"]![0]!["physicsBody"]!["collisionLayer"]!.GetValue<int>());
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        Assert.Equal(4294967294L, roundTrip.Physics!.CollisionMatrix![1]);
+        Assert.Equal(2, roundTrip.Nodes[0].PhysicsBody!.CollisionLayer);
+
+        var built = new SceneBuilder("collision-builder", "Collision Builder")
+            .Node("crate", "Crate", NodeKind.Mesh, node => node.Box().PhysicsBody(PhysicsMotionKind.Dynamic, 0.5, 0, 0.05, 0.05, 4))
+            .Physics(physics => physics.CollisionMatrix(matrix))
+            .Build();
+        Assert.Equal(4, built.Nodes[0].PhysicsBody!.CollisionLayer);
+        Assert.Equal(32, built.Physics!.CollisionMatrix!.Count);
+
+        SceneDocument Build(IReadOnlyList<long>? masks, int layer = 0) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "collision-invalid",
+            Name = "Collision Invalid",
+            Nodes = [new SceneNode { Id = "crate", Name = "Crate", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, CollisionLayer = layer } }],
+            Physics = new PhysicsSettings { CollisionMatrix = masks },
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        static bool Has(IReadOnlyList<SceneDiagnostic> diagnostics, string code, string path) => diagnostics.Any(item => item.Code == code && item.Path == path);
+
+        Assert.True(Has(SceneValidator.Validate(Build(matrix.Take(31).ToArray())).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/collisionMatrix"));
+        var asymmetric = Enumerable.Repeat(4294967295L, 32).ToArray();
+        asymmetric[0] = 4294967293L;
+        Assert.True(Has(SceneValidator.Validate(Build(asymmetric)).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/collisionMatrix/0"));
+        var outOfRange = Enumerable.Repeat(4294967295L, 32).ToArray();
+        outOfRange[5] = 4294967296L;
+        Assert.True(Has(SceneValidator.Validate(Build(outOfRange)).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/collisionMatrix/5"));
+        Assert.True(Has(SceneValidator.Validate(Build(null, 32)).Diagnostics, DiagnosticCodes.InvalidPhysics, "/nodes/0/physicsBody/collisionLayer"));
+        Assert.True(Has(SceneValidator.Validate(Build(null, -1)).Diagnostics, DiagnosticCodes.InvalidPhysics, "/nodes/0/physicsBody/collisionLayer"));
+
+        const string nullJson = """{ "schemaVersion": 2, "id": "collision-null", "name": "Collision Null", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "dynamic", "collisionLayer": null } } ], "physics": { "collisionMatrix": [ null ] }, "materials": [], "environment": {} }""";
+        var nullException = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(nullJson));
+        Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/nodes/0/physicsBody/collisionLayer"));
+        Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/collisionMatrix/0"));
+    }
+
     [Theory]
     [InlineData("\"physics\": null", "/physics")]
     [InlineData("\"physics\": { \"gravity\": null }", "/physics/gravity")]

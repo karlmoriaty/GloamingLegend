@@ -383,6 +383,49 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsCollisionMatrixAndLayers()
+    {
+        var matrix = Enumerable.Repeat(4294967295L, 32).ToArray();
+        matrix[0] = 4294967293L;
+        matrix[1] = 4294967294L;
+        var matrixJson = "[" + string.Join(",", matrix) + "]";
+        var layeredScene = $$"""
+        {
+          "schemaVersion": 2, "id": "collision-scene", "name": "Collision Scene",
+          "nodes": [
+            { "id": "floor", "name": "Floor", "kind": "mesh", "geometry": { "kind": "box", "size": [10, 1, 10] }, "transform": { "translation": [0, -0.5, 0] }, "physicsBody": { "motion": "static", "collisionLayer": 0 } },
+            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "transform": { "translation": [0, 2, 0] }, "physicsBody": { "motion": "dynamic", "collisionLayer": 1 } }
+          ],
+          "physics": { "collisionMatrix": {{matrixJson}} },
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("collision.scene.json", layeredScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "collision-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "10", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        Assert.Equal(2, JsonNode.Parse(emit.Stdout)!["replayBodies"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.NotNull(definition.CollisionMatrix);
+        Assert.Equal(32, definition.CollisionMatrix!.Length);
+        Assert.Equal(4294967293L, definition.CollisionMatrix[0]);
+        Assert.Equal(4294967294L, definition.CollisionMatrix[1]);
+        Assert.Equal(0, definition.Bodies[0].CollisionLayer);
+        Assert.Equal(1, definition.Bodies[1].CollisionLayer);
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!;
+        Assert.Equal(4294967293L, replayJson["collisionMatrix"]![0]!.GetValue<long>());
+        Assert.Equal(1, replayJson["bodies"]![1]!["collisionLayer"]!.GetValue<int>());
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

@@ -89,7 +89,13 @@ internal static class PhysicsNative
     internal static extern void gj_world_step(IntPtr world, float deltaTime);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int gj_world_add_body(IntPtr world, int shape, float[] shapeParams, int motion, float[] position, float[] rotation, float friction, float restitution);
+    internal static extern int gj_world_add_body(IntPtr world, int shape, float[] shapeParams, int motion, float[] position, float[] rotation, float friction, float restitution, int collisionLayer);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_reset_collision_groups(IntPtr world);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_set_collision_group(IntPtr world, int layerA, int layerB, int collide);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_remove_body(IntPtr world, int bodyId);

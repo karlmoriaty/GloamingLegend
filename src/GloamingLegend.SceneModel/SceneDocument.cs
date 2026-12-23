@@ -126,6 +126,7 @@ public sealed class PhysicsSettings
 {
     public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
     public double FixedDeltaSeconds { get; set; } = 1.0 / 60.0;
+    public IReadOnlyList<long>? CollisionMatrix { get; set; }
     public IReadOnlyList<PhysicsJointSettings> Joints { get; set; } = [];
 }
 
@@ -168,6 +169,7 @@ public sealed class PhysicsBodySettings
     public double Restitution { get; set; }
     public double LinearDamping { get; set; } = 0.05;
     public double AngularDamping { get; set; } = 0.05;
+    public int CollisionLayer { get; set; }
 }
 
 public sealed class PostSettings

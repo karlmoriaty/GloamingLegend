@@ -63,6 +63,13 @@ internal static class SceneCanonicalJsonWriter
             }
             writer.WriteEndArray();
                 writer.WriteNumber("fixedDeltaSeconds", Normalize(physics.FixedDeltaSeconds));
+                if (physics.CollisionMatrix is { } collisionMatrix)
+                {
+                    writer.WritePropertyName("collisionMatrix");
+                    writer.WriteStartArray();
+                    foreach (var mask in collisionMatrix) writer.WriteNumberValue(mask);
+                    writer.WriteEndArray();
+                }
                 if (physics.Joints.Count > 0)
                 {
                     writer.WritePropertyName("joints");
@@ -170,6 +177,10 @@ internal static class SceneCanonicalJsonWriter
                     if (physicsBody.AngularDamping != 0.05)
                     {
                         writer.WriteNumber("angularDamping", Normalize(physicsBody.AngularDamping));
+                    }
+                    if (physicsBody.CollisionLayer != 0)
+                    {
+                        writer.WriteNumber("collisionLayer", physicsBody.CollisionLayer);
                     }
                     writer.WriteEndObject();
         }

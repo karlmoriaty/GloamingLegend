@@ -171,62 +171,92 @@ public sealed class PhysicsWorld : IDisposable
         PhysicsNative.gj_world_step(handle, deltaSeconds);
     }
 
-    public int AddBox(Vec3 halfExtents, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f)
-    {
-        if (!(halfExtents.X > 0f) || !(halfExtents.Y > 0f) || !(halfExtents.Z > 0f) || !IsFinite(halfExtents))
+        public int AddBox(Vec3 halfExtents, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
         {
-            throw new PhysicsException("PHY1002", "Box half extents must be positive and finite.");
+            if (!(halfExtents.X > 0f) || !(halfExtents.Y > 0f) || !(halfExtents.Z > 0f) || !IsFinite(halfExtents))
+            {
+                throw new PhysicsException("PHY1002", "Box half extents must be positive and finite.");
+            }
+            return AddBody(PhysicsShapeKind.Box, [halfExtents.X, halfExtents.Y, halfExtents.Z], motion, position, rotation, friction, restitution, collisionLayer);
         }
-        return AddBody(PhysicsShapeKind.Box, [halfExtents.X, halfExtents.Y, halfExtents.Z], motion, position, rotation, friction, restitution);
-    }
 
-    public int AddSphere(float radius, PhysicsMotionType motion, Vec3 position, float friction = 0.5f, float restitution = 0f)
-    {
-        if (!(radius > 0f) || !float.IsFinite(radius))
+        public int AddSphere(float radius, PhysicsMotionType motion, Vec3 position, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
         {
-            throw new PhysicsException("PHY1002", "Sphere radius must be positive and finite.");
+            if (!(radius > 0f) || !float.IsFinite(radius))
+            {
+                throw new PhysicsException("PHY1002", "Sphere radius must be positive and finite.");
+            }
+            return AddBody(PhysicsShapeKind.Sphere, [radius, 0f, 0f], motion, position, Quat.Identity, friction, restitution, collisionLayer);
         }
-        return AddBody(PhysicsShapeKind.Sphere, [radius, 0f, 0f], motion, position, Quat.Identity, friction, restitution);
-    }
 
-    public int AddCapsule(float radius, float cylinderHalfHeight, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f)
-    {
-        if (!(radius > 0f) || !(cylinderHalfHeight > 0f) || !float.IsFinite(radius) || !float.IsFinite(cylinderHalfHeight))
+        public int AddCapsule(float radius, float cylinderHalfHeight, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
         {
-            throw new PhysicsException("PHY1002", "Capsule radius and cylinder half height must be positive and finite.");
+            if (!(radius > 0f) || !(cylinderHalfHeight > 0f) || !float.IsFinite(radius) || !float.IsFinite(cylinderHalfHeight))
+            {
+                throw new PhysicsException("PHY1002", "Capsule radius and cylinder half height must be positive and finite.");
+            }
+            return AddBody(PhysicsShapeKind.Capsule, [radius, cylinderHalfHeight, 0f], motion, position, rotation, friction, restitution, collisionLayer);
         }
-        return AddBody(PhysicsShapeKind.Capsule, [radius, cylinderHalfHeight, 0f], motion, position, rotation, friction, restitution);
-    }
 
-    /// <summary>Adds an infinite static ground plane at the given height (normal +Y).</summary>
-    public int AddGround(float height = 0f)
-    {
-        if (!float.IsFinite(height))
+        /// <summary>Adds an infinite static ground plane at the given height (normal +Y).</summary>
+        public int AddGround(float height = 0f, int collisionLayer = 0)
         {
-            throw new PhysicsException("PHY1002", "Ground height must be finite.");
+            if (!float.IsFinite(height))
+            {
+                throw new PhysicsException("PHY1002", "Ground height must be finite.");
+            }
+            return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f, collisionLayer);
         }
-        return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f);
-    }
 
-    private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution)
-    {
+        /// <summary>Resets the 32x32 collision layer matrix so every pair collides (default).</summary>
+        public void ResetCollisionGroups()
+        {
+            var handle = RequireHandle();
+            if (PhysicsNative.gj_world_reset_collision_groups(handle) != 1)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt collision group reset failed: {PhysicsNative.LastError()}");
+            }
+        }
+
+        /// <summary>
+        /// Allows or disables collisions between two collision layers (0..31). Both layers must allow each other for a pair to collide.
+        /// </summary>
+        public void SetCollisionGroup(int layerA, int layerB, bool collide)
+        {
+            var handle = RequireHandle();
+            if (layerA < 0 || layerA > 31 || layerB < 0 || layerB > 31)
+            {
+                throw new PhysicsException("PHY1002", "Collision layers must be within 0..31.");
+            }
+            if (PhysicsNative.gj_world_set_collision_group(handle, layerA, layerB, collide ? 1 : 0) != 1)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt collision group update failed: {PhysicsNative.LastError()}");
+            }
+        }
+
+        private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution, int collisionLayer)
+        {
         var handle = RequireHandle();
         if (!IsFinite(position))
         {
             throw new PhysicsException("PHY1002", "Body position must be finite.");
         }
-        if (!float.IsFinite(friction) || friction < 0f || !float.IsFinite(restitution) || restitution < 0f || restitution > 1f)
-        {
-            throw new PhysicsException("PHY1002", "Friction must be >= 0 and restitution within [0, 1].");
-        }
-        float[] rotationArray = IsIdentity(rotation) ? [0f, 0f, 0f, 1f] : [rotation.X, rotation.Y, rotation.Z, rotation.W];
-        if (!IsFinite(rotation))
-        {
-            throw new PhysicsException("PHY1002", "Body rotation must be finite.");
-        }
-        var padded = new float[MaxShapeParams];
-        Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
-        var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution);
+            if (!float.IsFinite(friction) || friction < 0f || !float.IsFinite(restitution) || restitution < 0f || restitution > 1f)
+            {
+                throw new PhysicsException("PHY1002", "Friction must be >= 0 and restitution within [0, 1].");
+            }
+            if (collisionLayer < 0 || collisionLayer > 31)
+            {
+                throw new PhysicsException("PHY1002", "Collision layer must be within 0..31.");
+            }
+            float[] rotationArray = IsIdentity(rotation) ? [0f, 0f, 0f, 1f] : [rotation.X, rotation.Y, rotation.Z, rotation.W];
+            if (!IsFinite(rotation))
+            {
+                throw new PhysicsException("PHY1002", "Body rotation must be finite.");
+            }
+            var padded = new float[MaxShapeParams];
+            Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
+            var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution, collisionLayer);
         if (bodyId < 0)
         {
             throw new PhysicsException("PHY1001", $"Jolt body creation failed: {PhysicsNative.LastError()}");

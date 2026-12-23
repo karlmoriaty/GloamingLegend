@@ -89,6 +89,12 @@ public sealed class PhysicsBuilder
             Value.Joints = [.. Value.Joints, joint];
             return this;
         }
+
+        public PhysicsBuilder CollisionMatrix(IReadOnlyList<long> matrix)
+        {
+            Value.CollisionMatrix = matrix;
+            return this;
+        }
     }
 
 public sealed class EnvironmentBuilder
@@ -168,9 +174,9 @@ public sealed class NodeBuilder
     public NodeBuilder Scale(double x, double y, double z) { Value.Transform.Scale = [x, y, z]; return this; }
     public NodeBuilder UniformScale(double value) => Scale(value, value, value);
 
-        public NodeBuilder PhysicsBody(PhysicsMotionKind motion, double friction = 0.5, double restitution = 0, double linearDamping = 0.05, double angularDamping = 0.05)
+        public NodeBuilder PhysicsBody(PhysicsMotionKind motion, double friction = 0.5, double restitution = 0, double linearDamping = 0.05, double angularDamping = 0.05, int collisionLayer = 0)
         {
-            Value.PhysicsBody = new PhysicsBodySettings { Motion = motion, Friction = friction, Restitution = restitution, LinearDamping = linearDamping, AngularDamping = angularDamping };
+            Value.PhysicsBody = new PhysicsBodySettings { Motion = motion, Friction = friction, Restitution = restitution, LinearDamping = linearDamping, AngularDamping = angularDamping, CollisionLayer = collisionLayer };
             return this;
         }
 

@@ -45,9 +45,9 @@ using namespace JPH;
 
 namespace {
 
-constexpr ObjectLayer kLayerNonMoving = 0;
-constexpr ObjectLayer kLayerMoving = 1;
-constexpr uint kNumLayers = 2;
+constexpr uint32_t kCollisionLayerCount = 32;
+constexpr ObjectLayer kLayerNonMovingBase = 32;
+constexpr uint32_t kObjectLayerCount = kCollisionLayerCount * 2;
 constexpr uint kMaxBodies = 4096;
 constexpr uint kMaxBodyPairs = 8192;
 constexpr uint kMaxContactConstraints = 4096;
@@ -73,38 +73,63 @@ void trace_silent(const char *, ...) {}
 std::once_flag g_register_once;
 
 struct BroadPhaseTable final : public BroadPhaseLayerInterface {
-    BroadPhaseLayer mObjectToBroadPhase[kNumLayers];
-    BroadPhaseTable() {
-        mObjectToBroadPhase[kLayerNonMoving] = BroadPhaseLayer(0);
-        mObjectToBroadPhase[kLayerMoving] = BroadPhaseLayer(1);
-    }
-    uint GetNumBroadPhaseLayers() const override { return 2; }
-    BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer inLayer) const override { return mObjectToBroadPhase[inLayer]; }
+	BroadPhaseLayer mObjectToBroadPhase[kObjectLayerCount];
+	BroadPhaseTable() {
+		for (uint32_t layer = 0; layer < kObjectLayerCount; ++layer) {
+			mObjectToBroadPhase[layer] = BroadPhaseLayer(layer >= kLayerNonMovingBase ? 0 : 1);
+		}
+	}
+	uint GetNumBroadPhaseLayers() const override { return 2; }
+	BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer inLayer) const override { return mObjectToBroadPhase[inLayer]; }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-    const char *GetBroadPhaseLayerName(BroadPhaseLayer inLayer) const override {
-        return ((BroadPhaseLayer::Type)inLayer) == 0 ? "NON_MOVING" : "MOVING";
-    }
+	const char *GetBroadPhaseLayerName(BroadPhaseLayer inLayer) const override {
+		return ((BroadPhaseLayer::Type)inLayer) == 0 ? "NON_MOVING" : "MOVING";
+	}
 #endif
 };
 
 struct ObjectVsBroadPhaseFilter final : public ObjectVsBroadPhaseLayerFilter {
-    bool ShouldCollide(ObjectLayer inLayer1, BroadPhaseLayer inLayer2) const override {
-        if (inLayer1 == kLayerNonMoving) return ((BroadPhaseLayer::Type)inLayer2) == 1;
-        return true;
-    }
+	bool ShouldCollide(ObjectLayer inLayer1, BroadPhaseLayer inLayer2) const override {
+		if (inLayer1 >= kLayerNonMovingBase) return ((BroadPhaseLayer::Type)inLayer2) == 1;
+		return true;
+	}
+};
+
+struct CollisionMasks {
+	uint32_t mMasks[kCollisionLayerCount];
+	CollisionMasks() { Reset(); }
+	void Reset() {
+		for (uint32_t index = 0; index < kCollisionLayerCount; ++index) mMasks[index] = 0xFFFFFFFFu;
+	}
+	void Set(uint32_t inLayerA, uint32_t inLayerB, bool inCollide) {
+		if (inCollide) {
+			mMasks[inLayerA] |= (1u << inLayerB);
+			mMasks[inLayerB] |= (1u << inLayerA);
+		} else {
+			mMasks[inLayerA] &= ~(1u << inLayerB);
+			mMasks[inLayerB] &= ~(1u << inLayerA);
+		}
+	}
+	bool CanCollide(uint32_t inLayerA, uint32_t inLayerB) const {
+		return ((mMasks[inLayerA] >> inLayerB) & 1u) != 0 && ((mMasks[inLayerB] >> inLayerA) & 1u) != 0;
+	}
 };
 
 struct ObjectPairFilter final : public ObjectLayerPairFilter {
-    bool ShouldCollide(ObjectLayer inLayer1, ObjectLayer inLayer2) const override {
-        if (inLayer1 == kLayerNonMoving) return inLayer2 == kLayerMoving;
-        return true;
-    }
+	const CollisionMasks *mMasks;
+	explicit ObjectPairFilter(const CollisionMasks *inMasks) : mMasks(inMasks) {}
+	bool ShouldCollide(ObjectLayer inLayer1, ObjectLayer inLayer2) const override {
+		return mMasks->CanCollide(inLayer1 & (kCollisionLayerCount - 1), inLayer2 & (kCollisionLayerCount - 1));
+	}
 };
 
 struct RayLayerMaskFilter final : public ObjectLayerFilter {
-    uint32_t mMask;
-    explicit RayLayerMaskFilter(uint32_t inMask) : mMask(inMask) {}
-    bool ShouldCollide(ObjectLayer inLayer) const override { return (mMask & (1u << inLayer)) != 0; }
+	uint32_t mMask;
+	explicit RayLayerMaskFilter(uint32_t inMask) : mMask(inMask) {}
+	bool ShouldCollide(ObjectLayer inLayer) const override {
+		if (inLayer >= kLayerNonMovingBase) return (mMask & 1u) != 0;
+		return (mMask & 2u) != 0;
+	}
 };
 
 struct ConstraintEntry {
@@ -116,17 +141,18 @@ struct ConstraintEntry {
 struct World {
     TempAllocatorImpl mTemp;
     JobSystemSingleThreaded mJobs;
-    BroadPhaseTable mBroadPhase;
-    ObjectVsBroadPhaseFilter mObjectVsBroadPhase;
-    ObjectPairFilter mObjectPair;
-    PhysicsSystem mPhysics;
-    std::vector<ConstraintEntry> mConstraints;
+	BroadPhaseTable mBroadPhase;
+	ObjectVsBroadPhaseFilter mObjectVsBroadPhase;
+	CollisionMasks mCollisionMasks;
+	ObjectPairFilter mObjectPair;
+	PhysicsSystem mPhysics;
+	std::vector<ConstraintEntry> mConstraints;
 
-    World(float inGx, float inGy, float inGz)
-        : mTemp(16 * 1024 * 1024), mJobs(1024) {
-        mPhysics.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, mBroadPhase, mObjectVsBroadPhase, mObjectPair);
-        mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
-    }
+	World(float inGx, float inGy, float inGz)
+		: mTemp(16 * 1024 * 1024), mJobs(1024), mObjectPair(&mCollisionMasks) {
+		mPhysics.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, mBroadPhase, mObjectVsBroadPhase, mObjectPair);
+		mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
+	}
 
     void removeConstraintsForBody(uint32 inBodyId) {
         for (ConstraintEntry &entry : mConstraints) {
@@ -228,13 +254,45 @@ GJ_EXPORT void gj_world_step(void *inWorld, float inDeltaTime) {
     world->mPhysics.Update(inDeltaTime, 1, &world->mTemp, &world->mJobs);
 }
 
-GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float *inParams, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution) {
+GJ_EXPORT int32_t gj_world_reset_collision_groups(void *inWorld) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	world->mCollisionMasks.Reset();
+	BodyIDVector ids;
+	world->mPhysics.GetBodies(ids);
+	if (!ids.empty()) {
+		world->mPhysics.GetBodyInterface().ActivateBodies(ids.data(), static_cast<int>(ids.size()));
+	}
+	return 1;
+}
+
+GJ_EXPORT int32_t gj_world_set_collision_group(void *inWorld, int32_t inLayerA, int32_t inLayerB, int32_t inCollide) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (inLayerA < 0 || inLayerA >= static_cast<int32_t>(kCollisionLayerCount) || inLayerB < 0 || inLayerB >= static_cast<int32_t>(kCollisionLayerCount)) {
+		set_error("collision layer must be within 0..31");
+		return 0;
+	}
+	world->mCollisionMasks.Set(static_cast<uint32_t>(inLayerA), static_cast<uint32_t>(inLayerB), inCollide != 0);
+	BodyIDVector ids;
+	world->mPhysics.GetBodies(ids);
+	if (!ids.empty()) {
+		world->mPhysics.GetBodyInterface().ActivateBodies(ids.data(), static_cast<int>(ids.size()));
+	}
+	return 1;
+}
+
+GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float *inParams, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer) {
     World *world = static_cast<World *>(inWorld);
-    if (!valid_world(world)) return -1;
-    if (inParams == nullptr || inPosition == nullptr) {
-        set_error("shape params and position are required");
-        return -1;
-    }
+	if (!valid_world(world)) return -1;
+	if (inCollisionLayer < 0 || inCollisionLayer >= static_cast<int32_t>(kCollisionLayerCount)) {
+		set_error("collision layer must be within 0..31");
+		return -1;
+	}
+	if (inParams == nullptr || inPosition == nullptr) {
+		set_error("shape params and position are required");
+		return -1;
+	}
     for (int index = 0; index < 3; ++index) {
         if (!std::isfinite(inPosition[index])) {
             set_error("body position must be finite");
@@ -287,17 +345,17 @@ GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float 
         set_error("shape creation failed: %s", result.GetError().c_str());
         return -1;
     }
-    EMotionType motion = EMotionType::Static;
-    ObjectLayer layer = kLayerNonMoving;
-    if (inShape == kShapePlane || inMotion == kMotionStatic) {
-        motion = EMotionType::Static;
-    } else if (inMotion == kMotionDynamic) {
-        motion = EMotionType::Dynamic;
-        layer = kLayerMoving;
-    } else if (inMotion == kMotionKinematic) {
-        motion = EMotionType::Kinematic;
-        layer = kLayerMoving;
-    } else {
+	EMotionType motion = EMotionType::Static;
+	ObjectLayer layer = static_cast<ObjectLayer>(kLayerNonMovingBase + static_cast<ObjectLayer>(inCollisionLayer));
+	if (inShape == kShapePlane || inMotion == kMotionStatic) {
+		motion = EMotionType::Static;
+	} else if (inMotion == kMotionDynamic) {
+		motion = EMotionType::Dynamic;
+		layer = static_cast<ObjectLayer>(inCollisionLayer);
+	} else if (inMotion == kMotionKinematic) {
+		motion = EMotionType::Kinematic;
+		layer = static_cast<ObjectLayer>(inCollisionLayer);
+	} else {
         set_error("unknown motion type %d", inMotion);
         return -1;
     }

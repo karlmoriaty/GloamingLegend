@@ -149,6 +149,7 @@ export interface PhysicsBody {
   restitution?: number;
   linearDamping?: number;
   angularDamping?: number;
+  collisionLayer?: number;
 }
 export interface Anchor {
   name: Id;
@@ -213,6 +214,44 @@ export interface Physics {
    */
   gravity?: [number, number, number];
   fixedDeltaSeconds?: number;
+  /**
+   * @minItems 32
+   * @maxItems 32
+   */
+  collisionMatrix?: [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number
+  ];
   joints?: PhysicsJoint[];
 }
 export interface PhysicsJoint {

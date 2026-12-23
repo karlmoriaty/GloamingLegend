@@ -83,6 +83,19 @@ internal static class SceneJsonShapeValidator
             RejectNull(physics, "gravity", "/physics", diagnostics);
             RejectNull(physics, "fixedDeltaSeconds", "/physics", diagnostics);
             RejectNull(physics, "joints", "/physics", diagnostics);
+            RejectNull(physics, "collisionMatrix", "/physics", diagnostics);
+            if (physics.ValueKind == JsonValueKind.Object && physics.TryGetProperty("collisionMatrix", out var collisionMatrix) && collisionMatrix.ValueKind == JsonValueKind.Array)
+            {
+                var matrixIndex = 0;
+                foreach (var mask in collisionMatrix.EnumerateArray())
+                {
+                    if (mask.ValueKind == JsonValueKind.Null)
+                    {
+                        Error($"/physics/collisionMatrix/{matrixIndex}", "Field 'collisionMatrix' entries cannot be null.", diagnostics);
+                    }
+                    matrixIndex++;
+                }
+            }
             if (physics.ValueKind == JsonValueKind.Object && physics.TryGetProperty("joints", out var joints) && joints.ValueKind == JsonValueKind.Array)
             {
                 var jointIndex = 0;
@@ -182,6 +195,7 @@ internal static class SceneJsonShapeValidator
             RejectNull(physicsBody, "restitution", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "linearDamping", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "angularDamping", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "collisionLayer", path + "/physicsBody", diagnostics);
         }
 
         if (node.TryGetProperty("transform", out var transform))

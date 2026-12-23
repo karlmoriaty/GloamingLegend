@@ -52,6 +52,7 @@ internal static class SceneModelCloner
             {
                 Gravity = ReadOnlyNumbers(source.Physics.Gravity),
                 FixedDeltaSeconds = source.Physics.FixedDeltaSeconds,
+                CollisionMatrix = source.Physics.CollisionMatrix?.ToList().AsReadOnly(),
                 Joints = source.Physics.Joints.Select(joint => new PhysicsJointSettings
                 {
                     Id = joint.Id,
@@ -149,6 +150,7 @@ internal static class SceneModelCloner
             Restitution = source.PhysicsBody.Restitution,
             LinearDamping = source.PhysicsBody.LinearDamping,
             AngularDamping = source.PhysicsBody.AngularDamping,
+            CollisionLayer = source.PhysicsBody.CollisionLayer,
         },
             Tags = source.Tags.ToList().AsReadOnly(),
             Opaque = source.Opaque,
