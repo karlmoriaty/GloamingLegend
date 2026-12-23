@@ -70,6 +70,20 @@ internal static class SceneCanonicalJsonWriter
                     foreach (var mask in collisionMatrix) writer.WriteNumberValue(mask);
                     writer.WriteEndArray();
                 }
+                if (physics.Solver is { } solver)
+                {
+                    writer.WritePropertyName("solver");
+                    writer.WriteStartObject();
+                    writer.WriteNumber("velocitySteps", solver.VelocitySteps);
+                    writer.WriteNumber("positionSteps", solver.PositionSteps);
+                    writer.WriteNumber("baumgarte", Normalize(solver.Baumgarte));
+                    writer.WriteNumber("speculativeContactDistance", Normalize(solver.SpeculativeContactDistance));
+                    writer.WriteNumber("penetrationSlop", Normalize(solver.PenetrationSlop));
+                    writer.WriteNumber("minVelocityForRestitution", Normalize(solver.MinVelocityForRestitution));
+                    writer.WriteNumber("timeBeforeSleep", Normalize(solver.TimeBeforeSleep));
+                    writer.WriteNumber("pointVelocitySleepThreshold", Normalize(solver.PointVelocitySleepThreshold));
+                    writer.WriteEndObject();
+                }
                 if (physics.Joints.Count > 0)
                 {
                     writer.WritePropertyName("joints");

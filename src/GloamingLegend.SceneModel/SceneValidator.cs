@@ -448,6 +448,7 @@ public static class SceneValidator
                 Error(DiagnosticCodes.InvalidPhysics, "/physics/fixedDeltaSeconds", "Physics fixedDeltaSeconds must be within 0.001 and 0.25.");
             }
             ValidateCollisionMatrix(physics.CollisionMatrix);
+            ValidateSolverSettings(physics.Solver);
             var nodeIds = scene.Nodes.Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
             var jointIds = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < physics.Joints.Count; index++)
@@ -484,6 +485,19 @@ public static class SceneValidator
                     }
                 }
             }
+        }
+
+        private void ValidateSolverSettings(PhysicsSolverSettings? solver)
+        {
+            if (solver is null) return;
+            if (solver.VelocitySteps < 1 || solver.VelocitySteps > 64) Error(DiagnosticCodes.InvalidPhysics, "/physics/solver/velocitySteps", "Solver velocitySteps must be within 1..64.");
+            if (solver.PositionSteps < 0 || solver.PositionSteps > 32) Error(DiagnosticCodes.InvalidPhysics, "/physics/solver/positionSteps", "Solver positionSteps must be within 0..32.");
+            ValidateRange(solver.Baumgarte, "/physics/solver/baumgarte", DiagnosticCodes.InvalidPhysics, 0, 1);
+            ValidateRange(solver.SpeculativeContactDistance, "/physics/solver/speculativeContactDistance", DiagnosticCodes.InvalidPhysics, 0, 1);
+            ValidateRange(solver.PenetrationSlop, "/physics/solver/penetrationSlop", DiagnosticCodes.InvalidPhysics, 0, 1);
+            ValidateRange(solver.MinVelocityForRestitution, "/physics/solver/minVelocityForRestitution", DiagnosticCodes.InvalidPhysics, 0, 100);
+            ValidateRange(solver.TimeBeforeSleep, "/physics/solver/timeBeforeSleep", DiagnosticCodes.InvalidPhysics, 0, 60);
+            ValidateRange(solver.PointVelocitySleepThreshold, "/physics/solver/pointVelocitySleepThreshold", DiagnosticCodes.InvalidPhysics, 0, 10);
         }
 
         private void ValidatePhysicsJoint(PhysicsJointSettings joint, int index, HashSet<string> nodeIds, HashSet<string> jointIds)

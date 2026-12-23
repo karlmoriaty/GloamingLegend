@@ -57,6 +57,18 @@ public enum PhysicsTriggerEventKind
 
 public readonly record struct PhysicsTriggerEvent(PhysicsTriggerEventKind Kind, int BodyA, int BodyB);
 
+public sealed record PhysicsSolverSettings
+{
+    public int VelocitySteps { get; init; } = 10;
+    public int PositionSteps { get; init; } = 2;
+    public float Baumgarte { get; init; } = 0.2f;
+    public float SpeculativeContactDistance { get; init; } = 0.02f;
+    public float PenetrationSlop { get; init; } = 0.02f;
+    public float MinVelocityForRestitution { get; init; } = 1f;
+    public float TimeBeforeSleep { get; init; } = 0.5f;
+    public float PointVelocitySleepThreshold { get; init; } = 0.03f;
+}
+
 public sealed class PhysicsException : Exception
 {
     public PhysicsException(string code, string message) : base(message)
@@ -237,6 +249,42 @@ public sealed class PhysicsWorld : IDisposable
                 result.Add(new PhysicsTriggerEvent(types[index] == 0 ? PhysicsTriggerEventKind.Enter : PhysicsTriggerEventKind.Exit, bodyA[index], bodyB[index]));
             }
             return result;
+        }
+
+        /// <summary>Applies Jolt solver and sleep thresholds (iteration counts, Baumgarte, speculative contact distance, penetration slop, restitution threshold, sleep timing).</summary>
+        public void SetSolverSettings(PhysicsSolverSettings settings)
+        {
+            var handle = RequireHandle();
+            if (settings is null)
+            {
+                throw new PhysicsException("PHY1002", "Solver settings are required.");
+            }
+            if (settings.VelocitySteps < 1 || settings.VelocitySteps > 64 || settings.PositionSteps < 0 || settings.PositionSteps > 32)
+            {
+                throw new PhysicsException("PHY1002", "Solver steps must satisfy 1 <= velocitySteps <= 64 and 0 <= positionSteps <= 32.");
+            }
+            if (!float.IsFinite(settings.Baumgarte) || settings.Baumgarte < 0f || settings.Baumgarte > 1f
+                || !float.IsFinite(settings.SpeculativeContactDistance) || settings.SpeculativeContactDistance < 0f || settings.SpeculativeContactDistance > 1f
+                || !float.IsFinite(settings.PenetrationSlop) || settings.PenetrationSlop < 0f || settings.PenetrationSlop > 1f
+                || !float.IsFinite(settings.MinVelocityForRestitution) || settings.MinVelocityForRestitution < 0f || settings.MinVelocityForRestitution > 100f
+                || !float.IsFinite(settings.TimeBeforeSleep) || settings.TimeBeforeSleep < 0f || settings.TimeBeforeSleep > 60f
+                || !float.IsFinite(settings.PointVelocitySleepThreshold) || settings.PointVelocitySleepThreshold < 0f || settings.PointVelocitySleepThreshold > 10f)
+            {
+                throw new PhysicsException("PHY1002", "Solver parameter out of range.");
+            }
+            if (PhysicsNative.gj_world_set_solver_settings(
+                handle,
+                settings.VelocitySteps,
+                settings.PositionSteps,
+                settings.Baumgarte,
+                settings.SpeculativeContactDistance,
+                settings.PenetrationSlop,
+                settings.MinVelocityForRestitution,
+                settings.TimeBeforeSleep,
+                settings.PointVelocitySleepThreshold) != 1)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt solver settings update failed: {PhysicsNative.LastError()}");
+            }
         }
 
         /// <summary>Resets the 32x32 collision layer matrix so every pair collides (default).</summary>

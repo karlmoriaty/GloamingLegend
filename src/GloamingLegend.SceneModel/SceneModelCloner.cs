@@ -53,6 +53,17 @@ internal static class SceneModelCloner
                 Gravity = ReadOnlyNumbers(source.Physics.Gravity),
                 FixedDeltaSeconds = source.Physics.FixedDeltaSeconds,
                 CollisionMatrix = source.Physics.CollisionMatrix?.ToList().AsReadOnly(),
+                Solver = source.Physics.Solver is null ? null : new PhysicsSolverSettings
+                {
+                    VelocitySteps = source.Physics.Solver.VelocitySteps,
+                    PositionSteps = source.Physics.Solver.PositionSteps,
+                    Baumgarte = source.Physics.Solver.Baumgarte,
+                    SpeculativeContactDistance = source.Physics.Solver.SpeculativeContactDistance,
+                    PenetrationSlop = source.Physics.Solver.PenetrationSlop,
+                    MinVelocityForRestitution = source.Physics.Solver.MinVelocityForRestitution,
+                    TimeBeforeSleep = source.Physics.Solver.TimeBeforeSleep,
+                    PointVelocitySleepThreshold = source.Physics.Solver.PointVelocitySleepThreshold,
+                },
                 Joints = source.Physics.Joints.Select(joint => new PhysicsJointSettings
                 {
                     Id = joint.Id,

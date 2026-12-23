@@ -193,6 +193,19 @@ internal static class PhysicsCli
             FixedDeltaSeconds = (float)(physics?.FixedDeltaSeconds ?? 1.0 / 60.0),
             Gravity = new Vec3((float)gravity[0], (float)gravity[1], (float)gravity[2]),
             CollisionMatrix = physics?.CollisionMatrix?.ToArray(),
+            Solver = physics?.Solver is { } solverSettings
+                ? new GloamingLegend.Physics.PhysicsSolverSettings
+                {
+                    VelocitySteps = solverSettings.VelocitySteps,
+                    PositionSteps = solverSettings.PositionSteps,
+                    Baumgarte = (float)solverSettings.Baumgarte,
+                    SpeculativeContactDistance = (float)solverSettings.SpeculativeContactDistance,
+                    PenetrationSlop = (float)solverSettings.PenetrationSlop,
+                    MinVelocityForRestitution = (float)solverSettings.MinVelocityForRestitution,
+                    TimeBeforeSleep = (float)solverSettings.TimeBeforeSleep,
+                    PointVelocitySleepThreshold = (float)solverSettings.PointVelocitySleepThreshold,
+                }
+                : null,
         };
         var byId = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
         foreach (var item in scene.Nodes)

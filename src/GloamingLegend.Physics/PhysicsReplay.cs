@@ -69,10 +69,13 @@ public sealed class ReplayDefinition
 
         public Vec3 Gravity { get; set; } = new(0f, -9.81f, 0f);
 
-        /// <summary>Optional symmetric 32x32 collision matrix; entry [a] bit b set means layers a and b may collide. Null means all pairs collide.</summary>
-        public long[]? CollisionMatrix { get; set; }
+    /// <summary>Optional symmetric 32x32 collision matrix; entry [a] bit b set means layers a and b may collide. Null means all pairs collide.</summary>
+    public long[]? CollisionMatrix { get; set; }
 
-        public List<ReplayBody> Bodies { get; } = [];
+    /// <summary>Optional Jolt solver/sleep settings; null keeps Jolt defaults.</summary>
+    public PhysicsSolverSettings? Solver { get; set; }
+
+    public List<ReplayBody> Bodies { get; } = [];
 
     public List<ReplayCommand> Commands { get; } = [];
 }
@@ -126,6 +129,10 @@ public static class ReplayRunner
     {
         Validate(definition);
         using var world = new PhysicsWorld(definition.Gravity);
+        if (definition.Solver is { } solver)
+        {
+            world.SetSolverSettings(solver);
+        }
         ApplyCollisionMatrix(world, definition.CollisionMatrix);
         var bodyIds = new List<int>(definition.Bodies.Count);
         var bodyIndexById = new Dictionary<int, int>(definition.Bodies.Count);
@@ -450,6 +457,14 @@ public static class ReplayJson
             }
             definition.CollisionMatrix = matrix;
         }
+        if (obj["solver"] is JsonNode solverNode)
+        {
+            if (solverNode is not JsonObject solver)
+            {
+                throw new PhysicsException("PHY2002", "Replay 'solver' must be an object.");
+            }
+            definition.Solver = ParseSolverSettings(solver);
+        }
         if (obj["bodies"] is not JsonArray bodies || bodies.Count == 0)
         {
             throw new PhysicsException("PHY2002", "Replay JSON requires a non-empty 'bodies' array.");
@@ -706,6 +721,20 @@ public static class ReplayJson
             foreach (var mask in matrix) matrixArray.Add((JsonNode)JsonValue.Create(mask)!);
             root["collisionMatrix"] = matrixArray;
         }
+        if (definition.Solver is { } solver)
+        {
+            root["solver"] = new JsonObject
+            {
+                ["velocitySteps"] = solver.VelocitySteps,
+                ["positionSteps"] = solver.PositionSteps,
+                ["baumgarte"] = solver.Baumgarte,
+                ["speculativeContactDistance"] = solver.SpeculativeContactDistance,
+                ["penetrationSlop"] = solver.PenetrationSlop,
+                ["minVelocityForRestitution"] = solver.MinVelocityForRestitution,
+                ["timeBeforeSleep"] = solver.TimeBeforeSleep,
+                ["pointVelocitySleepThreshold"] = solver.PointVelocitySleepThreshold,
+            };
+        }
         return root.ToJsonString();
     }
 
@@ -945,6 +974,33 @@ public static class ReplayJson
         ReplayCommandKind.AddSixDofConstraint => "addSixDofConstraint",
         _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
     };
+
+    private static PhysicsSolverSettings ParseSolverSettings(JsonObject solver)
+    {
+        var settings = new PhysicsSolverSettings
+        {
+            VelocitySteps = ReadInt(solver, "velocitySteps", 10),
+            PositionSteps = ReadInt(solver, "positionSteps", 2),
+            Baumgarte = ReadFloat(solver, "baumgarte", 0.2f),
+            SpeculativeContactDistance = ReadFloat(solver, "speculativeContactDistance", 0.02f),
+            PenetrationSlop = ReadFloat(solver, "penetrationSlop", 0.02f),
+            MinVelocityForRestitution = ReadFloat(solver, "minVelocityForRestitution", 1f),
+            TimeBeforeSleep = ReadFloat(solver, "timeBeforeSleep", 0.5f),
+            PointVelocitySleepThreshold = ReadFloat(solver, "pointVelocitySleepThreshold", 0.03f),
+        };
+        var validSteps = settings.VelocitySteps is >= 1 and <= 64 && settings.PositionSteps is >= 0 and <= 32;
+        var validFloats = settings.Baumgarte is >= 0f and <= 1f
+            && settings.SpeculativeContactDistance is >= 0f and <= 1f
+            && settings.PenetrationSlop is >= 0f and <= 1f
+            && settings.MinVelocityForRestitution is >= 0f and <= 100f
+            && settings.TimeBeforeSleep is >= 0f and <= 60f
+            && settings.PointVelocitySleepThreshold is >= 0f and <= 10f;
+        if (!validSteps || !validFloats)
+        {
+            throw new PhysicsException("PHY2002", "Replay 'solver' settings are out of range.");
+        }
+        return settings;
+    }
 
     private static bool ReadBool(JsonObject obj, string name, bool fallback)
     {
