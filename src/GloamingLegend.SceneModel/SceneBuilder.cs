@@ -95,6 +95,12 @@ public sealed class PhysicsBuilder
             Value.CollisionMatrix = matrix;
             return this;
         }
+
+        public PhysicsBuilder Solver(PhysicsSolverSettings solver)
+        {
+            Value.Solver = solver;
+            return this;
+        }
     }
 
 public sealed class EnvironmentBuilder

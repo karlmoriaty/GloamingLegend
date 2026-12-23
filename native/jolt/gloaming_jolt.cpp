@@ -267,6 +267,35 @@ GJ_EXPORT void gj_world_destroy(void *inWorld) {
     delete static_cast<World *>(inWorld);
 }
 
+GJ_EXPORT int32_t gj_world_set_solver_settings(void *inWorld, int32_t inVelocitySteps, int32_t inPositionSteps, float inBaumgarte, float inSpeculativeContactDistance, float inPenetrationSlop, float inMinVelocityForRestitution, float inTimeBeforeSleep, float inPointVelocitySleepThreshold) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (inVelocitySteps < 1 || inVelocitySteps > 64 || inPositionSteps < 0 || inPositionSteps > 32) {
+		set_error("solver steps must satisfy 1 <= velocitySteps <= 64 and 0 <= positionSteps <= 32");
+		return 0;
+	}
+	if (!std::isfinite(inBaumgarte) || inBaumgarte < 0.0f || inBaumgarte > 1.0f
+		|| !std::isfinite(inSpeculativeContactDistance) || inSpeculativeContactDistance < 0.0f || inSpeculativeContactDistance > 1.0f
+		|| !std::isfinite(inPenetrationSlop) || inPenetrationSlop < 0.0f || inPenetrationSlop > 1.0f
+		|| !std::isfinite(inMinVelocityForRestitution) || inMinVelocityForRestitution < 0.0f || inMinVelocityForRestitution > 100.0f
+		|| !std::isfinite(inTimeBeforeSleep) || inTimeBeforeSleep < 0.0f || inTimeBeforeSleep > 60.0f
+		|| !std::isfinite(inPointVelocitySleepThreshold) || inPointVelocitySleepThreshold < 0.0f || inPointVelocitySleepThreshold > 10.0f) {
+		set_error("solver parameter out of range");
+		return 0;
+	}
+	PhysicsSettings settings = world->mPhysics.GetPhysicsSettings();
+	settings.mNumVelocitySteps = static_cast<uint>(inVelocitySteps);
+	settings.mNumPositionSteps = static_cast<uint>(inPositionSteps);
+	settings.mBaumgarte = inBaumgarte;
+	settings.mSpeculativeContactDistance = inSpeculativeContactDistance;
+	settings.mPenetrationSlop = inPenetrationSlop;
+	settings.mMinVelocityForRestitution = inMinVelocityForRestitution;
+	settings.mTimeBeforeSleep = inTimeBeforeSleep;
+	settings.mPointVelocitySleepThreshold = inPointVelocitySleepThreshold;
+	world->mPhysics.SetPhysicsSettings(settings);
+	return 1;
+}
+
 GJ_EXPORT void gj_world_set_gravity(void *inWorld, float inGx, float inGy, float inGz) {
     World *world = static_cast<World *>(inWorld);
     if (!valid_world(world) || !std::isfinite(inGx) || !std::isfinite(inGy) || !std::isfinite(inGz)) {

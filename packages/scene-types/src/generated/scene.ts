@@ -253,7 +253,18 @@ export interface Physics {
     number,
     number
   ];
+  solver?: PhysicsSolver;
   joints?: PhysicsJoint[];
+}
+export interface PhysicsSolver {
+  velocitySteps?: number;
+  positionSteps?: number;
+  baumgarte?: number;
+  speculativeContactDistance?: number;
+  penetrationSlop?: number;
+  minVelocityForRestitution?: number;
+  timeBeforeSleep?: number;
+  pointVelocitySleepThreshold?: number;
 }
 export interface PhysicsJoint {
   id: string;

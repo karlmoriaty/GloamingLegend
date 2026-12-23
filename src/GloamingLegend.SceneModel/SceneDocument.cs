@@ -127,7 +127,20 @@ public sealed class PhysicsSettings
     public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
     public double FixedDeltaSeconds { get; set; } = 1.0 / 60.0;
     public IReadOnlyList<long>? CollisionMatrix { get; set; }
+    public PhysicsSolverSettings? Solver { get; set; }
     public IReadOnlyList<PhysicsJointSettings> Joints { get; set; } = [];
+}
+
+public sealed class PhysicsSolverSettings
+{
+    public int VelocitySteps { get; set; } = 10;
+    public int PositionSteps { get; set; } = 2;
+    public double Baumgarte { get; set; } = 0.2;
+    public double SpeculativeContactDistance { get; set; } = 0.02;
+    public double PenetrationSlop { get; set; } = 0.02;
+    public double MinVelocityForRestitution { get; set; } = 1.0;
+    public double TimeBeforeSleep { get; set; } = 0.5;
+    public double PointVelocitySleepThreshold { get; set; } = 0.03;
 }
 
 [JsonConverter(typeof(LowercaseEnumConverter<PhysicsJointKind>))]

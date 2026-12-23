@@ -84,6 +84,14 @@ internal static class SceneJsonShapeValidator
             RejectNull(physics, "fixedDeltaSeconds", "/physics", diagnostics);
             RejectNull(physics, "joints", "/physics", diagnostics);
             RejectNull(physics, "collisionMatrix", "/physics", diagnostics);
+            RejectNull(physics, "solver", "/physics", diagnostics);
+            if (physics.ValueKind == JsonValueKind.Object && physics.TryGetProperty("solver", out var solver) && solver.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in new[] { "velocitySteps", "positionSteps", "baumgarte", "speculativeContactDistance", "penetrationSlop", "minVelocityForRestitution", "timeBeforeSleep", "pointVelocitySleepThreshold" })
+                {
+                    RejectNull(solver, field, "/physics/solver", diagnostics);
+                }
+            }
             if (physics.ValueKind == JsonValueKind.Object && physics.TryGetProperty("collisionMatrix", out var collisionMatrix) && collisionMatrix.ValueKind == JsonValueKind.Array)
             {
                 var matrixIndex = 0;

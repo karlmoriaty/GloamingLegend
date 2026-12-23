@@ -399,6 +399,69 @@ public sealed class PhysicsSchemaTests
         Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/collisionMatrix/0"));
     }
 
+    [Fact]
+    public void SolverSettingsRoundTripCanonicallyAndValidate()
+    {
+        const string json = """{ "schemaVersion": 2, "id": "solver-settings", "name": "Solver Settings", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } } ], "physics": { "solver": { "velocitySteps": 16, "positionSteps": 4, "baumgarte": 0.15, "speculativeContactDistance": 0.03, "penetrationSlop": 0.01, "minVelocityForRestitution": 0.5, "timeBeforeSleep": 0.25, "pointVelocitySleepThreshold": 0.05 } }, "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        var solver = Assert.IsType<PhysicsSolverSettings>(scene.Physics!.Solver);
+        Assert.Equal(16, solver.VelocitySteps);
+        Assert.Equal(4, solver.PositionSteps);
+        Assert.Equal(0.15, solver.Baumgarte);
+        Assert.Equal(0.03, solver.SpeculativeContactDistance);
+        Assert.Equal(0.01, solver.PenetrationSlop);
+        Assert.Equal(0.5, solver.MinVelocityForRestitution);
+        Assert.Equal(0.25, solver.TimeBeforeSleep);
+        Assert.Equal(0.05, solver.PointVelocitySleepThreshold);
+
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var canonicalSolver = JsonNode.Parse(canonical)!["physics"]!["solver"]!.ToJsonString();
+        Assert.Equal("{\"velocitySteps\":16,\"positionSteps\":4,\"baumgarte\":0.15,\"speculativeContactDistance\":0.03,\"penetrationSlop\":0.01,\"minVelocityForRestitution\":0.5,\"timeBeforeSleep\":0.25,\"pointVelocitySleepThreshold\":0.05}", canonicalSolver);
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        Assert.Equal(16, roundTrip.Physics!.Solver!.VelocitySteps);
+        Assert.Equal(0.05, roundTrip.Physics!.Solver!.PointVelocitySleepThreshold);
+
+        const string defaultsJson = """{ "schemaVersion": 2, "id": "solver-defaults", "name": "Solver Defaults", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } } ], "physics": { "solver": {} }, "materials": [], "environment": {} }""";
+        var defaultsScene = SceneJsonSerializer.Deserialize(defaultsJson);
+        Assert.Equal("{\"velocitySteps\":10,\"positionSteps\":2,\"baumgarte\":0.2,\"speculativeContactDistance\":0.02,\"penetrationSlop\":0.02,\"minVelocityForRestitution\":1,\"timeBeforeSleep\":0.5,\"pointVelocitySleepThreshold\":0.03}", JsonNode.Parse(SceneJsonSerializer.Serialize(defaultsScene))!["physics"]!["solver"]!.ToJsonString());
+
+        var built = new SceneBuilder("solver-builder", "Solver Builder")
+            .Node("crate", "Crate", NodeKind.Mesh, node => node.Box())
+            .Physics(physics => physics.Solver(new PhysicsSolverSettings { VelocitySteps = 12 }))
+            .Build();
+        Assert.Equal(12, built.Physics!.Solver!.VelocitySteps);
+        Assert.Equal(2, built.Physics!.Solver!.PositionSteps);
+
+        SceneDocument Build(PhysicsSolverSettings value) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "solver-invalid",
+            Name = "Solver Invalid",
+            Nodes = [new SceneNode { Id = "crate", Name = "Crate", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] } }],
+            Physics = new PhysicsSettings { Solver = value },
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        static bool Has(IReadOnlyList<SceneDiagnostic> diagnostics, string code, string path) => diagnostics.Any(item => item.Code == code && item.Path == path);
+
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { VelocitySteps = 0 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/velocitySteps"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { VelocitySteps = 65 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/velocitySteps"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { PositionSteps = 33 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/positionSteps"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { Baumgarte = 1.2 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/baumgarte"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { SpeculativeContactDistance = -0.1 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/speculativeContactDistance"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { PenetrationSlop = 2 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/penetrationSlop"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { MinVelocityForRestitution = 101 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/minVelocityForRestitution"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { TimeBeforeSleep = 61 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/timeBeforeSleep"));
+        Assert.True(Has(SceneValidator.Validate(Build(new PhysicsSolverSettings { PointVelocitySleepThreshold = -1 })).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/solver/pointVelocitySleepThreshold"));
+
+        const string solverNullJson = """{ "schemaVersion": 2, "id": "solver-null", "name": "Solver Null", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } } ], "physics": { "solver": null }, "materials": [], "environment": {} }""";
+        var solverNullException = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(solverNullJson));
+        Assert.True(Has(solverNullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/solver"));
+        const string fieldNullJson = """{ "schemaVersion": 2, "id": "solver-field-null", "name": "Solver Field Null", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } } ], "physics": { "solver": { "velocitySteps": null } }, "materials": [], "environment": {} }""";
+        var fieldNullException = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(fieldNullJson));
+        Assert.True(Has(fieldNullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/solver/velocitySteps"));
+    }
+
     [Theory]
     [InlineData("\"physics\": null", "/physics")]
     [InlineData("\"physics\": { \"gravity\": null }", "/physics/gravity")]

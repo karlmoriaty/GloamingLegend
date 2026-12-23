@@ -958,12 +958,69 @@
           "minItems": 32,
           "maxItems": 32
         },
+        "solver": {
+          "$ref": "#/$defs/physicsSolver"
+        },
         "joints": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/physicsJoint"
           },
           "default": []
+        }
+      }
+    },
+    "physicsSolver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "velocitySteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 10
+        },
+        "positionSteps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "default": 2
+        },
+        "baumgarte": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.2
+        },
+        "speculativeContactDistance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.02
+        },
+        "penetrationSlop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.02
+        },
+        "minVelocityForRestitution": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1.0
+        },
+        "timeBeforeSleep": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 0.5
+        },
+        "pointVelocitySleepThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0.03
         }
       }
     },

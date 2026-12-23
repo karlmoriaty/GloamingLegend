@@ -462,6 +462,48 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsSolverSettingsAndSimulates()
+    {
+        const string solverScene = """
+        {
+          "schemaVersion": 2, "id": "solver-scene", "name": "Solver Scene",
+          "nodes": [
+            { "id": "ball", "name": "Ball", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.5 }, "transform": { "translation": [0, 2, 0] }, "physicsBody": { "motion": "dynamic" } }
+          ],
+          "physics": { "solver": { "velocitySteps": 16, "positionSteps": 4, "baumgarte": 0.15, "speculativeContactDistance": 0.03, "penetrationSlop": 0.01, "minVelocityForRestitution": 0.5, "timeBeforeSleep": 0.25, "pointVelocitySleepThreshold": 0.05 } },
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("solver.scene.json", solverScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "solver-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "10", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.NotNull(definition.Solver);
+        Assert.Equal(16, definition.Solver!.VelocitySteps);
+        Assert.Equal(4, definition.Solver!.PositionSteps);
+        Assert.Equal(0.15f, definition.Solver!.Baumgarte);
+        Assert.Equal(0.03f, definition.Solver!.SpeculativeContactDistance);
+        Assert.Equal(0.01f, definition.Solver!.PenetrationSlop);
+        Assert.Equal(0.5f, definition.Solver!.MinVelocityForRestitution);
+        Assert.Equal(0.25f, definition.Solver!.TimeBeforeSleep);
+        Assert.Equal(0.05f, definition.Solver!.PointVelocitySleepThreshold);
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!;
+        Assert.Equal(16, replayJson["solver"]!["velocitySteps"]!.GetValue<int>());
+        Assert.Equal(0.15f, replayJson["solver"]!["baumgarte"]!.GetValue<float>());
+        Assert.Equal(0.05f, replayJson["solver"]!["pointVelocitySleepThreshold"]!.GetValue<float>());
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.Equal(0, result["commandsApplied"]!.GetValue<int>());
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");
