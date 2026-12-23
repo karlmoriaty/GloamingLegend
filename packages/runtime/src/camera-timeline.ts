@@ -361,6 +361,40 @@ export function setCameraKeyframeEasing(
   )));
 }
 
+/** Moves the keyframe nearest to `time` to `newTime` seconds, preserving pose/easing/fov and re-sorting by time. */
+export function moveCameraKeyframeTime(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  newTime: number,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!isFiniteNumber(newTime) || newTime < 0) throw new Error("Camera keyframe newTime must be a finite number >= 0.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  let nearest = -1;
+  let nearestDistance = Infinity;
+  for (let index = 0; index < frames.length; index += 1) {
+    const distance = Math.abs(frames[index]!.time - time);
+    if (distance < nearestDistance) {
+      nearest = index;
+      nearestDistance = distance;
+    }
+  }
+  if (nearest < 0 || nearestDistance > tolerance) {
+    throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+  }
+  const sorted = frames
+    .map((frame, index) => (index === nearest ? { ...frame, time: newTime } : { ...frame }))
+    .sort((left, right) => left.time - right.time);
+  for (let index = 1; index < sorted.length; index += 1) {
+    if (!(sorted[index]!.time > sorted[index - 1]!.time)) {
+      throw new Error(`Camera keyframe time ${newTime}s collides with an existing keyframe.`);
+    }
+  }
+  return normalizeKeyframes(sorted);
+}
+
 /** Removes the keyframe nearest to `time` when more than one keyframe remains; returns the untouched list otherwise. */
 export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number, tolerance = 0.02): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);

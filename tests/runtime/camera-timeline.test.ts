@@ -6,6 +6,7 @@ import {
   cameraTimelineDuration,
   craneCameraTimeline,
   dollyCameraTimeline,
+  moveCameraKeyframeTime,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   removeCameraKeyframe,
@@ -257,6 +258,30 @@ describe("camera keyframe easing editing", () => {
     expect(() => setCameraKeyframeEasing(source, 3, "bounce" as never)).toThrow(/easing must be/);
     expect(() => setCameraKeyframeEasing(source, Number.NaN, "linear")).toThrow(/time must be finite/);
     expect(() => setCameraKeyframeEasing(source, 3, "linear", -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe retiming", () => {
+  it("moves a keyframe to a new time, re-sorts and preserves pose metadata without mutating the source", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0] },
+    ];
+    const moved = moveCameraKeyframeTime(source, 3.01, 4.5);
+    expect(moved.map((frame) => frame.time)).toEqual([0, 4.5, 6]);
+    expect(moved[1]).toEqual({ time: 4.5, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "ease-in-out" });
+    expect(source[1]!.time).toBe(3);
+    const movedPast = moveCameraKeyframeTime(source, 3, 7.25);
+    expect(movedPast.map((frame) => frame.time)).toEqual([0, 6, 7.25]);
+    expect(movedPast[2]!.position).toEqual([3, 2, 8]);
+    expect(movedPast[2]!.fov).toBe(55);
+    expect(() => moveCameraKeyframeTime(source, 3, 6)).toThrow(/collides/);
+    expect(() => moveCameraKeyframeTime(source, 0, 3)).toThrow(/collides/);
+    expect(() => moveCameraKeyframeTime(source, 1.5, 2)).toThrow(/No camera keyframe exists within/);
+    expect(() => moveCameraKeyframeTime(source, 3, -1)).toThrow(/newTime/);
+    expect(() => moveCameraKeyframeTime(source, Number.NaN, 2)).toThrow(/time must be finite/);
+    expect(() => moveCameraKeyframeTime(source, 3, 2, -0.1)).toThrow(/tolerance/);
   });
 });
 
