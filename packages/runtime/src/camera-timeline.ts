@@ -395,6 +395,37 @@ export function moveCameraKeyframeTime(
   return normalizeKeyframes(sorted);
 }
 
+/**
+ * Replaces position/target (and fov when given) on every keyframe within `tolerance` of `time`, keeping timing and
+ * easing. When `pose.fov` is omitted the existing fov is preserved.
+ */
+export function setCameraKeyframePose(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  pose: CameraPose,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const validated = validateCameraPose(pose, "keyframe");
+  if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+    throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+  }
+  return normalizeKeyframes(frames.map((frame) => {
+    if (Math.abs(frame.time - time) > tolerance) return { ...frame };
+    const updated: CameraKeyframe = {
+      time: frame.time,
+      position: validated.position,
+      target: validated.target,
+      easing: frame.easing ?? "ease-in-out",
+    };
+    const fov = validated.fov ?? frame.fov;
+    if (fov !== undefined) updated.fov = fov;
+    return updated;
+  }));
+}
+
 /** Removes the keyframe nearest to `time` when more than one keyframe remains; returns the untouched list otherwise. */
 export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number, tolerance = 0.02): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);
