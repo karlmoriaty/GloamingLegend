@@ -564,9 +564,10 @@ def hdri_export(params, output_path):
 
 
 def nerf_capture(params, output_path):
-    """Capture a small NeRF-style orbit dataset (transforms_train/test.json + PNG frames) into a zip."""
+    """Capture a small NeRF-style orbit dataset (transforms_train/test.json + PNG frames + points3d.ply) into a zip."""
     import math
     import shutil
+    import struct
     import zipfile
 
     import bpy
@@ -579,6 +580,7 @@ def nerf_capture(params, output_path):
     radius_factor = float(params.get("radiusFactor", 1.8))
     elevation_deg = float(params.get("elevationDeg", 25.0))
     test_every = int(params.get("testEvery", 4))
+    max_points = int(params.get("maxPoints", 2048))
     if frames < 4 or frames > 64:
         raise RecipeError("BL7204", "nerf-capture frames must be between 4 and 64.")
     if width < 32 or width > 1920 or height < 32 or height > 1920:
@@ -589,6 +591,8 @@ def nerf_capture(params, output_path):
         raise RecipeError("BL7204", "nerf-capture radiusFactor must be between 0.5 and 10.")
     if test_every < 2:
         raise RecipeError("BL7204", "nerf-capture testEvery must be at least 2.")
+    if max_points < 16 or max_points > 65536:
+        raise RecipeError("BL7204", "nerf-capture maxPoints must be between 16 and 65536.")
 
     points = []
     for obj in mesh_objects():
@@ -601,6 +605,33 @@ def nerf_capture(params, output_path):
     center = (minimum + maximum) * 0.5
     extent = max(maximum.x - minimum.x, maximum.y - minimum.y, maximum.z - minimum.z)
     radius = max(extent * 0.5 * radius_factor, 0.5)
+
+    # Sparse world-space point cloud for points3d.ply (x,y,z + normal + RGB uchar per vertex, binary little-endian).
+    cloud = []
+    objects = mesh_objects()
+    per_object = max(1, max_points // max(1, len(objects)))
+    for obj in objects:
+        vertices = obj.data.vertices
+        if len(vertices) == 0:
+            continue
+        stride = max(1, len(vertices) // per_object)
+        for vertex_index in range(0, len(vertices), stride):
+            world = obj.matrix_world @ vertices[vertex_index].co
+            height_t = 0.0 if extent <= 1e-6 else max(0.0, min(1.0, (world.z - minimum.z) / extent))
+            red = int(round(170 + 60 * height_t))
+            green = int(round(160 + 40 * height_t))
+            blue = int(round(150 - 50 * height_t))
+            cloud.append((
+                float(world.x), float(world.y), float(world.z),
+                0.0, 0.0, 1.0,
+                min(255, red), min(255, green), max(0, blue),
+            ))
+            if len(cloud) >= max_points:
+                break
+        if len(cloud) >= max_points:
+            break
+    if not cloud:
+        raise RecipeError("BL7204", "nerf-capture produced no point cloud; mesh objects have no vertices.")
 
     scene = bpy.context.scene
     camera_data = bpy.data.cameras.new("NerfCaptureCam")
@@ -662,6 +693,26 @@ def nerf_capture(params, output_path):
                 train_frames.append((record, image_path))
         if not train_frames:
             raise RecipeError("BL7204", "nerf-capture produced no training frames; lower testEvery.")
+        points_path = os.path.join(staging, "points3d.ply")
+        header = (
+            "ply\n"
+            "format binary_little_endian 1.0\n"
+            f"element vertex {len(cloud)}\n"
+            "property float x\n"
+            "property float y\n"
+            "property float z\n"
+            "property float nx\n"
+            "property float ny\n"
+            "property float nz\n"
+            "property uchar red\n"
+            "property uchar green\n"
+            "property uchar blue\n"
+            "end_header\n"
+        ).encode("ascii")
+        with open(points_path, "wb") as handle:
+            handle.write(header)
+            for point in cloud:
+                handle.write(struct.pack("<6f3B", *point))
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name, split_frames in (("transforms_train.json", train_frames), ("transforms_test.json", test_frames)):
@@ -676,6 +727,7 @@ def nerf_capture(params, output_path):
                     "frames": [record for record, _ in split_frames],
                 }
                 archive.writestr(name, json.dumps(payload, indent=2))
+            archive.write(points_path, "points3d.ply")
             for record, image_path in train_frames + test_frames:
                 archive.write(image_path, record["file_path"])
         return {
@@ -686,6 +738,9 @@ def nerf_capture(params, output_path):
             "imageHeight": height,
             "samples": samples,
             "focalPx": round(focal, 3),
+            "points": len(cloud),
+            "pointsFile": "points3d.ply",
+            "pointsBytes": os.path.getsize(points_path),
             "zipBytes": os.path.getsize(output_path),
         }
     finally:

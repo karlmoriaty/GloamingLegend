@@ -5,6 +5,35 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
+
+function readZipEntry(zip, wanted) {
+  const eocd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) throw new Error("zip has no EOCD");
+  let offset = zip.readUInt32LE(eocd + 16);
+  const count = zip.readUInt16LE(eocd + 10);
+  for (let index = 0; index < count; index += 1) {
+    if (zip.readUInt32LE(offset) !== 0x02014b50) throw new Error("bad central directory");
+    const method = zip.readUInt16LE(offset + 10);
+    const compressedSize = zip.readUInt32LE(offset + 20);
+    const nameLength = zip.readUInt16LE(offset + 28);
+    const extraLength = zip.readUInt16LE(offset + 30);
+    const commentLength = zip.readUInt16LE(offset + 32);
+    const localOffset = zip.readUInt32LE(offset + 42);
+    const name = zip.subarray(offset + 46, offset + 46 + nameLength).toString("utf8");
+    if (name === wanted) {
+      const localNameLength = zip.readUInt16LE(localOffset + 26);
+      const localExtraLength = zip.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+      const data = zip.subarray(dataStart, dataStart + compressedSize);
+      if (method === 0) return data;
+      if (method === 8) return inflateRawSync(data);
+      throw new Error(`unsupported zip method ${method}`);
+    }
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+  throw new Error(`zip is missing '${wanted}'`);
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const work = resolve(root, "artifacts/m12/capture-check");
@@ -84,14 +113,36 @@ check("nerf-capture", () => {
   const file = join(work, "out", "nerf.zip");
   if (!existsSync(file)) throw new Error("nerf-capture produced no zip");
   const zip = readFileSync(file);
-  for (const name of ["transforms_train.json", "transforms_test.json", "images/frame_000.png", "images/frame_003.png"]) {
+  for (const name of ["transforms_train.json", "transforms_test.json", "points3d.ply", "images/frame_000.png", "images/frame_003.png"]) {
     if (!zip.includes(Buffer.from(name))) throw new Error(`zip is missing '${name}'`);
+  }
+  const pointsPly = readZipEntry(zip, "points3d.ply");
+  if (!pointsPly.subarray(0, 64).toString("ascii").startsWith("ply\nformat binary_little_endian 1.0")) {
+    throw new Error("points3d.ply is not binary little-endian PLY");
+  }
+  const headerText = pointsPly.subarray(0, 512).toString("latin1");
+  const vertexMatch = headerText.match(/element vertex (\d+)\r?\nproperty float x/);
+  if (!vertexMatch || Number(vertexMatch[1]) <= 0) throw new Error("points3d.ply has no vertices");
+  const headerEnd = pointsPly.indexOf(Buffer.from("end_header\n"));
+  const expectedBytes = headerEnd + "end_header\n".length + Number(vertexMatch[1]) * 27;
+  if (headerEnd < 0 || pointsPly.length !== expectedBytes) {
+    throw new Error(`points3d.ply payload size mismatch: ${pointsPly.length} bytes, expected ${expectedBytes}`);
   }
   if (result.metrics.trainFrames !== 3 || result.metrics.testFrames !== 1 || result.metrics.frames !== 4) {
     throw new Error(`unexpected metrics ${JSON.stringify(result.metrics)}`);
   }
   if (!(result.metrics.focalPx > 0)) throw new Error("missing focal length");
-  return { status: "ok", trainFrames: result.metrics.trainFrames, testFrames: result.metrics.testFrames, zipBytes: result.metrics.zipBytes };
+  if (result.metrics.pointsFile !== "points3d.ply" || !(result.metrics.points > 0) || result.metrics.points !== Number(vertexMatch[1])) {
+    throw new Error(`unexpected point cloud metrics ${JSON.stringify(result.metrics)}`);
+  }
+  return {
+    status: "ok",
+    trainFrames: result.metrics.trainFrames,
+    testFrames: result.metrics.testFrames,
+    points: result.metrics.points,
+    pointsBytes: result.metrics.pointsBytes,
+    zipBytes: result.metrics.zipBytes,
+  };
 });
 
 check("pbr-bake", () => {
