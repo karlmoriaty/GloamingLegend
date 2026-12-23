@@ -32,7 +32,8 @@ public sealed record ReplayBody(
     float Friction = 0.5f,
     float Restitution = 0f,
     float LinearDamping = 0.05f,
-    float AngularDamping = 0.05f);
+    float AngularDamping = 0.05f,
+    int CollisionLayer = 0);
 
 public sealed record ReplayCommand(
     int Step,
@@ -65,9 +66,12 @@ public sealed class ReplayDefinition
 
     public int Steps { get; set; }
 
-    public Vec3 Gravity { get; set; } = new(0f, -9.81f, 0f);
+        public Vec3 Gravity { get; set; } = new(0f, -9.81f, 0f);
 
-    public List<ReplayBody> Bodies { get; } = [];
+        /// <summary>Optional symmetric 32x32 collision matrix; entry [a] bit b set means layers a and b may collide. Null means all pairs collide.</summary>
+        public long[]? CollisionMatrix { get; set; }
+
+        public List<ReplayBody> Bodies { get; } = [];
 
     public List<ReplayCommand> Commands { get; } = [];
 }
@@ -112,6 +116,7 @@ public static class ReplayRunner
     {
         Validate(definition);
         using var world = new PhysicsWorld(definition.Gravity);
+        ApplyCollisionMatrix(world, definition.CollisionMatrix);
         var bodyIds = new List<int>(definition.Bodies.Count);
         var removed = new bool[definition.Bodies.Count];
         var states = new ReplayBodyState[definition.Bodies.Count];
@@ -172,10 +177,10 @@ public static class ReplayRunner
         var parameters = body.Parameters;
         var bodyId = (body.Shape, body.Motion) switch
         {
-            (PhysicsShapeKind.Plane, PhysicsMotionType.Static) => world.AddGround(body.Position.Y),
-            (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
-            (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution),
-            (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution),
+            (PhysicsShapeKind.Plane, PhysicsMotionType.Static) => world.AddGround(body.Position.Y, body.CollisionLayer),
+            (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer),
+            (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution, body.CollisionLayer),
+            (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer),
             _ => throw new PhysicsException("PHY2002", "Plane bodies must use static motion."),
         };
         if (body.Motion != PhysicsMotionType.Static)
@@ -183,6 +188,22 @@ public static class ReplayRunner
             world.SetDamping(bodyId, body.LinearDamping, body.AngularDamping);
         }
         return bodyId;
+    }
+
+    private static void ApplyCollisionMatrix(PhysicsWorld world, long[]? matrix)
+    {
+        if (matrix is null)
+        {
+            return;
+        }
+        world.ResetCollisionGroups();
+        for (var layerA = 0; layerA < 32; layerA++)
+        {
+            for (var layerB = layerA; layerB < 32; layerB++)
+            {
+                world.SetCollisionGroup(layerA, layerB, ((matrix[layerA] >> layerB) & 1L) != 0);
+            }
+        }
     }
 
     private static void Apply(PhysicsWorld world, List<int> bodyIds, bool[] removed, ReplayBodyState[] states, ReplayCommand command)
@@ -380,6 +401,34 @@ public static class ReplayJson
         {
             throw new PhysicsException("PHY2002", "Replay JSON requires a non-negative integer 'steps'.");
         }
+        if (obj["collisionMatrix"] is JsonNode matrixNode)
+        {
+            if (matrixNode is not JsonArray matrixArray || matrixArray.Count != 32)
+            {
+                throw new PhysicsException("PHY2002", "Replay 'collisionMatrix' must be an array of 32 unsigned 32-bit integers.");
+            }
+            var matrix = new long[32];
+            for (var index = 0; index < 32; index++)
+            {
+                var text = matrixArray[index]?.ToJsonString();
+                if (text is null || !long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var mask) || mask < 0 || mask > 0xFFFFFFFFL)
+                {
+                    throw new PhysicsException("PHY2002", $"Replay collisionMatrix[{index}] must be an unsigned 32-bit integer.");
+                }
+                matrix[index] = mask;
+            }
+            for (var layerA = 0; layerA < 32; layerA++)
+            {
+                for (var layerB = layerA + 1; layerB < 32; layerB++)
+                {
+                    if ((((matrix[layerA] >> layerB) & 1L) != 0) != (((matrix[layerB] >> layerA) & 1L) != 0))
+                    {
+                        throw new PhysicsException("PHY2002", $"Replay collisionMatrix must be symmetric (layers {layerA} and {layerB}).");
+                    }
+                }
+            }
+            definition.CollisionMatrix = matrix;
+        }
         if (obj["bodies"] is not JsonArray bodies || bodies.Count == 0)
         {
             throw new PhysicsException("PHY2002", "Replay JSON requires a non-empty 'bodies' array.");
@@ -397,6 +446,11 @@ public static class ReplayJson
             {
                 throw new PhysicsException("PHY2002", "Replay body damping must be within 0 and 100.");
             }
+            var collisionLayer = ReadInt(body, "collisionLayer", 0);
+            if (collisionLayer < 0 || collisionLayer > 31)
+            {
+                throw new PhysicsException("PHY2002", "Replay body collisionLayer must be within 0..31.");
+            }
             definition.Bodies.Add(new ReplayBody(
                 shape,
                 motion,
@@ -406,7 +460,8 @@ public static class ReplayJson
                 ReadFloat(body, "friction", 0.5f),
                 ReadFloat(body, "restitution", 0f),
                 linearDamping,
-                angularDamping));
+                angularDamping,
+                collisionLayer));
         }
         if (obj["commands"] is JsonNode commandNode)
         {
@@ -548,6 +603,7 @@ public static class ReplayJson
         };
         if (Math.Abs(body.LinearDamping - 0.05f) > 1e-6f) item["linearDamping"] = body.LinearDamping;
         if (Math.Abs(body.AngularDamping - 0.05f) > 1e-6f) item["angularDamping"] = body.AngularDamping;
+        if (body.CollisionLayer != 0) item["collisionLayer"] = body.CollisionLayer;
         bodies.Add((JsonNode)item);
         }
         var commands = new JsonArray();
@@ -616,6 +672,12 @@ public static class ReplayJson
             ["bodies"] = bodies,
             ["commands"] = commands,
         };
+        if (definition.CollisionMatrix is { } matrix)
+        {
+            var matrixArray = new JsonArray();
+            foreach (var mask in matrix) matrixArray.Add((JsonNode)JsonValue.Create(mask)!);
+            root["collisionMatrix"] = matrixArray;
+        }
         return root.ToJsonString();
     }
 

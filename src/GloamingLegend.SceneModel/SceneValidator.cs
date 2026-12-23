@@ -447,11 +447,42 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidPhysics, "/physics/fixedDeltaSeconds", "Physics fixedDeltaSeconds must be within 0.001 and 0.25.");
             }
+            ValidateCollisionMatrix(physics.CollisionMatrix);
             var nodeIds = scene.Nodes.Select(static item => item.Id).ToHashSet(StringComparer.Ordinal);
             var jointIds = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < physics.Joints.Count; index++)
             {
                 ValidatePhysicsJoint(physics.Joints[index], index, nodeIds, jointIds);
+            }
+        }
+
+        private void ValidateCollisionMatrix(IReadOnlyList<long>? matrix)
+        {
+            if (matrix is null) return;
+            if (matrix.Count != 32)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, "/physics/collisionMatrix", $"Expected 32 collision layer masks; actual {matrix.Count}.");
+                return;
+            }
+            for (var index = 0; index < 32; index++)
+            {
+                if (matrix[index] < 0 || matrix[index] > 0xFFFFFFFFL)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, $"/physics/collisionMatrix/{index}", "Collision mask must be an unsigned 32-bit integer.");
+                }
+            }
+            for (var layerA = 0; layerA < 32; layerA++)
+            {
+                for (var layerB = layerA + 1; layerB < 32; layerB++)
+                {
+                    var allowedAB = matrix[layerA] >= 0 && matrix[layerA] <= 0xFFFFFFFFL && ((matrix[layerA] >> layerB) & 1L) != 0;
+                    var allowedBA = matrix[layerB] >= 0 && matrix[layerB] <= 0xFFFFFFFFL && ((matrix[layerB] >> layerA) & 1L) != 0;
+                    if (allowedAB != allowedBA)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, $"/physics/collisionMatrix/{layerA}", $"Collision matrix must be symmetric between layers {layerA} and {layerB}.");
+                        break;
+                    }
+                }
             }
         }
 
@@ -622,6 +653,10 @@ public static class SceneValidator
             ValidateRange(body.Restitution, path + "/restitution", DiagnosticCodes.InvalidPhysics, 0, 1);
             ValidateRange(body.LinearDamping, path + "/linearDamping", DiagnosticCodes.InvalidPhysics, 0, 100);
             ValidateRange(body.AngularDamping, path + "/angularDamping", DiagnosticCodes.InvalidPhysics, 0, 100);
+            if (body.CollisionLayer < 0 || body.CollisionLayer > 31)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/collisionLayer", "Physics collisionLayer must be within 0..31.");
+            }
         }
 
         private void ValidatePost(PostSettings post, string path)

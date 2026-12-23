@@ -948,6 +948,16 @@
           "maximum": 0.25,
           "default": 0.016666666666666666
         },
+        "collisionMatrix": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "minItems": 32,
+          "maxItems": 32
+        },
         "joints": {
           "type": "array",
           "items": {
@@ -1120,6 +1130,12 @@
           "minimum": 0,
           "maximum": 100,
           "default": 0.05
+        },
+        "collisionLayer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31,
+          "default": 0
         }
       }
     },
