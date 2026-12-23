@@ -119,8 +119,12 @@ internal static class SceneCanonicalJsonWriter
                         }
                         if (joint.Kind == PhysicsJointKind.SixDof)
                         {
-                            WriteNumbers(writer, "axisX", joint.AxisX ?? [1, 0, 0]);
-                            WriteNumbers(writer, "axisY", joint.AxisY ?? [0, 1, 0]);
+                            double[] axisX = joint.AxisX is null ? [1, 0, 0] : [.. joint.AxisX];
+                            double[] axisY = joint.AxisY is null ? [0, 1, 0] : [.. joint.AxisY];
+                            WriteNumbers(writer, "axisX", axisX);
+                            WriteNumbers(writer, "axisY", axisY);
+                            WriteNumbers(writer, "axisX2", joint.AxisX2 ?? axisX);
+                            WriteNumbers(writer, "axisY2", joint.AxisY2 ?? axisY);
                             WriteAxisLimits(writer, "linearLimits", joint.LinearLimits);
                             WriteAxisLimits(writer, "angularLimits", joint.AngularLimits);
                         }

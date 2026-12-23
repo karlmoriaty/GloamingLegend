@@ -527,7 +527,7 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidPhysics, path + "/axis", $"{joint.Kind} joints do not accept an axis.");
             }
-            if (joint.Kind != PhysicsJointKind.Distance)
+            if (joint.Kind is not (PhysicsJointKind.Distance or PhysicsJointKind.SixDof))
             {
                 if (joint.SpringFrequency is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springFrequency", $"{joint.Kind} joints do not accept springFrequency.");
                 if (joint.SpringDamping is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/springDamping", $"{joint.Kind} joints do not accept springDamping.");
@@ -536,6 +536,8 @@ public static class SceneValidator
             {
                 if (joint.AxisX is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisX", $"{joint.Kind} joints do not accept axisX.");
                 if (joint.AxisY is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisY", $"{joint.Kind} joints do not accept axisY.");
+                if (joint.AxisX2 is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisX2", $"{joint.Kind} joints do not accept axisX2.");
+                if (joint.AxisY2 is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/axisY2", $"{joint.Kind} joints do not accept axisY2.");
                 if (joint.LinearLimits is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/linearLimits", $"{joint.Kind} joints do not accept linearLimits.");
                 if (joint.AngularLimits is not null) Error(DiagnosticCodes.InvalidPhysics, path + "/angularLimits", $"{joint.Kind} joints do not accept angularLimits.");
             }
@@ -602,6 +604,36 @@ public static class SceneValidator
                         Error(DiagnosticCodes.InvalidPhysics, path + "/axisY", "Sixdof joint axisX and axisY must not be collinear.");
                     }
                 }
+            }
+            if (joint.AxisX2 is null != joint.AxisY2 is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + (joint.AxisX2 is null ? "/axisX2" : "/axisY2"), "Sixdof joint axisX2 and axisY2 must be provided together (or both omitted to reuse body A axes).");
+            }
+            else if (joint.AxisX2 is { } axisX2 && joint.AxisY2 is { } axisY2)
+            {
+                ValidateVector(axisX2, 3, path + "/axisX2", DiagnosticCodes.InvalidPhysics, requireNonZero: true);
+                ValidateVector(axisY2, 3, path + "/axisY2", DiagnosticCodes.InvalidPhysics, requireNonZero: true);
+                if (axisX2.Count == 3 && axisY2.Count == 3)
+                {
+                    var crossX = axisX2[1] * axisY2[2] - axisX2[2] * axisY2[1];
+                    var crossY = axisX2[2] * axisY2[0] - axisX2[0] * axisY2[2];
+                    var crossZ = axisX2[0] * axisY2[1] - axisX2[1] * axisY2[0];
+                    if (IsValidNumber(crossX) && IsValidNumber(crossY) && IsValidNumber(crossZ) && crossX * crossX + crossY * crossY + crossZ * crossZ <= 1e-12)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/axisY2", "Sixdof joint axisX2 and axisY2 must not be collinear.");
+                    }
+                }
+            }
+            if (joint.SpringFrequency is null != joint.SpringDamping is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + (joint.SpringFrequency is null ? "/springFrequency" : "/springDamping"), "Sixdof joint springFrequency and springDamping must be provided together.");
+            }
+            else if (joint.SpringFrequency is { } springFrequency && joint.SpringDamping is { } springDamping)
+            {
+                ValidateNumber(springFrequency, path + "/springFrequency", DiagnosticCodes.InvalidPhysics);
+                ValidateNumber(springDamping, path + "/springDamping", DiagnosticCodes.InvalidPhysics);
+                if (IsValidNumber(springFrequency) && (springFrequency <= 0 || springFrequency > 100)) Error(DiagnosticCodes.InvalidPhysics, path + "/springFrequency", "Sixdof joint springFrequency must be greater than 0 and at most 100.");
+                if (IsValidNumber(springDamping) && (springDamping < 0 || springDamping > 10)) Error(DiagnosticCodes.InvalidPhysics, path + "/springDamping", "Sixdof joint springDamping must be within 0 and 10.");
             }
             ValidateAxisLimits(joint.LinearLimits, path + "/linearLimits", angular: false);
             ValidateAxisLimits(joint.AngularLimits, path + "/angularLimits", angular: true);

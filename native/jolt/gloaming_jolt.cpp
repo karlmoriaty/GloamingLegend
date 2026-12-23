@@ -792,18 +792,23 @@ GJ_EXPORT int32_t gj_world_add_distance_constraint_spring(void *inWorld, int32_t
 	}
 }
 
-GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxisX, const float *inAxisY, const int32_t *inModes, const float *inMinLimits, const float *inMaxLimits) {
+GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxisX, const float *inAxisY, const float *inAxisX2, const float *inAxisY2, const int32_t *inModes, const float *inMinLimits, const float *inMaxLimits, float inSpringFrequency, float inSpringDamping) {
 	World *world = static_cast<World *>(inWorld);
 	if (!valid_world(world)) return -1;
-	if (inPoint1 == nullptr || inPoint2 == nullptr || inAxisX == nullptr || inAxisY == nullptr || inModes == nullptr || inMinLimits == nullptr || inMaxLimits == nullptr) {
+	if (inPoint1 == nullptr || inPoint2 == nullptr || inAxisX == nullptr || inAxisY == nullptr || inAxisX2 == nullptr || inAxisY2 == nullptr || inModes == nullptr || inMinLimits == nullptr || inMaxLimits == nullptr) {
 		set_error("six dof constraint arguments are required");
 		return -1;
 	}
 	for (int axis = 0; axis < 3; ++axis) {
-		if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis]) || !std::isfinite(inAxisX[axis]) || !std::isfinite(inAxisY[axis])) {
+		if (!std::isfinite(inPoint1[axis]) || !std::isfinite(inPoint2[axis]) || !std::isfinite(inAxisX[axis]) || !std::isfinite(inAxisY[axis]) || !std::isfinite(inAxisX2[axis]) || !std::isfinite(inAxisY2[axis])) {
 			set_error("six dof points and axes must be finite");
 			return -1;
 		}
+	}
+	const bool hasSpring = inSpringFrequency != 0.0f || inSpringDamping != 0.0f;
+	if (hasSpring && (!std::isfinite(inSpringFrequency) || inSpringFrequency <= 0.0f || inSpringFrequency > 100.0f || !std::isfinite(inSpringDamping) || inSpringDamping < 0.0f || inSpringDamping > 10.0f)) {
+		set_error("six dof translation spring requires 0 < frequency <= 100 and 0 <= damping <= 10");
+		return -1;
 	}
 	for (int axis = 0; axis < 6; ++axis) {
 		if (inModes[axis] < 0 || inModes[axis] > 2) {
@@ -834,6 +839,19 @@ GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1
 		return -1;
 	}
 	y = y.Normalized();
+	Vec3 x2(inAxisX2[0], inAxisX2[1], inAxisX2[2]);
+	Vec3 y2(inAxisY2[0], inAxisY2[1], inAxisY2[2]);
+	if (x2.Length() < 1e-6f || y2.Length() < 1e-6f) {
+		set_error("six dof frame axes must be non-zero");
+		return -1;
+	}
+	x2 = x2.Normalized();
+	y2 = y2 - x2 * x2.Dot(y2);
+	if (y2.Length() < 1e-6f) {
+		set_error("six dof frame axes must not be collinear");
+		return -1;
+	}
+	y2 = y2.Normalized();
 	if (inBody1 == inBody2) {
 		set_error("six dof constraint requires two different bodies");
 		return -1;
@@ -857,13 +875,20 @@ GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1
 		settings.mSwingType = ESwingType::Pyramid;
 		settings.mPosition1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
 		settings.mPosition2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-		settings.mAxisX1 = settings.mAxisX2 = x;
-		settings.mAxisY1 = settings.mAxisY2 = y;
+		settings.mAxisX1 = x;
+		settings.mAxisY1 = y;
+		settings.mAxisX2 = x2;
+		settings.mAxisY2 = y2;
 		for (int axis = 0; axis < 6; ++axis) {
 			const SixDOFConstraintSettings::EAxis eAxis = static_cast<SixDOFConstraintSettings::EAxis>(axis);
 			if (inModes[axis] == 0) settings.MakeFixedAxis(eAxis);
 			else if (inModes[axis] == 1) settings.MakeFreeAxis(eAxis);
 			else settings.SetLimitedAxis(eAxis, inMinLimits[axis], inMaxLimits[axis]);
+		}
+		if (hasSpring) {
+			for (int axis = 0; axis < 3; ++axis) {
+				settings.mLimitsSpringSettings[axis] = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
+			}
 		}
 		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
 		world->mPhysics.AddConstraint(constraint);

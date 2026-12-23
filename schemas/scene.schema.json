@@ -1113,6 +1113,22 @@
           "minItems": 3,
           "maxItems": 3
         },
+        "axisX2": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "axisY2": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
         "linearLimits": {
           "type": "array",
           "items": {

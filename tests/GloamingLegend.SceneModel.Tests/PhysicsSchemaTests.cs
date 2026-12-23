@@ -400,6 +400,67 @@ public sealed class PhysicsSchemaTests
     }
 
     [Fact]
+    public void SixDofPerBodyFramesAndSpringRoundTripValidate()
+    {
+        const string json = """{ "schemaVersion": 2, "id": "sixdof-frames", "name": "Six DOF Frames", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axisX": [1, 0, 0], "axisY": [0, 1, 0], "axisX2": [0, 1, 0], "axisY2": [0, 0, 1], "linearLimits": [ { "mode": "free" }, { "mode": "limited", "min": -0.5, "max": 0.5 }, { "mode": "fixed" } ], "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ], "springFrequency": 4, "springDamping": 0.8 } ] }, "materials": [], "environment": {} }""";
+        var scene = SceneJsonSerializer.Deserialize(json);
+        var joint = Assert.Single(scene.Physics!.Joints);
+        Assert.Equal([0, 1, 0], joint.AxisX2!);
+        Assert.Equal([0, 0, 1], joint.AxisY2!);
+        Assert.Equal(4, joint.SpringFrequency);
+        Assert.Equal(0.8, joint.SpringDamping);
+
+        var canonicalJoint = JsonNode.Parse(SceneJsonSerializer.Serialize(scene))!["physics"]!["joints"]![0]!;
+        Assert.Equal("[0,1,0]", canonicalJoint["axisX2"]!.ToJsonString());
+        Assert.Equal("[0,0,1]", canonicalJoint["axisY2"]!.ToJsonString());
+        Assert.Equal(4, canonicalJoint["springFrequency"]!.GetValue<double>());
+        Assert.Equal(0.8, canonicalJoint["springDamping"]!.GetValue<double>());
+        var roundTrip = SceneJsonSerializer.Deserialize(SceneJsonSerializer.Serialize(scene));
+        Assert.Equal([0, 1, 0], roundTrip.Physics!.Joints[0].AxisX2!);
+        Assert.Equal(4, roundTrip.Physics!.Joints[0].SpringFrequency);
+
+        const string defaultsJson = """{ "schemaVersion": 2, "id": "sixdof-frames-defaults", "name": "Six DOF Frames Defaults", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": { "motion": "static" } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "physicsBody": { "motion": "dynamic" } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axisX": [0, 1, 0], "axisY": [0, 0, 1], "linearLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ], "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ] } ] }, "materials": [], "environment": {} }""";
+        var defaultsCanonical = JsonNode.Parse(SceneJsonSerializer.Serialize(SceneJsonSerializer.Deserialize(defaultsJson)))!["physics"]!["joints"]![0]!;
+        Assert.Equal("[0,1,0]", defaultsCanonical["axisX2"]!.ToJsonString());
+        Assert.Equal("[0,0,1]", defaultsCanonical["axisY2"]!.ToJsonString());
+        Assert.Null(defaultsCanonical["springFrequency"]);
+
+        SceneDocument Build(PhysicsJointSettings joint) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "sixdof-frames-invalid",
+            Name = "Six DOF Frames Invalid",
+            Nodes =
+            [
+                new SceneNode { Id = "anchor", Name = "Anchor", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] }, PhysicsBody = new PhysicsBodySettings() },
+                new SceneNode { Id = "bob", Name = "Bob", Kind = NodeKind.Mesh, Geometry = new GeometryRef { Kind = GeometryKind.Sphere, Radius = 0.25 }, PhysicsBody = new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic } },
+            ],
+            Physics = new PhysicsSettings { Joints = [joint] },
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        static PhysicsJointSettings Make(PhysicsJointKind kind = PhysicsJointKind.SixDof, double[]? axisX2 = null, double[]? axisY2 = null, double? springFrequency = null, double? springDamping = null) => new()
+        {
+            Id = "dof-1", Kind = kind, BodyA = "anchor", BodyB = "bob", PointA = [0, 0, 0], PointB = [0, 0, 0],
+            AxisX2 = axisX2, AxisY2 = axisY2, SpringFrequency = springFrequency, SpringDamping = springDamping,
+            LinearLimits = [new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }, new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }, new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }],
+            AngularLimits = [new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }, new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }, new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed }],
+        };
+        static bool Has(IReadOnlyList<SceneDiagnostic> diagnostics, string code, string path) => diagnostics.Any(item => item.Code == code && item.Path == path);
+
+        Assert.True(Has(SceneValidator.Validate(Build(Make(axisX2: [0, 1, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisY2"));
+        Assert.True(Has(SceneValidator.Validate(Build(Make(axisX2: [1, 0, 0], axisY2: [2, 0, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisY2"));
+        Assert.True(Has(SceneValidator.Validate(Build(Make(springFrequency: 4))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/springDamping"));
+        Assert.True(Has(SceneValidator.Validate(Build(Make(springFrequency: 0, springDamping: 0.5))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/springFrequency"));
+        Assert.True(Has(SceneValidator.Validate(Build(Make(springFrequency: 4, springDamping: 10.5))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/springDamping"));
+        Assert.True(Has(SceneValidator.Validate(Build(Make(PhysicsJointKind.Distance, axisX2: [0, 1, 0]))).Diagnostics, DiagnosticCodes.InvalidPhysics, "/physics/joints/0/axisX2"));
+
+        const string nullJson = """{ "schemaVersion": 2, "id": "sixdof-frames-null", "name": "Null", "nodes": [ { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } }, { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 } } ], "physics": { "joints": [ { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0], "axisX2": null, "axisY2": [0, 0, 1], "linearLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ], "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ] } ] }, "materials": [], "environment": {} }""";
+        var nullException = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(nullJson));
+        Assert.True(Has(nullException.Diagnostics, DiagnosticCodes.JsonStructure, "/physics/joints/0/axisX2"));
+    }
+
+    [Fact]
     public void SolverSettingsRoundTripCanonicallyAndValidate()
     {
         const string json = """{ "schemaVersion": 2, "id": "solver-settings", "name": "Solver Settings", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] } } ], "physics": { "solver": { "velocitySteps": 16, "positionSteps": 4, "baumgarte": 0.15, "speculativeContactDistance": 0.03, "penetrationSlop": 0.01, "minVelocityForRestitution": 0.5, "timeBeforeSleep": 0.25, "pointVelocitySleepThreshold": 0.05 } }, "materials": [], "environment": {} }""";

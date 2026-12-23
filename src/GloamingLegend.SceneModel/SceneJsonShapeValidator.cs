@@ -123,6 +123,8 @@ internal static class SceneJsonShapeValidator
                     RejectNull(joint, "springDamping", path, diagnostics);
                     RejectNull(joint, "axisX", path, diagnostics);
                     RejectNull(joint, "axisY", path, diagnostics);
+                    RejectNull(joint, "axisX2", path, diagnostics);
+                    RejectNull(joint, "axisY2", path, diagnostics);
                     RejectNull(joint, "linearLimits", path, diagnostics);
                     RejectNull(joint, "angularLimits", path, diagnostics);
                     if (joint.ValueKind == JsonValueKind.Object)

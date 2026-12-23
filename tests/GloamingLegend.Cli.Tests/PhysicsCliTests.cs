@@ -504,6 +504,54 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsSixDofFramesAndSpring()
+    {
+        const string sixDofScene = """
+        {
+          "schemaVersion": 2, "id": "sixdof-frames", "name": "Six DOF Frames",
+          "nodes": [
+            { "id": "anchor", "name": "Anchor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "transform": { "translation": [0, 3, 0] }, "physicsBody": { "motion": "static" } },
+            { "id": "bob", "name": "Bob", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 }, "transform": { "translation": [0, 2.5, 0] }, "physicsBody": { "motion": "dynamic" } }
+          ],
+          "physics": { "joints": [
+            { "id": "dof-1", "kind": "sixdof", "bodyA": "anchor", "bodyB": "bob", "pointA": [0, 0, 0], "pointB": [0, 0, 0],
+              "axisX": [1, 0, 0], "axisY": [0, 1, 0], "axisX2": [0, 1, 0], "axisY2": [0, 0, 1],
+              "linearLimits": [ { "mode": "free" }, { "mode": "limited", "min": -0.5, "max": 0.5 }, { "mode": "fixed" } ],
+              "angularLimits": [ { "mode": "fixed" }, { "mode": "fixed" }, { "mode": "fixed" } ],
+              "springFrequency": 4, "springDamping": 0.8 }
+          ] },
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("sixdof-frames.scene.json", sixDofScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "sixdof-frames-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "5", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        var dof = Assert.Single(definition.Commands);
+        Assert.Equal(ReplayCommandKind.AddSixDofConstraint, dof.Kind);
+        Assert.Equal(1f, dof.AxisX.X);
+        Assert.Equal(1f, dof.AxisX2.Y);
+        Assert.Equal(1f, dof.AxisY2.Z);
+        Assert.Equal(4f, dof.SpringFrequency);
+        Assert.Equal(0.8f, dof.SpringDamping);
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!["commands"]![0]!;
+        Assert.Equal("{\"x\":0,\"y\":1,\"z\":0}", replayJson["axisX2"]!.ToJsonString());
+        Assert.Equal("{\"x\":0,\"y\":0,\"z\":1}", replayJson["axisY2"]!.ToJsonString());
+        Assert.Equal(4f, replayJson["springFrequency"]!.GetValue<float>());
+        Assert.Equal(0.8f, replayJson["springDamping"]!.GetValue<float>());
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.Equal(1, result["commandsApplied"]!.GetValue<int>());
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

@@ -79,6 +79,8 @@ internal static class SceneModelCloner
                     SpringDamping = joint.SpringDamping,
                     AxisX = joint.AxisX is null ? null : ReadOnlyNumbers(joint.AxisX),
                     AxisY = joint.AxisY is null ? null : ReadOnlyNumbers(joint.AxisY),
+                    AxisX2 = joint.AxisX2 is null ? null : ReadOnlyNumbers(joint.AxisX2),
+                    AxisY2 = joint.AxisY2 is null ? null : ReadOnlyNumbers(joint.AxisY2),
                     LinearLimits = CloneAxisLimits(joint.LinearLimits),
                     AngularLimits = CloneAxisLimits(joint.AngularLimits),
                 }).ToList().AsReadOnly(),
