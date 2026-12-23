@@ -38,7 +38,10 @@
 #include <unordered_set>
 #include <vector>
 
-#ifdef _WIN32
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#define GJ_EXPORT extern "C" EMSCRIPTEN_KEEPALIVE
+#elif defined(_WIN32)
 #define GJ_EXPORT extern "C" __declspec(dllexport)
 #else
 #define GJ_EXPORT extern "C" __attribute__((visibility("default")))

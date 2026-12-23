@@ -30,6 +30,25 @@ endif()
 
 add_subdirectory("${JOLT_SOURCE_DIR}/Build" "${CMAKE_BINARY_DIR}/jolt")
 
+if(EMSCRIPTEN)
+  add_executable(gloaming_jolt gloaming_jolt.cpp)
+  target_link_libraries(gloaming_jolt PRIVATE Jolt)
+  target_compile_options(gloaming_jolt PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
+  target_link_options(gloaming_jolt PRIVATE
+    -sMODULARIZE=1
+    -sEXPORT_ES6=1
+    -sEXPORT_NAME=createGloamingJolt
+    -sENVIRONMENT=web,worker,node
+    -sALLOW_MEMORY_GROWTH=1
+    -sINITIAL_MEMORY=33554432
+    -sSTACK_SIZE=1048576
+    -sEXPORTED_FUNCTIONS=['_malloc','_free']
+    -sEXPORTED_RUNTIME_METHODS=['ccall','cwrap','HEAPF32','HEAP32','HEAPU32','HEAPU8']
+  )
+  set_target_properties(gloaming_jolt PROPERTIES SUFFIX ".js")
+  return()
+endif()
+
 add_library(gloaming_jolt SHARED gloaming_jolt.cpp)
 target_link_libraries(gloaming_jolt PRIVATE Jolt)
 if(MSVC)
