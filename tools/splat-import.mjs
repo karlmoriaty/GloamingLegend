@@ -34,6 +34,13 @@ const PLY_TYPES = {
 
 const REQUIRED_3DGS_FIELDS = ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2", "opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"];
 
+/** D28-aligned splat budgets: profile, maximum Gaussian count and runtime attribute memory budget (MiB). */
+export const SPLAT_BUDGET_PROFILES = Object.freeze({
+  low: Object.freeze({ maxGaussians: 150_000, maxRuntimeMiB: 32 }),
+  interactive: Object.freeze({ maxGaussians: 500_000, maxRuntimeMiB: 128 }),
+  cinematic: Object.freeze({ maxGaussians: 2_000_000, maxRuntimeMiB: 512 }),
+});
+
 function shDegreeFromRestCount(restCount) {
   if (restCount === 0) return 0;
   const perChannel = restCount / 3;
@@ -214,35 +221,77 @@ export function inspectSplat(path) {
   throw new SplatError("SPL1001", "Splat path must end with .ply or .spz.");
 }
 
+/** Checks a splat summary against a D28-style budget profile (Gaussian count + runtime attribute bytes). */
+export function evaluateSplatBudget(summary, profile = "interactive") {
+  const thresholds = SPLAT_BUDGET_PROFILES[profile];
+  if (!thresholds) {
+    throw new SplatError("SPL1001", `Unknown splat budget profile '${profile}'; expected low, interactive or cinematic.`);
+  }
+  const runtimeBytes = summary.runtimeAttributes.estimatedBytes;
+  const maxRuntimeBytes = thresholds.maxRuntimeMiB * 1024 * 1024;
+  const checks = [
+    {
+      metric: "gaussianCount",
+      actual: summary.gaussianCount,
+      max: thresholds.maxGaussians,
+      status: summary.gaussianCount <= thresholds.maxGaussians ? "pass" : "fail",
+    },
+    {
+      metric: "runtimeMib",
+      actual: round(runtimeBytes / (1024 * 1024), 3),
+      max: thresholds.maxRuntimeMiB,
+      status: runtimeBytes <= maxRuntimeBytes ? "pass" : "fail",
+    },
+  ];
+  return {
+    profile,
+    status: checks.every((check) => check.status === "pass") ? "pass" : "fail",
+    gaussianCount: summary.gaussianCount,
+    runtimeBytes,
+    checks,
+  };
+}
+
 function main(argv) {
   const args = argv.slice(2);
   let input = null;
   let output = null;
   let json = false;
+  let budgetProfile = null;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--json") json = true;
     else if (arg === "--output" || arg === "-o") {
       if (index + 1 >= args.length) throw new SplatError("SPL1001", "--output requires a path.");
       output = args[++index];
+    } else if (arg === "--budget-profile") {
+      if (index + 1 >= args.length) throw new SplatError("SPL1001", "--budget-profile requires low, interactive or cinematic.");
+      budgetProfile = args[++index];
     } else if (arg.startsWith("-")) throw new SplatError("SPL1001", `Unknown option '${arg}'.`);
     else if (input === null) input = arg;
     else throw new SplatError("SPL1001", "splat-import accepts a single input file.");
   }
-  if (!input) throw new SplatError("SPL1001", "Usage: node tools/splat-import.mjs <file.ply|file.spz> [--json] [--output <result.json>].");
+  if (!input) throw new SplatError("SPL1001", "Usage: node tools/splat-import.mjs <file.ply|file.spz> [--json] [--output <result.json>] [--budget-profile <low|interactive|cinematic>].");
   const summary = inspectSplat(input);
-  const serialized = JSON.stringify(summary);
+  const budget = budgetProfile === null ? null : evaluateSplatBudget(summary, budgetProfile);
+  const result = budget === null ? summary : { ...summary, budget };
+  const serialized = JSON.stringify(result);
   if (output) {
     const fullOutput = resolve(output);
     mkdirSync(dirname(fullOutput), { recursive: true });
-    writeFileSync(fullOutput, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+    writeFileSync(fullOutput, `${JSON.stringify(result, null, 2)}\n`, "utf8");
   }
+  const budgetSuffix = budget === null ? "" : ` budget=${budget.status}(${budget.profile})`;
   if (json) {
     process.stdout.write(`${serialized}\n`);
   } else if (summary.format === "ply") {
-    process.stdout.write(`splat: ok format=ply gaussians=${summary.gaussianCount} shDegree=${summary.shDegree} size=[${summary.bounds.size.join(", ")}] estimatedBytes=${summary.runtimeAttributes.estimatedBytes}\n`);
+    process.stdout.write(`splat: ok format=ply gaussians=${summary.gaussianCount} shDegree=${summary.shDegree} size=[${summary.bounds.size.join(", ")}] estimatedBytes=${summary.runtimeAttributes.estimatedBytes}${budgetSuffix}\n`);
   } else {
-    process.stdout.write(`splat: ok format=spz version=${summary.spzVersion} gaussians=${summary.gaussianCount} shDegree=${summary.shDegree} fractionalBits=${summary.fractionalBits} compressedBytes=${summary.compressedBytes} estimatedBytes=${summary.runtimeAttributes.estimatedBytes}\n`);
+    process.stdout.write(`splat: ok format=spz version=${summary.spzVersion} gaussians=${summary.gaussianCount} shDegree=${summary.shDegree} fractionalBits=${summary.fractionalBits} compressedBytes=${summary.compressedBytes} estimatedBytes=${summary.runtimeAttributes.estimatedBytes}${budgetSuffix}\n`);
+  }
+  if (budget !== null && budget.status === "fail") {
+    const failed = budget.checks.filter((check) => check.status !== "pass").map((check) => `${check.metric} ${check.actual} > ${check.max}`).join(", ");
+    throw new SplatError("SPL1003", `Splat exceeds '${budget.profile}' budget (${failed}).`);
   }
 }
 
