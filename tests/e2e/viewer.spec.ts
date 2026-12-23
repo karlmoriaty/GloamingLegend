@@ -343,6 +343,49 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const walkZ = afterWalk!.position[2]! - beforeWalk!.position[2]!;
   expect(Math.abs((afterWalk!.target[0]! - beforeWalk!.target[0]!) - walkX)).toBeLessThan(0.02);
   expect(Math.abs((afterWalk!.target[2]! - beforeWalk!.target[2]!) - walkZ)).toBeLessThan(0.02);
+
+  // C crouches/restores the camera, Esc pauses/resumes simulation stepping, F toggles the fairy lights.
+  const standingY = (await readXmasPose())!.position[1]!;
+  await page.keyboard.press("c");
+  await expect(stats).toContainText("CROUCH");
+  const crouchedY = (await readXmasPose())!.position[1]!;
+  expect(standingY - crouchedY).toBeGreaterThan(0.3);
+  expect(standingY - crouchedY).toBeLessThan(0.8);
+  await page.keyboard.press("c");
+  await expect(stats).not.toContainText("CROUCH");
+  expect(Math.abs((await readXmasPose())!.position[1]! - standingY)).toBeLessThan(0.02);
+
+  await page.keyboard.press("Escape");
+  await expect(stats).toContainText("PAUSED");
+  const pausedStep = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { stepIndex?: number } };
+    return host.__gloamingXmas?.stepIndex ?? 0;
+  });
+  await page.waitForTimeout(350);
+  const stillPausedStep = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { stepIndex?: number } };
+    return host.__gloamingXmas?.stepIndex ?? -1;
+  });
+  expect(stillPausedStep).toBe(pausedStep);
+  await page.keyboard.press("Escape");
+  await expect(stats).not.toContainText("PAUSED");
+  await page.waitForFunction((previous) => {
+    const host = window as unknown as { __gloamingXmas?: { paused?: boolean; stepIndex?: number } };
+    return host.__gloamingXmas?.paused === false && (host.__gloamingXmas.stepIndex ?? 0) > previous;
+  }, pausedStep, { timeout: 10_000 });
+
+  await page.keyboard.press("f");
+  await expect(stats).toContainText("LIGHTS OFF");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { lightsOn?: boolean } };
+    return host.__gloamingXmas?.lightsOn;
+  })).toBe(false);
+  await page.keyboard.press("f");
+  await expect(stats).not.toContainText("LIGHTS OFF");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { lightsOn?: boolean } };
+    return host.__gloamingXmas?.lightsOn;
+  })).toBe(true);
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

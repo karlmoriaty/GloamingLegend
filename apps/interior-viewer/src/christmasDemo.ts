@@ -50,6 +50,8 @@ export interface ChristmasDemoSnapshot {
   burstCount: number;
   zeroGravity: boolean;
   wireframe: boolean;
+  paused: boolean;
+  lightsOn: boolean;
   /** Last object hit by a pointer pick, e.g. `gift-3` or `candy-7`, or null before the first pick. */
   lastHit: string | null;
 }
@@ -61,6 +63,8 @@ export interface ChristmasDemoHandle {
   pickAndBurst(clientX: number, clientY: number, camera: Camera, element: HTMLElement): string | null;
   toggleZeroGravity(): boolean;
   toggleWireframe(): boolean;
+  togglePaused(): boolean;
+  toggleLights(): boolean;
   reset(): Promise<void>;
   dispose(): void;
 }
@@ -281,8 +285,11 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let burstCount = 0;
   let zeroGravity = false;
   let wireframe = false;
+  let paused = false;
+  let lightsOn = true;
   let lastHit: string | null = null;
   let disposed = false;
+  const baseLightIntensities = lights.map((light) => light.intensity);
   let resetting = false;
   const candiesHit = new Set<number>();
   let accumulator = 0;
@@ -293,7 +300,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     if (disposed) return;
     const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
-    if (!resetting) {
+    if (!resetting && !paused) {
       accumulator += delta;
       let stepped = 0;
       while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
@@ -331,6 +338,8 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         burstCount,
         zeroGravity,
         wireframe,
+        paused,
+        lightsOn,
         lastHit,
       };
     },
@@ -404,6 +413,19 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       });
       return wireframe;
     },
+    togglePaused() {
+      if (disposed) return paused;
+      paused = !paused;
+      return paused;
+    },
+    toggleLights() {
+      if (disposed) return lightsOn;
+      lightsOn = !lightsOn;
+      for (let index = 0; index < lights.length; index += 1) {
+        lights[index]!.intensity = lightsOn ? (baseLightIntensities[index] ?? 10) : 0;
+      }
+      return lightsOn;
+    },
     async reset() {
       if (disposed || resetting) return;
       resetting = true;
@@ -424,6 +446,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         elapsedSeconds = 0;
         burstCount = 0;
         zeroGravity = false;
+        paused = false;
         lastHit = null;
         candiesHit.clear();
         accumulator = 0;
