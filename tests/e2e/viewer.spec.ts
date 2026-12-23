@@ -319,6 +319,30 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   });
   await expect(stats).toContainText("BURSTS 1");
   await expect(stats).toContainText("LAST gift-");
+
+  // WASD navigation: holding W moves the camera and its look target together without changing orientation.
+  const readXmasPose = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { getCameraPose(): { position: number[]; target: number[] } };
+    };
+    return host.__gloamingExperience?.getCameraPose() ?? null;
+  });
+  const beforeWalk = await readXmasPose();
+  await page.keyboard.down("w");
+  await page.waitForTimeout(450);
+  await page.keyboard.up("w");
+  const afterWalk = await readXmasPose();
+  expect(beforeWalk).not.toBeNull();
+  expect(afterWalk).not.toBeNull();
+  const walkDistance = Math.hypot(
+    afterWalk!.position[0]! - beforeWalk!.position[0]!,
+    afterWalk!.position[2]! - beforeWalk!.position[2]!,
+  );
+  expect(walkDistance).toBeGreaterThan(0.2);
+  const walkX = afterWalk!.position[0]! - beforeWalk!.position[0]!;
+  const walkZ = afterWalk!.position[2]! - beforeWalk!.position[2]!;
+  expect(Math.abs((afterWalk!.target[0]! - beforeWalk!.target[0]!) - walkX)).toBeLessThan(0.02);
+  expect(Math.abs((afterWalk!.target[2]! - beforeWalk!.target[2]!) - walkZ)).toBeLessThan(0.02);
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

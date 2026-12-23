@@ -192,6 +192,7 @@ export function App() {
   const xmasRef = useRef<ChristmasDemoHandle | null>(null);
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
+  const walkKeysRef = useRef<Set<string>>(new Set());
   const [xmasState, setXmasState] = useState<XmasStatus>({ status: "idle", hudVisible: true });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
   const bookmarksRef = useRef(bookmarks);
@@ -957,6 +958,12 @@ export function App() {
       const handle = xmasRef.current;
       if (!handle) return;
       const key = event.key.toLowerCase();
+      if (key === "w" || key === "a" || key === "s" || key === "d" || key === "shift") {
+        walkKeysRef.current.add(key);
+        if (timelineRef.current?.isPlaying) pauseTimeline();
+        if (key !== "shift") event.preventDefault();
+        return;
+      }
       if (key === "b" || key === " ") {
         event.preventDefault();
         handle.burst();
@@ -975,8 +982,68 @@ export function App() {
         resetXmas();
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      walkKeysRef.current.delete(event.key.toLowerCase());
+    };
+    const onBlur = () => walkKeysRef.current.clear();
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      walkKeysRef.current.clear();
+    };
+  }, [demoMode]);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const keys = walkKeysRef.current;
+      const instance = experience.current;
+      if (instance && keys.size > 0) {
+        const pose = instance.getCameraPose();
+        const forwardX = pose.target[0] - pose.position[0];
+        const forwardZ = pose.target[2] - pose.position[2];
+        const length = Math.hypot(forwardX, forwardZ);
+        if (length > 1e-4) {
+          const headingX = forwardX / length;
+          const headingZ = forwardZ / length;
+          let moveX = 0;
+          let moveZ = 0;
+          if (keys.has("w")) { moveX += headingX; moveZ += headingZ; }
+          if (keys.has("s")) { moveX -= headingX; moveZ -= headingZ; }
+          if (keys.has("d")) { moveX -= headingZ; moveZ += headingX; }
+          if (keys.has("a")) { moveX += headingZ; moveZ -= headingX; }
+          const magnitude = Math.hypot(moveX, moveZ);
+          if (magnitude > 1e-4) {
+            const speed = keys.has("shift") ? 3.4 : 1.7;
+            const scale = (speed * delta) / magnitude;
+            const nextX = Math.max(-4.2, Math.min(4.2, pose.position[0] + moveX * scale));
+            const nextZ = Math.max(-4.2, Math.min(4.2, pose.position[2] + moveZ * scale));
+            const offsetX = nextX - pose.position[0];
+            const offsetZ = nextZ - pose.position[2];
+            const nextPose: CameraPose = {
+              position: [nextX, pose.position[1], nextZ],
+              target: [pose.target[0] + offsetX, pose.target[1], pose.target[2] + offsetZ],
+            };
+            if (pose.fov !== undefined) nextPose.fov = pose.fov;
+            instance.setCameraPose(nextPose);
+          }
+        }
+      }
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      walkKeysRef.current.clear();
+    };
   }, [demoMode]);
 
   return (
@@ -1252,7 +1319,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">CLICK gift or candy · B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · CLICK gift or candy · B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
