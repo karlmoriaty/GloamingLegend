@@ -104,5 +104,70 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   mkdirSync("artifacts/m12", { recursive: true });
   copyFileSync(sequencePath as string, "artifacts/m12/sequence-check.zip");
   await expect(page.getByTestId("sequence-note")).toContainText("SAVED 6 FRAMES");
+  expect(zipText).toContain('"cameraTimeline"');
+  expect(zipText).toContain('"sweepDegrees":60');
+
+  // Director camera move timeline: play/pause, scrub, timeline-stepped ZIP capture, stop resets to start.
+  type PoseProbe = { position: number[]; target: number[] };
+  const readPose = () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getCameraPose(): PoseProbe } };
+    return host.__gloamingExperience?.getCameraPose() ?? null;
+  });
+  const poseDistance = (left: PoseProbe | null, right: PoseProbe | null) => {
+    if (!left || !right) return Number.POSITIVE_INFINITY;
+    return Math.hypot(
+      left.position[0]! - right.position[0]!,
+      left.position[1]! - right.position[1]!,
+      left.position[2]! - right.position[2]!,
+    );
+  };
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  const startPose = await readPose();
+  expect(startPose).not.toBeNull();
+  await page.getByTestId("timeline-toggle").click();
+  await expect(page.getByTestId("timeline-toggle")).toContainText("PAUSE MOVE");
+  await page.waitForFunction((origin) => {
+    const host = window as unknown as { __gloamingExperience?: { getCameraPose(): PoseProbe } };
+    const pose = host.__gloamingExperience?.getCameraPose();
+    if (!pose || !origin) return false;
+    return Math.hypot(pose.position[0]! - origin.position[0]!, pose.position[2]! - origin.position[2]!) > 0.15;
+  }, startPose);
+  await page.getByTestId("timeline-toggle").click();
+  await expect(page.getByTestId("timeline-toggle")).toContainText("PLAY MOVE");
+  const pausedA = await readPose();
+  await page.waitForTimeout(350);
+  const pausedB = await readPose();
+  expect(poseDistance(pausedA, pausedB)).toBeLessThan(1e-3);
+
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  const midPose = await readPose();
+  expect(poseDistance(startPose, midPose)).toBeGreaterThan(0.5);
+
+  const timelineZipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const timelineZipDownload = await timelineZipPromise;
+  const timelineZipPath = await timelineZipDownload.path();
+  expect(timelineZipPath).toBeTruthy();
+  const timelineZipBytes = readFileSync(timelineZipPath as string);
+  const timelineZipText = timelineZipBytes.toString("latin1");
+  expect(timelineZipText).toContain('"cameraTimeline"');
+  expect(timelineZipText).toContain('"sweepDegrees":60');
+  expect(timelineZipText).toContain('"time":6');
+  expect(timelineZipBytes.length).toBeGreaterThan(10000);
+  await expect(page.getByTestId("sequence-note")).toContainText("SAVED 6 FRAMES");
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  const restoredPose = await readPose();
+  expect(poseDistance(midPose, restoredPose)).toBeLessThan(1e-3);
+
+  await page.getByTestId("timeline-stop").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  const stoppedPose = await readPose();
+  expect(poseDistance(startPose, stoppedPose)).toBeLessThan(0.02);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

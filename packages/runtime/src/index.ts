@@ -31,6 +31,7 @@ import {
   type TransformCommit,
 } from "./gizmo.js";
 import { applyLookAngles, applyLookDelta, anglesFromCamera, type LookAngles } from "./play.js";
+import { validateCameraPose, type CameraPose } from "./camera-timeline.js";
 
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
@@ -128,6 +129,10 @@ export interface Experience {
   setNodeVisibility(nodeId: string, visible: boolean): boolean;
   isNodeVisible(nodeId: string): boolean;
   focusSelection(): boolean;
+  /** Current camera pose (position, orbit/forward target and perspective fov when available). */
+  getCameraPose(): CameraPose;
+  /** Applies a validated camera pose immediately; returns false when disposed or the pose is invalid. */
+  setCameraPose(pose: CameraPose): boolean;
   /** Renders the current frame synchronously and returns it as a PNG data URL (null when unavailable). */
   captureFrame(): string | null;
   dispose(): void;
@@ -1323,6 +1328,47 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         }
         return true;
       },
+      getCameraPose() {
+        const position: [number, number, number] = [camera.position.x, camera.position.y, camera.position.z];
+        let target: [number, number, number];
+        if (controls) {
+          target = [controls.target.x, controls.target.y, controls.target.z];
+        } else {
+          const direction = new THREE.Vector3();
+          camera.getWorldDirection(direction);
+          target = [
+            camera.position.x + direction.x * 4,
+            camera.position.y + direction.y * 4,
+            camera.position.z + direction.z * 4,
+          ];
+        }
+        const pose: CameraPose = { position, target };
+        if (camera instanceof THREE.PerspectiveCamera) pose.fov = camera.fov;
+        return pose;
+      },
+      setCameraPose(next) {
+        if (disposed) return false;
+        let pose: CameraPose;
+        try {
+          pose = validateCameraPose(next, "cameraPose");
+        } catch {
+          return false;
+        }
+        camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+        const target = new THREE.Vector3(pose.target[0], pose.target[1], pose.target[2]);
+        if (controls) {
+          controls.target.copy(target);
+          controls.update();
+        } else {
+          camera.lookAt(target);
+        }
+        if (pose.fov !== undefined && camera instanceof THREE.PerspectiveCamera) {
+          camera.fov = pose.fov;
+          camera.updateProjectionMatrix();
+        }
+        camera.updateMatrixWorld();
+        return true;
+      },
       captureFrame() {
         if (disposed) return null;
         try {
@@ -1529,4 +1575,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export * from "./viewport.js";
 export * from "./gizmo.js";
 export * from "./play.js";
+export * from "./camera-timeline.js";
 export * from "three";

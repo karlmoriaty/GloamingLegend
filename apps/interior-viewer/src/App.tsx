@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState } from "react";
 import {
+  CameraTimeline,
   createExperience,
   DEFAULT_SECTION,
   normalizeBookmark,
   normalizeSection,
+  orbitCameraTimeline,
   type BackendPreference,
   type CameraBookmark,
+  type CameraPose,
+  type CameraTimelineSample,
   type CreateExperienceOptions,
   type Experience,
   type MeasureResult,
@@ -43,6 +47,16 @@ type AspectOption = (typeof ASPECT_OPTIONS)[number]["value"];
 interface ClipInfo {
   id: string;
   duration: number;
+}
+
+const TIMELINE_DURATION_SECONDS = 6;
+const TIMELINE_SWEEP_DEGREES = 60;
+const TIMELINE_KEYFRAMES = 3;
+
+function toCameraPose(sample: CameraTimelineSample): CameraPose {
+  const pose: CameraPose = { position: sample.position, target: sample.target };
+  if (sample.fov !== undefined) pose.fov = sample.fov;
+  return pose;
 }
 
 function readBackendPreference(): BackendPreference | undefined {
@@ -109,6 +123,11 @@ export function App() {
   const [captureNote, setCaptureNote] = useState<string | null>(null);
   const [sequenceBusy, setSequenceBusy] = useState(false);
   const [sequenceNote, setSequenceNote] = useState<string | null>(null);
+  const [timelineTime, setTimelineTime] = useState(0);
+  const [timelinePlaying, setTimelinePlaying] = useState(false);
+  const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
+  const timelineRef = useRef<CameraTimeline | null>(null);
+  const timelineRaf = useRef<number | null>(null);
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
@@ -127,6 +146,14 @@ export function App() {
     setActiveClip(null);
     setClipPlaying(false);
     setClipTime(0);
+    if (timelineRaf.current !== null) {
+      window.cancelAnimationFrame(timelineRaf.current);
+      timelineRaf.current = null;
+    }
+    timelineRef.current = null;
+    setTimelineTime(0);
+    setTimelinePlaying(false);
+    setTimelineDuration(TIMELINE_DURATION_SECONDS);
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
     const backendPreference = readBackendPreference();
@@ -173,6 +200,18 @@ export function App() {
         setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
         setClips(instance.animation.listClips());
+        const cameraMove = new CameraTimeline(
+          orbitCameraTimeline(instance.getCameraPose(), {
+            duration: TIMELINE_DURATION_SECONDS,
+            sweepDegrees: TIMELINE_SWEEP_DEGREES,
+            keyframes: TIMELINE_KEYFRAMES,
+          }),
+          { loop: true },
+        );
+        timelineRef.current = cameraMove;
+        setTimelineDuration(cameraMove.duration);
+        setTimelineTime(0);
+        setTimelinePlaying(false);
         postToHost({
           type: "viewer-ready",
           backend: instance.backend,
@@ -213,6 +252,11 @@ export function App() {
 
     return () => {
       cancelled = true;
+      if (timelineRaf.current !== null) {
+        window.cancelAnimationFrame(timelineRaf.current);
+        timelineRaf.current = null;
+      }
+      timelineRef.current = null;
       if ((window as GloamingWindow).__gloamingExperience === experience.current) {
         delete (window as GloamingWindow).__gloamingExperience;
       }
@@ -372,6 +416,64 @@ export function App() {
     setClipTime(time);
   };
 
+  const applyTimelineSample = (sample: CameraTimelineSample) => {
+    experience.current?.setCameraPose(toCameraPose(sample));
+  };
+  const cancelTimelineFrame = () => {
+    if (timelineRaf.current !== null) {
+      window.cancelAnimationFrame(timelineRaf.current);
+      timelineRaf.current = null;
+    }
+  };
+  const playTimeline = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    timeline.play();
+    if (!timeline.isPlaying) return;
+    setTimelinePlaying(true);
+    cancelTimelineFrame();
+    let last = performance.now();
+    const tick = (now: number) => {
+      const active = timelineRef.current;
+      if (!active) {
+        timelineRaf.current = null;
+        return;
+      }
+      const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const sample = active.advance(delta);
+      applyTimelineSample(sample);
+      setTimelineTime(active.time);
+      if (active.isPlaying) {
+        timelineRaf.current = window.requestAnimationFrame(tick);
+      } else {
+        timelineRaf.current = null;
+        setTimelinePlaying(false);
+      }
+    };
+    timelineRaf.current = window.requestAnimationFrame(tick);
+  };
+  const pauseTimeline = () => {
+    timelineRef.current?.pause();
+    cancelTimelineFrame();
+    setTimelinePlaying(false);
+  };
+  const stopTimeline = () => {
+    const timeline = timelineRef.current;
+    cancelTimelineFrame();
+    setTimelinePlaying(false);
+    if (!timeline) return;
+    timeline.stop();
+    applyTimelineSample(timeline.sample());
+    setTimelineTime(0);
+  };
+  const seekTimeline = (time: number) => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    applyTimelineSample(timeline.seek(time));
+    setTimelineTime(timeline.time);
+  };
+
   const captureFrame = () => {
     const dataUrl = experience.current?.captureFrame() ?? null;
     if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
@@ -393,26 +495,56 @@ export function App() {
     if (!instance || sequenceBusy) return;
     setSequenceBusy(true);
     setSequenceNote("CAPTURING…");
+    const timeline = timelineRef.current;
+    const restorePose = timeline ? instance.getCameraPose() : null;
+    const restoreTime = timeline?.time ?? 0;
+    const timelineFrames: Array<{
+      time: number;
+      position: [number, number, number];
+      target: [number, number, number];
+      fov?: number;
+    }> = [];
     try {
       const frameCount = 6;
       const entries: Array<{ name: string; data: Uint8Array }> = [];
       for (let index = 0; index < frameCount; index += 1) {
+        if (timeline) {
+          const at = timeline.duration * (index / (frameCount - 1));
+          const sample = timeline.seek(at);
+          instance.setCameraPose(toCameraPose(sample));
+          const frame: (typeof timelineFrames)[number] = {
+            time: Number(at.toFixed(4)),
+            position: sample.position,
+            target: sample.target,
+          };
+          if (sample.fov !== undefined) frame.fov = sample.fov;
+          timelineFrames.push(frame);
+        }
         const dataUrl = instance.captureFrame();
         if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("capture failed");
         const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
         const bytes = new Uint8Array(binary.length);
         for (let offset = 0; offset < binary.length; offset += 1) bytes[offset] = binary.charCodeAt(offset);
         entries.push({ name: `frames/frame_${String(index).padStart(3, "0")}.png`, data: bytes });
-        if (index < frameCount - 1) await new Promise((resolve) => window.setTimeout(resolve, 120));
+        if (!timeline && index < frameCount - 1) await new Promise((resolve) => window.setTimeout(resolve, 120));
       }
-      const manifest = new TextEncoder().encode(`${JSON.stringify({
+      const manifestPayload: Record<string, unknown> = {
         version: 1,
         frames: frameCount,
-        fps: 8,
+        fps: timeline && timeline.duration > 0 ? Number(((frameCount - 1) / timeline.duration).toFixed(3)) : 8,
         aspect,
         width: instance.renderer.domElement.width,
         height: instance.renderer.domElement.height,
-      })}\n`);
+      };
+      if (timeline) {
+        manifestPayload.cameraTimeline = {
+          duration: timeline.duration,
+          sweepDegrees: TIMELINE_SWEEP_DEGREES,
+          loop: timeline.loop,
+          frames: timelineFrames,
+        };
+      }
+      const manifest = new TextEncoder().encode(`${JSON.stringify(manifestPayload)}\n`);
       entries.push({ name: "sequence.json", data: manifest });
       const zip = buildStoredZip(entries);
       const blob = new Blob([zip.buffer as ArrayBuffer], { type: "application/zip" });
@@ -428,6 +560,11 @@ export function App() {
     } catch {
       setSequenceNote("SEQUENCE FAILED");
     } finally {
+      if (timeline && restorePose) {
+        instance.setCameraPose(restorePose);
+        timeline.seek(restoreTime);
+        setTimelineTime(restoreTime);
+      }
       setSequenceBusy(false);
     }
   };
@@ -577,6 +714,32 @@ export function App() {
             </button>
             <span className="tool-readout" data-testid="sequence-note">{sequenceNote ?? "ZIP SEQUENCE"}</span>
           </div>
+          <div className="field-label"><span>Camera move</span><span className="mono">ORBIT {TIMELINE_SWEEP_DEGREES}° · {TIMELINE_DURATION_SECONDS}s</span></div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-toggle"
+              disabled={!ready}
+              onClick={() => (timelinePlaying ? pauseTimeline() : playTimeline())}
+            >
+              {timelinePlaying ? "PAUSE MOVE" : "PLAY MOVE"}
+            </button>
+            <button type="button" className="tool-button" data-testid="timeline-stop" disabled={!ready} onClick={stopTimeline}>STOP</button>
+            <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
+          </div>
+          <input
+            className="tool-range"
+            data-testid="timeline-seek"
+            type="range"
+            min={0}
+            max={timelineDuration}
+            step={0.01}
+            value={Math.max(0, Math.min(timelineTime, timelineDuration))}
+            disabled={!ready}
+            onChange={(event) => seekTimeline(Number(event.target.value))}
+            aria-label="Camera move time"
+          />
           {clips.length === 0 ? (
             <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>
           ) : (

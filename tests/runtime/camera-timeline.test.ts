@@ -1,0 +1,179 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import {
+  CameraTimeline,
+  cameraTimelineDuration,
+  orbitCameraTimeline,
+  sampleCameraTimeline,
+  validateCameraPose,
+  type CameraKeyframe,
+  type CameraPose,
+} from "../../packages/runtime/src/camera-timeline";
+
+const baseFrames: CameraKeyframe[] = [
+  { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+  { time: 4, position: [10, 0, 0], target: [0, 0, 0], easing: "linear" },
+];
+
+describe("camera timeline validation", () => {
+  it("rejects empty timelines, bad times, bad easing, degenerate poses and out-of-range fov", () => {
+    expect(() => sampleCameraTimeline([], 0)).toThrow(/at least one keyframe/);
+    expect(() => sampleCameraTimeline([{ ...baseFrames[0]!, time: -1 }], 0)).toThrow(/finite number >= 0/);
+    expect(() => sampleCameraTimeline([
+      baseFrames[0]!,
+      { ...baseFrames[1]!, time: 0 },
+    ], 0)).toThrow(/strictly increasing/);
+    expect(() => sampleCameraTimeline([
+      baseFrames[0]!,
+      { ...baseFrames[1]!, time: Number.NaN },
+    ], 0)).toThrow(/finite number >= 0/);
+    expect(() => sampleCameraTimeline([
+      { ...baseFrames[0]!, easing: "bounce" as never },
+    ], 0)).toThrow(/easing must be/);
+    expect(() => sampleCameraTimeline([
+      { time: 0, position: [1, 1, 1], target: [1, 1, 1] },
+    ], 0)).toThrow(/must not coincide/);
+    expect(() => validateCameraPose({ position: [0, 0, 10], target: [0, 0, 0], fov: 5 })).toThrow(/fov/);
+    expect(() => validateCameraPose({ position: [0, Number.POSITIVE_INFINITY, 10], target: [0, 0, 0] })).toThrow(/finite \[x, y, z\]/);
+    expect(() => sampleCameraTimeline(baseFrames, Number.POSITIVE_INFINITY)).toThrow(/sample time must be finite/);
+  });
+
+  it("validateCameraPose copies tuples so external mutation cannot alter a pose", () => {
+    const source = { position: [1, 2, 3] as [number, number, number], target: [4, 5, 6] as [number, number, number], fov: 45 };
+    const pose = validateCameraPose(source);
+    source.position[0] = 99;
+    expect(pose).toEqual({ position: [1, 2, 3], target: [4, 5, 6], fov: 45 });
+    expect(cameraTimelineDuration([{ time: 0, position: [0, 0, 10], target: [0, 0, 0] }])).toBe(0);
+  });
+});
+
+describe("camera timeline sampling", () => {
+  it("clamps outside the range and interpolates position/target linearly", () => {
+    expect(sampleCameraTimeline(baseFrames, -5)).toMatchObject({ time: 0, position: [0, 0, 10], target: [0, 0, 0] });
+    expect(sampleCameraTimeline(baseFrames, 99)).toMatchObject({ time: 4, position: [10, 0, 0] });
+    const mid = sampleCameraTimeline(baseFrames, 2);
+    expect(mid.position[0]).toBeCloseTo(5, 6);
+    expect(mid.position[2]).toBeCloseTo(5, 6);
+    expect(mid.target).toEqual([0, 0, 0]);
+    expect("fov" in mid).toBe(false);
+  });
+
+  it("supports ease-in-out, ease-out and hold segment easing", () => {
+    const frames: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "ease-in-out" },
+      { time: 2, position: [10, 0, 0], target: [0, 0, 0], easing: "ease-out" },
+      { time: 6, position: [20, 0, 0], target: [0, 0, 0] },
+    ];
+    const eased = sampleCameraTimeline(frames, 0.5).position[0]; // local t=0.25 -> smoothstep 0.15625
+    expect(eased).toBeCloseTo(1.5625, 5);
+    expect(sampleCameraTimeline(frames, 1).position[0]).toBeCloseTo(5, 6);
+    // Second segment starts at ease-out: local 0.5 -> 0.75.
+    expect(sampleCameraTimeline(frames, 4).position[0]).toBeCloseTo(17.5, 6);
+
+    const held: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "hold" },
+      { time: 2, position: [10, 0, 0], target: [0, 0, 0] },
+      { time: 4, position: [20, 0, 0], target: [0, 0, 0] },
+    ];
+    expect(sampleCameraTimeline(held, 1.99).position[2]).toBeCloseTo(10, 6);
+    expect(sampleCameraTimeline(held, 1.99).position[0]).toBeCloseTo(0, 6);
+    expect(sampleCameraTimeline(held, 2).position[0]).toBeCloseTo(10, 6);
+    expect(sampleCameraTimeline(held, 3).position[0]).toBeCloseTo(15, 6);
+  });
+
+  it("interpolates fov and inherits the previous keyframe fov when omitted", () => {
+    const frames: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], fov: 40, easing: "linear" },
+      { time: 2, position: [5, 0, 10], target: [0, 0, 0] },
+      { time: 4, position: [10, 0, 10], target: [0, 0, 0], fov: 80, easing: "linear" },
+    ];
+    expect(sampleCameraTimeline(frames, 1).fov).toBeCloseTo(40, 6);
+    expect(sampleCameraTimeline(frames, 3).fov).toBeCloseTo(60, 6);
+    expect(sampleCameraTimeline(frames, 0).fov).toBe(40);
+  });
+});
+
+describe("orbit camera timeline preset", () => {
+  it("sweeps a horizontal arc around the target and preserves height, target and fov", () => {
+    const start: CameraPose = { position: [5, 3, 0], target: [0, 1, 0], fov: 50 };
+    const frames = orbitCameraTimeline(start, { duration: 4, sweepDegrees: 90, keyframes: 3 });
+    expect(frames).toHaveLength(3);
+    expect(frames.map((frame) => frame.time)).toEqual([0, 2, 4]);
+    expect(frames.every((frame) => frame.easing === "ease-in-out")).toBe(true);
+    expect(frames[0]!.position).toEqual([5, 3, 0]);
+    expect(frames[1]!.position[0]).toBeCloseTo(5 * Math.SQRT1_2, 6);
+    expect(frames[1]!.position[2]).toBeCloseTo(-5 * Math.SQRT1_2, 6);
+    expect(frames[2]!.position[0]).toBeCloseTo(0, 6);
+    expect(frames[2]!.position[1]).toBe(3);
+    expect(frames[2]!.position[2]).toBeCloseTo(-5, 6);
+    for (const frame of frames) {
+      expect(frame.target).toEqual([0, 1, 0]);
+      expect(frame.fov).toBe(50);
+    }
+    expect(cameraTimelineDuration(frames)).toBe(4);
+  });
+
+  it("supports negative sweeps and rejects invalid options", () => {
+    const frames = orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { duration: 2, sweepDegrees: -90, keyframes: 2 });
+    expect(frames[1]!.position[0]).toBeCloseTo(-5, 6);
+    expect(frames[1]!.position[2]).toBeCloseTo(0, 6);
+    expect(frames[1]!.fov).toBeUndefined();
+    expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { duration: 0 })).toThrow(/duration/);
+    expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { sweepDegrees: 0 })).toThrow(/sweepDegrees/);
+    expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { sweepDegrees: 361 })).toThrow(/sweepDegrees/);
+    expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { keyframes: 1 })).toThrow(/keyframes/);
+  });
+});
+
+describe("CameraTimeline playback", () => {
+  it("plays, pauses, seeks, stops and reaches the end without looping", () => {
+    const timeline = new CameraTimeline(baseFrames);
+    expect(timeline.duration).toBe(4);
+    expect(timeline.isPlaying).toBe(false);
+    expect(timeline.loop).toBe(false);
+    timeline.play();
+    expect(timeline.isPlaying).toBe(true);
+    let sample = timeline.advance(1);
+    expect(timeline.time).toBeCloseTo(1, 6);
+    expect(sample.position[0]).toBeCloseTo(2.5, 6);
+    timeline.pause();
+    sample = timeline.advance(2);
+    expect(timeline.time).toBeCloseTo(1, 6);
+    expect(sample.time).toBeCloseTo(1, 6);
+    expect(timeline.seek(2.5).position[0]).toBeCloseTo(6.25, 6);
+    expect(timeline.seek(99).time).toBe(4);
+    timeline.play();
+    expect(timeline.time).toBe(0);
+    timeline.advance(10);
+    expect(timeline.time).toBe(4);
+    expect(timeline.isPlaying).toBe(false);
+    timeline.stop();
+    expect(timeline.time).toBe(0);
+    expect(timeline.isPlaying).toBe(false);
+  });
+
+  it("wraps while looping and can toggle looping at runtime", () => {
+    const timeline = new CameraTimeline(baseFrames, { loop: true });
+    expect(timeline.loop).toBe(true);
+    timeline.play();
+    const sample = timeline.advance(5.5);
+    expect(timeline.time).toBeCloseTo(1.5, 6);
+    expect(timeline.isPlaying).toBe(true);
+    expect(sample.time).toBeCloseTo(1.5, 6);
+    timeline.setLoop(false);
+    timeline.advance(3);
+    expect(timeline.time).toBe(4);
+    expect(timeline.isPlaying).toBe(false);
+  });
+
+  it("handles a single-keyframe zero-duration timeline and invalid deltas", () => {
+    const single = new CameraTimeline([{ time: 0, position: [1, 2, 3], target: [0, 0, 0] }]);
+    single.play();
+    expect(single.isPlaying).toBe(false);
+    expect(single.advance(1)).toEqual({ time: 0, position: [1, 2, 3], target: [0, 0, 0] });
+    expect(() => single.advance(-1)).toThrow(/finite number >= 0/);
+    expect(() => single.advance(Number.NaN)).toThrow(/finite number >= 0/);
+    expect(() => single.seek(Number.POSITIVE_INFINITY)).toThrow(/seek time must be finite/);
+  });
+});

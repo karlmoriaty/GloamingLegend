@@ -18,6 +18,6 @@
 - 无参考基准仓库（`karlmoriaty/3d-map-everywhere`）资产/场景的 1:1 复刻与固定机位视觉对照；无 5 个潮玩 GLB + `.spz` 经资产库导入与预算签收。
 - 无交互式游戏外壳：WASD/Shift/C/右键/F/Esc 控制、点击礼盒爆裂玩法、摇树落铃、床铺褶皱/明信片、三层阻尼抽屉、黑胶唱片机/气闸门、穿窗飞行、`G` 零重力交互、`E` 工程线框、`H` HUD、两套导演运镜、程序化 Web Audio、60 FPS@1080p 实测。
 - 物理引擎尚未在 viewer `createExperience`/PIE 内实时消费；WASM 约束命令（distance/point/hinge/slider/sixdof）未接入（仅刚体/阻尼/碰撞矩阵/solver/触发器/基础命令）；无外部 CUDA 训练器，无法完成 Blender→数据集→训练→`.spz` 渲染端到端样例。
-- M12-E Schema `assets` 注册表/`splat` 资产类型与预算项、WebGPU splat 支持未完成；M14 相机时间线 UI 未完成；`_col_*` 碰撞代理自动装配未完成。
+- M12-E Schema `assets` 注册表/`splat` 资产类型与预算项、WebGPU splat 支持未完成；M14 相机轨道预设时间线已完成（6s/60° 播放/暂停/拖动/停止与时间线步进 ZIP 录制），但自定义关键帧轨迹编辑器与两套成品导演运镜未完成；`_col_*` 碰撞代理自动装配未完成。
 
 结论：本报告不将 M15 标记为通过；已交付可复现的物理演示数据、回放与测试，为后续补齐 1:1 视觉/交互资产提供可执行基线。
