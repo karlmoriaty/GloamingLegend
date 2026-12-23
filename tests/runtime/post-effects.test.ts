@@ -36,6 +36,51 @@ describe("clean-room cinematic post settings", () => {
     expect(readPostSettings({ volumetric: { enabled: false } })?.volumetric).toBeUndefined();
     expect(readPostSettings({ volumetric: { intensity: 0 } })?.volumetric).toBeUndefined();
     expect(readPostSettings("nope")).toBeUndefined();
+
+    const fog = readPostSettings({
+      fog: {
+        density: 0.12,
+        color: [0.6, 0.7, 5],
+        heightFalloff: 0.3,
+        baseHeight: -0.5,
+        maxDistance: 18,
+        steps: 20.4,
+        sunDirection: [0, 2, 0],
+        sunColor: [1.2, 0.8, 0.5],
+      },
+    });
+    expect(fog?.fog).toEqual({
+      enabled: true,
+      density: 0.12,
+      color: [0.6, 0.7, 4],
+      heightFalloff: 0.3,
+      baseHeight: -0.5,
+      maxDistance: 18,
+      steps: 20,
+      sunDirection: [0, 1, 0],
+      sunColor: [1.2, 0.8, 0.5],
+    });
+    const fogDefaults = readPostSettings({ fog: { sunDirection: [0, 0, 0] } });
+    expect(fogDefaults?.fog).toMatchObject({
+      enabled: true,
+      density: 0.06,
+      color: [0.62, 0.68, 0.8],
+      heightFalloff: 0.2,
+      baseHeight: 0,
+      maxDistance: 14,
+      steps: 16,
+      sunColor: [1, 0.75, 0.5],
+    });
+    expect(Math.hypot(...(fogDefaults?.fog?.sunDirection ?? [0, 0, 0]))).toBeCloseTo(1, 5);
+    expect(readPostSettings({ fog: { density: 0 } })?.fog).toBeUndefined();
+    expect(readPostSettings({ fog: { enabled: false, density: 0.2 } })?.fog).toBeUndefined();
+    expect(readPostSettings({ fog: { density: 5, heightFalloff: 9, baseHeight: -500, maxDistance: 0, steps: 100 } })?.fog).toMatchObject({
+      density: 1,
+      heightFalloff: 2,
+      baseHeight: -100,
+      maxDistance: 1,
+      steps: 48,
+    });
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -48,6 +93,17 @@ describe("clean-room cinematic post settings", () => {
       dof: { enabled: true, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 },
       grade: { preset: "warm" as const, intensity: 0.8 },
       volumetric: { enabled: true, intensity: 0.5, decay: 0.94, threshold: 0.6, samples: 24, center: [0.5, 0.55] as [number, number] },
+      fog: {
+        enabled: true,
+        density: 0.05,
+        color: [0.6, 0.7, 0.8] as [number, number, number],
+        heightFalloff: 0.1,
+        baseHeight: 0,
+        maxDistance: 10,
+        steps: 12,
+        sunDirection: [0, 1, 0] as [number, number, number],
+        sunColor: [1, 0.8, 0.6] as [number, number, number],
+      },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -55,6 +111,8 @@ describe("clean-room cinematic post settings", () => {
     expect(high.dof?.enabled).toBe(true);
     expect(high.grade).toEqual({ preset: "warm", intensity: 0.8 });
     expect(high.volumetric?.intensity).toBe(0.5);
+    expect(high.fog?.density).toBe(0.05);
+    expect(high.fog?.steps).toBe(12);
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -65,6 +123,10 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.volumetric?.samples).toBe(24);
     medium.volumetric!.center[0] = 0.9;
     expect(post.volumetric.center[0]).toBe(0.5);
+    expect(medium.fog?.steps).toBe(12);
+    medium.fog!.color[0] = 0.1;
+    expect(post.fog.color[0]).toBe(0.6);
+    expect(medium.fog!.sunDirection).toEqual([0, 1, 0]);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -92,7 +154,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -110,6 +172,14 @@ describe("clean-room cinematic post settings", () => {
     first.grade!.preset = "noir";
     expect(postSettingsForFxPreset("filmic")?.bloom?.strength).toBeCloseTo(0.36, 6);
     expect(postSettingsForFxPreset("filmic")?.grade?.preset).toBe("warm");
+    const atmosphere = postSettingsForFxPreset("atmosphere");
+    expect(atmosphere?.fog).toMatchObject({ enabled: true, density: 0.09, steps: 16, maxDistance: 14 });
+    expect(atmosphere?.fog?.color).toEqual([0.62, 0.68, 0.8]);
+    expect(atmosphere?.grade?.preset).toBe("warm");
+    atmosphere!.fog!.density = 1;
+    atmosphere!.fog!.color[0] = 0;
+    expect(postSettingsForFxPreset("atmosphere")?.fog?.density).toBeCloseTo(0.09, 6);
+    expect(postSettingsForFxPreset("atmosphere")?.fog?.color[0]).toBeCloseTo(0.62, 6);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -128,6 +198,7 @@ describe("clean-room cinematic post settings", () => {
             grain: 0.04,
             grade: { preset: "cool", intensity: 0.6 },
             volumetric: { enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] },
+            fog: { enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 },
           },
         },
       },
@@ -135,5 +206,6 @@ describe("clean-room cinematic post settings", () => {
     const environment = readEnvironment(group);
     expect(environment.post?.grade).toEqual({ preset: "cool", intensity: 0.6 });
     expect(environment.post?.volumetric).toMatchObject({ enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] });
+    expect(environment.post?.fog).toMatchObject({ enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 });
   });
 });

@@ -95,7 +95,7 @@ interface PbrTextureSet {
   aoMap: Texture;
 }
 
-type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen";
+type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen" | "plaster" | "stone" | "terracotta" | "linen";
 type PbrLibrary = Partial<Record<PbrKey, PbrTextureSet>>;
 
 const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: number }> = [
@@ -106,6 +106,10 @@ const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: numb
   { key: "velvet", id: "velvet", repeatX: 4, repeatY: 4 },
   { key: "giftRed", id: "gift-red", repeatX: 2, repeatY: 2 },
   { key: "giftGreen", id: "gift-green", repeatX: 2, repeatY: 2 },
+  { key: "plaster", id: "plaster", repeatX: 1, repeatY: 1 },
+  { key: "stone", id: "stone", repeatX: 2, repeatY: 2 },
+  { key: "terracotta", id: "terracotta", repeatX: 1, repeatY: 1 },
+  { key: "linen", id: "linen", repeatX: 3, repeatY: 3 },
 ];
 
 async function loadPbrSet(id: string, repeatX: number, repeatY: number): Promise<PbrTextureSet | null> {
@@ -275,6 +279,13 @@ function buildWorld(pbr: PbrLibrary): {
   );
   trunk.position.set(treeX, 0.28, treeZ);
   addDecor(trunk);
+  const pot = new Mesh(
+    ensureUv1(new CylinderGeometry(0.26, 0.32, 0.36, 18)),
+    withPbr(new MeshStandardMaterial({ color: 0x8a4326, roughness: 0.45, metalness: 0.05 }), pbr.terracotta),
+  );
+  pot.name = "xmas-terracotta-pot";
+  pot.position.set(treeX, 0.2, treeZ);
+  addDecor(pot);
   const layers: Array<[number, number, number, number]> = [
     [0.98, 1.05, 1.02, 0x1d5a38],
     [0.74, 0.95, 1.62, 0x236843],
@@ -334,14 +345,45 @@ function buildWorld(pbr: PbrLibrary): {
   );
   bowl.position.set(BOWL_CENTER.x, 0.1, BOWL_CENTER.z);
   decorGroup.add(bowl);
-  // Velvet rug under the tree showcases a tiling fabric PBR set and anchors the diorama.
+  // Honed limestone hearth slab, velvet rug and linen gift mat showcase the expanded PBR sets.
+  const hearth = new Mesh(
+    ensureUv1(new CylinderGeometry(1.3, 1.34, 0.03, 40)),
+    withPbr(new MeshStandardMaterial({ color: 0x8f8677, roughness: 0.7, metalness: 0 }), pbr.stone),
+  );
+  hearth.name = "xmas-stone-hearth";
+  hearth.position.set(treeX, 0.015, treeZ);
+  decorGroup.add(hearth);
   const rug = new Mesh(
     ensureUv1(new CylinderGeometry(1.02, 1.06, 0.025, 36)),
     withPbr(new MeshStandardMaterial({ color: 0x6e1f2a, roughness: 0.86, metalness: 0 }), pbr.velvet),
   );
   rug.name = "xmas-velvet-rug";
-  rug.position.set(treeX, 0.033, treeZ);
+  rug.position.set(treeX, 0.043, treeZ);
   decorGroup.add(rug);
+  const giftMat = new Mesh(
+    ensureUv1(new BoxGeometry(1.5, 0.01, 1.15)),
+    withPbr(new MeshStandardMaterial({ color: 0xcdbfa8, roughness: 0.85, metalness: 0 }), pbr.linen),
+  );
+  giftMat.name = "xmas-linen-mat";
+  giftMat.position.set(0.2, 0.022, 0.3);
+  decorGroup.add(giftMat);
+  // Two plaster pillar candles with emissive flames on the hearth side.
+  for (const [index, x, z, height] of [[0, -0.42, -1.02, 0.26], [1, -0.14, -1.18, 0.44]] as const) {
+    const candle = new Mesh(
+      ensureUv1(new CylinderGeometry(0.065, 0.075, height, 14)),
+      withPbr(new MeshStandardMaterial({ color: 0xd9ceb8, roughness: 0.82, metalness: 0 }), pbr.plaster),
+    );
+    candle.name = `xmas-plaster-candle-${index}`;
+    candle.position.set(x, height / 2 + 0.02, z);
+    addDecor(candle);
+    const flame = new Mesh(
+      new SphereGeometry(0.032, 8, 6),
+      new MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffa726, emissiveIntensity: 1.6, roughness: 0.3 }),
+    );
+    flame.name = `xmas-candle-flame-${index}`;
+    flame.position.set(x, height + 0.075, z);
+    addDecor(flame);
+  }
   // Warm fairy lights.
   for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {
     const light = new PointLight(color, intensity, 7, 2);

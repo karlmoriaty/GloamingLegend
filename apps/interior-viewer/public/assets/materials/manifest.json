@@ -104,6 +104,58 @@
         "height"
       ],
       "pixelHash": "a37d17ad1b5e3eafbee6ac00be03b4616ddbb54558f8efcb1c4dbe5661341e03"
+    },
+    {
+      "id": "plaster",
+      "title": "Warm lime plaster",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "47989fab57337c41a912eeffc5ec9369f68cc6027ae19a948467b3f8c925e589"
+    },
+    {
+      "id": "stone",
+      "title": "Honed warm limestone",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "cd2c7347eebdb6a82474ec584e7224f3440008b8169d7dbb62fda9eebfe85283"
+    },
+    {
+      "id": "terracotta",
+      "title": "Glazed terracotta",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "d86ac3c7050da3a587e2eb40e3c771aa23cd5dd519cf5929defd6f5d7ffff0b1"
+    },
+    {
+      "id": "linen",
+      "title": "Oatmeal linen weave",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "67caf782a94b27ac4ac5a0ae2123f6d388eb8ecf6e2fe7067b02d42fdaf1c546"
     }
   ]
 }

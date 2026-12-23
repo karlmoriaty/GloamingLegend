@@ -1,6 +1,6 @@
 # PBR 素材与电影化后期自研计划 / 进度 v0.1
 
-> 状态：**两条自研线首切片完成** —— 程序化 PBR 贴图库 + viewer 材质接入；运行时 clean-room 调色/体积光后期与 viewer Cinematic FX 控件。
+> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（11 套材质 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
 > 原则：**不引入外部素材/着色器仓库，不复制任何第三方代码或贴图**；本切片所有贴图由项目脚本生成、所有 shader 为项目原创 GLSL。只参考公开图形学思路（PBR 通道、色彩分级、径向散射、Bloom 等通用概念），不携带外部署名或来源依赖。
 
 ## 1. 自研线一：程序化 PBR 贴图 / 材质
@@ -15,31 +15,37 @@
   - `velvet`：深红丝绒（32 周期织纹 + 绒面噪声，粗糙度 0.68–0.96）
   - `gift-red`：红底金斜纹 + 圆点礼品纸（金墨金属度 0.32–0.52）
   - `gift-green`：墨绿底金细线 + 圆点礼品纸
-- 生成物总计 **42 张贴图 + manifest，1,743,744 字节**；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
-- 测试 `tools/pbr-texture-gen.test.mjs` **4/4**：确定性/通道布局/7 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义、CLI 生成/manifest/篡改检测；CI 新增 `PBR procedural texture check (M12)` 步骤。
+  - `plaster`：暖灰泥（云状/抹刀叠加 + 细孔斑点，粗糙度 0.78–0.94）
+  - `stone`：暖色洞石（层理 + 颗粒 + 孔蚀，粗糙度 0.55–0.89）
+  - `terracotta`：釉面陶土（陶胎/釉色混合 + 周期冰裂纹）
+  - `linen`：燕麦色亚麻（48 周期经纬织纹 + 竹节/麻点）
+- 生成物总计 **66 张贴图 + manifest，2,780,662 字节**；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
+- 测试 `tools/pbr-texture-gen.test.mjs` **4/4**：确定性/通道布局/11 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义、CLI 生成/manifest/篡改检测；CI 新增 `PBR procedural texture check (M12)` 步骤。
 - viewer 接入 `apps/interior-viewer/src/christmasDemo.ts`：
-  - 启动时并行加载 7 套贴图（`TextureLoader`，`RepeatWrapping`，albedo sRGB、数据贴图线性空间），失败自动回退到纯色 `MeshStandardMaterial`。
-  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下新增丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）；为 `aoMap` 补齐 `uv1`。
-  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 7`；`dispose()` 统一释放几何、材质与贴图。
+  - 启动时并行加载 11 套贴图（`TextureLoader`，`RepeatWrapping`，albedo sRGB、数据贴图线性空间），失败自动回退到纯色 `MeshStandardMaterial`。
+  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、新增石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`；为 `aoMap` 补齐 `uv1`。
+  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 11`；`dispose()` 统一释放几何、材质与贴图。
 
 ## 2. 自研线二：clean-room 电影化渲染后期
 
 - `packages/runtime/src/index.ts` `PostSettings` 扩展：
   - `grade?: { preset: "neutral"|"warm"|"cool"|"teal-orange"|"noir"|"vivid"; intensity: 0..2 }`
   - `volumetric?: { enabled; intensity: 0..3; decay: 0.5..0.99; threshold: 0..2; samples: 4..48; center: [u,v] }`
-  - 解析函数 `readPostSettings` 导出并容错/夹取；`resolvePostSettings` 在 high/medium 保留 grade/volumetric，low 关闭整条链。
-- 新原创 GLSL Pass（`ShaderPass`，位于 Bloom 之后、Vignette/Grain/SMAA/OutputPass 之前）：
-  - `ColorGradeShader`：线性 HDR 空间的饱和度/对比度（0.18 灰点）/色温/阴影与高光分离色调；`GRADE_PRESET_PARAMS` 6 组参数，强度从恒等（1,1,0,0）线性插值。
-  - `VolumetricLightShader`：屏幕空间径向散射（沿指向 `center` 的射线采样最多 48 步，亮部阈值 + 逐样本 decay + 画面边缘渐隐），aspect 随 resize 更新。
-  - 管线顺序：`RenderPass → SSAO → Bokeh → Bloom → ColorGrade → VolumetricLight → Vignette/Grain → SMAA → OutputPass`。
-- 运行时 API：`Experience.setPostSettings(post | null): boolean`、`Experience.getPostSettings(): PostSettings | null`；WebGL2 动态重建 post 管线，WebGPU 直渲后端返回 false（不做隐式降级）；`CINEMATIC_FX_PRESET_IDS` / `CINEMATIC_FX_PRESETS` / `postSettingsForFxPreset` 提供 6 套 viewer 预设（`filmic`/`warm`/`cool`/`teal-orange`/`noir`/`volumetric`），均返回新对象。
+  - `fog?: { enabled; density: 0..1; color: [r,g,b] 0..4; heightFalloff: 0..2; baseHeight: -100..100; maxDistance: 1..100; steps: 4..48; sunDirection: 归一化向量; sunColor: 0..4 }`
+  - 解析函数 `readPostSettings` 导出并容错/夹取；`resolvePostSettings` 在 high/medium 保留 grade/volumetric/fog，low 关闭整条链。
+- 新原创 GLSL Pass：
+  - 管线顺序：`RenderPass → VolumetricFog → SSAO → Bokeh → Bloom → ColorGrade → VolumetricLight → Vignette/Grain → SMAA → OutputPass`。
+  - `ColorGradeShader`（Bloom 后）：线性 HDR 空间的饱和度/对比度（0.18 灰点）/色温/阴影与高光分离色调；`GRADE_PRESET_PARAMS` 6 组参数，强度从恒等（1,1,0,0）线性插值。
+  - `VolumetricLightShader`（ColorGrade 后）：屏幕空间径向散射（沿指向 `center` 的射线采样最多 48 步，亮部阈值 + 逐样本 decay + 画面边缘渐隐），aspect 随 resize 更新。
+  - `VolumetricFogShader`（紧接 RenderPass，位于 SSAO/Bokeh/Bloom 之前）：给 composer 两个 render target 挂载 `DepthTexture`，在 RenderPass 写出场景后读取 readBuffer 深度重建世界空间视线；沿视线最多 48 步（4..48）做指数高度衰减 + 3D value-noise 雾絮的 Beer-Lambert 积分，带太阳方向前向散射项，并按场景深度在几何表面截断；`setSize/setPixelRatio` 同步深度纹理尺寸并更新 `cameraNear/Far`、逆投影与相机矩阵。
+- 运行时 API：`Experience.setPostSettings(post | null): boolean`、`Experience.getPostSettings(): PostSettings | null`；WebGL2 动态重建 post 管线，WebGPU 直渲后端返回 false（不做隐式降级）；`CINEMATIC_FX_PRESET_IDS` / `CINEMATIC_FX_PRESETS` / `postSettingsForFxPreset` 提供 7 套 viewer 预设（`filmic`/`warm`/`cool`/`teal-orange`/`noir`/`volumetric`/`atmosphere`），均返回深度拷贝的新对象。
 - 观看器 Director 新增 **Cinematic FX** 区块：`fx-preset` 下拉（Off + 6 预设）与 `fx-status` 读数；切换时即时重建管线；WebGL2 后端生效，WebGPU 提示 `FX NEEDS WEBGL2 BACKEND`；默认 Off，不改变既有 WebGL2/WebGPU 对比基线。
 - 测试：
-  - `tests/runtime/post-effects.test.ts` 4 项（解析/夹取、质量档解析与不可变性、预设参数与返回拷贝、GLB `environment.post` 读取）；runtime 测试 **103/103**。
-  - `tests/e2e/viewer.spec.ts` 新增 `applies clean-room cinematic post effects through WebGL2`（`?backend=webgl2`）：默认 `getPostSettings()=null`；选择 `volumetric` 后校验 grade/bloom/volumetric/vignette/grain 设置、前后画布截图 `meanPercent > 0.8` 且 `over2PercentRatio > 0.01`；切 `noir` 后 grade 为 noir 且无 volumetric；切回 Off 清空；无 console 错误。
+  - `tests/runtime/post-effects.test.ts` 4 项（新增 fog 解析/夹取/方向归一化、质量档解析与颜色/向量深拷贝、`atmosphere` 预设与返回拷贝、GLB `environment.post.fog` 读取）；runtime 测试 **111/111**。
+  - `tests/e2e/viewer.spec.ts` `applies clean-room cinematic post effects through WebGL2`（`?backend=webgl2`）：默认 `getPostSettings()=null`；选择 `volumetric` 后校验 grade/bloom/volumetric/vignette/grain 设置、前后画布截图 `meanPercent > 0.8` 且 `over2PercentRatio > 0.01`；切 `noir` 后 grade 为 noir 且无 volumetric；切 `atmosphere` 后校验 fog(density 0.09/steps 16/maxDistance 14)/grade warm 0.7 且截图相对基线 `meanPercent > 0.5`、`over2PercentRatio > 0.005`；切回 Off 清空；无 console 错误。
 
 ## 3. 未完成与后续切片
 
-- 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积雾/体积云 raymarch；运动模糊/景深调优；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
+- 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积云/天空散射层；运动模糊/景深调优；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
 - PBR 素材：更多室内材质（灰泥、织物、石材、陶釉等）与 KTX2/WebP 压缩/资产预算整合；splat 与 PBR 材质混合场景。
 - 持续遵守：不引入任何第三方仓库/贴图/着色器源码；如需直接引入必须单独评审许可证与署名义务。
