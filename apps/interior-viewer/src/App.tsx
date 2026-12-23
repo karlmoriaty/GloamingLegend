@@ -7,6 +7,7 @@ import {
   createExperience,
   DEFAULT_SECTION,
   dollyCameraTimeline,
+  moveCameraKeyframeTime,
   normalizeBookmark,
   normalizeSection,
   orbitCameraTimeline,
@@ -14,6 +15,7 @@ import {
   removeCameraKeyframe,
   serializeCameraTimeline,
   setCameraKeyframeEasing,
+  setCameraKeyframePose,
   upsertCameraKeyframe,
   type CameraEasing,
   type BackendPreference,
@@ -194,6 +196,8 @@ export function App() {
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
+  const [newKeyTime, setNewKeyTime] = useState("0");
+  const [keyPose, setKeyPose] = useState({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineAnchorRef = useRef<CameraPose | null>(null);
   const timelinePresetRef = useRef<TimelinePresetValue>("orbit-cw");
@@ -239,6 +243,8 @@ export function App() {
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
     setTimelineNote(null);
     setTimelineEasing("ease-in-out");
+    setNewKeyTime("0");
+    setKeyPose({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
     if (piePollRef.current !== null) {
       window.clearInterval(piePollRef.current);
       piePollRef.current = null;
@@ -742,6 +748,63 @@ export function App() {
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     setTimelineNote(`EASE ${timelineEasing} · ${cursor.toFixed(2)}s`);
+  };
+  const retimeTimelineKey = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const targetTime = Number(newKeyTime);
+    if (!Number.isFinite(targetTime)) {
+      setTimelineNote("RETIME FAILED");
+      return;
+    }
+    let frames;
+    try {
+      frames = moveCameraKeyframeTime(timeline.keyframes, timeline.time, targetTime);
+    } catch {
+      setTimelineNote("RETIME FAILED");
+      return;
+    }
+    const cursor = Math.max(0, Math.min(targetTime, frames[frames.length - 1]!.time));
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`RETIME → ${cursor.toFixed(2)}s`);
+  };
+  const applyTimelinePose = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const [px, py, pz, tx, ty, tz] = [keyPose.px, keyPose.py, keyPose.pz, keyPose.tx, keyPose.ty, keyPose.tz].map(Number);
+    if (![px, py, pz, tx, ty, tz].every((value) => typeof value === "number" && Number.isFinite(value))) {
+      setTimelineNote("POSE FAILED");
+      return;
+    }
+    let frames;
+    try {
+      frames = setCameraKeyframePose(timeline.keyframes, timeline.time, {
+        position: [px!, py!, pz!],
+        target: [tx!, ty!, tz!],
+      });
+    } catch {
+      setTimelineNote("POSE FAILED");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`POSE · ${cursor.toFixed(2)}s`);
   };
   const removeTimelineKeyAtCursor = () => {
     const timeline = timelineRef.current;
@@ -1355,6 +1418,41 @@ export function App() {
               <option value="hold">Hold</option>
             </select>
             <button type="button" className="tool-button" data-testid="timeline-apply-easing" disabled={!ready} onClick={applyTimelineEasing}>APPLY EASE</button>
+          </div>
+          <div className="director-transport">
+            <input
+              className="select"
+              data-testid="timeline-new-time"
+              type="number"
+              min={0}
+              step={0.01}
+              value={newKeyTime}
+              disabled={!ready}
+              onChange={(event) => setNewKeyTime(event.target.value)}
+              aria-label="New keyframe time"
+            />
+            <button type="button" className="tool-button" data-testid="timeline-retime-key" disabled={!ready} onClick={retimeTimelineKey}>RETIME KEY</button>
+            <span className="tool-readout">SEC</span>
+          </div>
+          <div className="field-label"><span>Key pose XYZ</span><span className="mono">POS · TARGET</span></div>
+          <div className="pose-grid">
+            {(["px", "py", "pz", "tx", "ty", "tz"] as const).map((field, index) => (
+              <input
+                key={field}
+                className="select"
+                data-testid={`timeline-${field}`}
+                type="number"
+                step={0.05}
+                value={keyPose[field]}
+                disabled={!ready}
+                onChange={(event) => setKeyPose((previous) => ({ ...previous, [field]: event.target.value }))}
+                aria-label={["Position X", "Position Y", "Position Z", "Target X", "Target Y", "Target Z"][index]}
+              />
+            ))}
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-apply-pose" disabled={!ready} onClick={applyTimelinePose}>APPLY POSE</button>
+            <span className="tool-readout">X/Y/Z · TGT</span>
           </div>
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="timeline-export" disabled={!ready} onClick={exportTimeline}>EXPORT MOVE</button>

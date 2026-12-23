@@ -6,12 +6,14 @@ import {
   cameraTimelineDuration,
   craneCameraTimeline,
   dollyCameraTimeline,
+  moveCameraKeyframeTime,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   removeCameraKeyframe,
   sampleCameraTimeline,
   serializeCameraTimeline,
   setCameraKeyframeEasing,
+  setCameraKeyframePose,
   upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
@@ -257,6 +259,50 @@ describe("camera keyframe easing editing", () => {
     expect(() => setCameraKeyframeEasing(source, 3, "bounce" as never)).toThrow(/easing must be/);
     expect(() => setCameraKeyframeEasing(source, Number.NaN, "linear")).toThrow(/time must be finite/);
     expect(() => setCameraKeyframeEasing(source, 3, "linear", -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe retiming", () => {
+  it("moves a keyframe to a new time, re-sorts and preserves pose metadata without mutating the source", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0] },
+    ];
+    const moved = moveCameraKeyframeTime(source, 3.01, 4.5);
+    expect(moved.map((frame) => frame.time)).toEqual([0, 4.5, 6]);
+    expect(moved[1]).toEqual({ time: 4.5, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "ease-in-out" });
+    expect(source[1]!.time).toBe(3);
+    const movedPast = moveCameraKeyframeTime(source, 3, 7.25);
+    expect(movedPast.map((frame) => frame.time)).toEqual([0, 6, 7.25]);
+    expect(movedPast[2]!.position).toEqual([3, 2, 8]);
+    expect(movedPast[2]!.fov).toBe(55);
+    expect(() => moveCameraKeyframeTime(source, 3, 6)).toThrow(/collides/);
+    expect(() => moveCameraKeyframeTime(source, 0, 3)).toThrow(/collides/);
+    expect(() => moveCameraKeyframeTime(source, 1.5, 2)).toThrow(/No camera keyframe exists within/);
+    expect(() => moveCameraKeyframeTime(source, 3, -1)).toThrow(/newTime/);
+    expect(() => moveCameraKeyframeTime(source, Number.NaN, 2)).toThrow(/time must be finite/);
+    expect(() => moveCameraKeyframeTime(source, 3, 2, -0.1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe pose editing", () => {
+  it("replaces position/target near a time while preserving time, easing and existing fov", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "hold" },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0] },
+    ];
+    const moved = setCameraKeyframePose(source, 3.01, { position: [4, 3, 7], target: [1, 1.5, 0.5] });
+    expect(moved[1]).toEqual({ time: 3, position: [4, 3, 7], target: [1, 1.5, 0.5], fov: 55, easing: "hold" });
+    expect(source[1]!.position).toEqual([3, 2, 8]);
+    const withFov = setCameraKeyframePose(source, 0, { position: [0, 1, 9], target: [0, 1, 0], fov: 70 });
+    expect(withFov[0]).toEqual({ time: 0, position: [0, 1, 9], target: [0, 1, 0], fov: 70, easing: "linear" });
+    expect(moved[2]).toEqual({ time: 6, position: [6, 0, 5], target: [0, 1, 0], fov: 55, easing: "ease-in-out" });
+    expect(() => setCameraKeyframePose(source, 1.5, { position: [1, 1, 5], target: [0, 0, 0] })).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframePose(source, 3, { position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
+    expect(() => setCameraKeyframePose(source, Number.NaN, { position: [1, 1, 5], target: [0, 0, 0] })).toThrow(/time must be finite/);
+    expect(() => setCameraKeyframePose(source, 3, { position: [1, 1, 5], target: [0, 0, 0] }, -1)).toThrow(/tolerance/);
   });
 });
 

@@ -290,6 +290,60 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await page.getByTestId("timeline-remove-key").click();
   await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
 
+  // RETIME KEY moves the key at the cursor to the entered time and rejects collisions.
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await page.getByTestId("timeline-new-time").fill("4.5");
+  await page.getByTestId("timeline-retime-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("RETIME");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  expect(poseDistance(await readPose(), { position: [2.5, 2.2, 3.2], target: [0, 1.1, 0] })).toBeLessThan(0.05);
+  const retimeExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const retimeExport = await retimeExportPromise;
+  const retimePath = await retimeExport.path();
+  const retimeDoc = JSON.parse(readFileSync(retimePath as string, "utf8"));
+  expect(retimeDoc.duration).toBe(4.5);
+  expect(retimeDoc.keyframes).toHaveLength(2);
+  expect(retimeDoc.keyframes[1].time).toBe(4.5);
+  expect(retimeDoc.keyframes[1].position).toEqual([2.5, 2.2, 3.2]);
+  await page.getByTestId("timeline-new-time").fill("0");
+  await page.getByTestId("timeline-retime-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("RETIME FAILED");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+
+  // APPLY POSE edits position/target of the key at the cursor and is persisted by export.
+  await page.getByTestId("timeline-px").fill("3");
+  await page.getByTestId("timeline-py").fill("2.4");
+  await page.getByTestId("timeline-pz").fill("4");
+  await page.getByTestId("timeline-tx").fill("0.5");
+  await page.getByTestId("timeline-ty").fill("1.2");
+  await page.getByTestId("timeline-tz").fill("0.2");
+  await page.getByTestId("timeline-apply-pose").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("POSE");
+  const posedPose = await readPose();
+  expect(poseDistance(posedPose, { position: [3, 2.4, 4], target: [0.5, 1.2, 0.2] })).toBeLessThan(0.05);
+  expect(Math.hypot(
+    posedPose!.target[0]! - 0.5,
+    posedPose!.target[1]! - 1.2,
+    posedPose!.target[2]! - 0.2,
+  )).toBeLessThan(0.05);
+  const poseExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const poseExport = await poseExportPromise;
+  const posePath = await poseExport.path();
+  const poseDoc = JSON.parse(readFileSync(posePath as string, "utf8"));
+  expect(poseDoc.keyframes[1].position).toEqual([3, 2.4, 4]);
+  expect(poseDoc.keyframes[1].target).toEqual([0.5, 1.2, 0.2]);
+  expect(poseDoc.keyframes[1].time).toBe(4.5);
+
   // Physics PIE: live Jolt WASM world steps in real time, burst/zero-G commands apply, stop cleans up meshes.
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
