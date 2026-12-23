@@ -123,6 +123,7 @@ interface XmasStatus {
   burstCount?: number;
   zeroGravity?: boolean;
   wireframe?: boolean;
+  lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
 }
@@ -880,6 +881,7 @@ export function App() {
       burstCount: snapshot.burstCount,
       zeroGravity: snapshot.zeroGravity,
       wireframe: snapshot.wireframe,
+      lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
     (window as GloamingWindow).__gloamingXmas = next;
@@ -907,6 +909,14 @@ export function App() {
     const starting: XmasStatus = { status: "starting", hudVisible: true };
     setXmasState(starting);
     (window as GloamingWindow).__gloamingXmas = starting;
+    const canvasElement = instance.renderer.domElement;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+      const current = xmasRef.current;
+      if (!current) return;
+      if (current.pickAndBurst(event.clientX, event.clientY, instance.camera, canvasElement)) publishXmas();
+    };
+    canvasElement.addEventListener("pointerdown", onPointerDown);
     void attachChristmasDemo(instance.scene)
       .then((attached) => {
         if (cancelled || experience.current !== instance) {
@@ -927,6 +937,7 @@ export function App() {
       });
     return () => {
       cancelled = true;
+      canvasElement.removeEventListener("pointerdown", onPointerDown);
       if (xmasPollRef.current !== null) {
         window.clearInterval(xmasPollRef.current);
         xmasPollRef.current = null;
@@ -1232,6 +1243,7 @@ export function App() {
                 GIFTS {xmasState.gifts ?? 0} · CANDIES {xmasState.candiesHit ?? 0}/{xmasState.candies ?? 0} · BURSTS {xmasState.burstCount ?? 0} · T+{(xmasState.elapsedSeconds ?? 0).toFixed(1)}s
                 {xmasState.zeroGravity ? " · ZERO-G" : ""}
                 {xmasState.wireframe ? " · WIREFRAME" : ""}
+                {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
             {xmasState.status === "error" && (
@@ -1240,7 +1252,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">CLICK gift or candy · B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div

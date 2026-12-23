@@ -16,7 +16,10 @@ import {
   Mesh,
   MeshStandardMaterial,
   PointLight,
+  Raycaster,
   SphereGeometry,
+  Vector2,
+  type Camera,
   type Scene,
 } from "@gloaminglegend/runtime";
 import {
@@ -47,11 +50,15 @@ export interface ChristmasDemoSnapshot {
   burstCount: number;
   zeroGravity: boolean;
   wireframe: boolean;
+  /** Last object hit by a pointer pick, e.g. `gift-3` or `candy-7`, or null before the first pick. */
+  lastHit: string | null;
 }
 
 export interface ChristmasDemoHandle {
   snapshot(): ChristmasDemoSnapshot;
   burst(): void;
+  /** Raycasts a screen position against gift/candy meshes and bursts the first hit; returns its label or null. */
+  pickAndBurst(clientX: number, clientY: number, camera: Camera, element: HTMLElement): string | null;
   toggleZeroGravity(): boolean;
   toggleWireframe(): boolean;
   reset(): Promise<void>;
@@ -274,6 +281,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let burstCount = 0;
   let zeroGravity = false;
   let wireframe = false;
+  let lastHit: string | null = null;
   let disposed = false;
   let resetting = false;
   const candiesHit = new Set<number>();
@@ -323,7 +331,39 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         burstCount,
         zeroGravity,
         wireframe,
+        lastHit,
       };
+    },
+    pickAndBurst(clientX, clientY, camera, element) {
+      if (disposed || resetting) return null;
+      const rect = element.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const pointer = new Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const raycaster = new Raycaster();
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(visuals.map((visual) => visual.mesh), false);
+      const hit = hits[0];
+      if (!hit) return null;
+      const visual = visuals.find((entry) => entry.mesh === hit.object);
+      if (!visual) return null;
+      const isGift = visual.index >= GIFT_START && visual.index < CANDY_START;
+      const label = `${isGift ? "gift" : "candy"}-${isGift ? visual.index - GIFT_START : visual.index - CANDY_START}`;
+      lastHit = label;
+      burstCount += 1;
+      const angle = visual.index * 2.399963;
+      const horizontal = (isGift ? 2.8 : 2.4) + (visual.index % 3) * 0.35;
+      const upward = (isGift ? 4.8 : 5.2) + (visual.index % 4) * 0.3;
+      session.applyCommand({
+        step: 0,
+        kind: "setVelocity",
+        body: visual.index,
+        value: { x: Math.cos(angle) * horizontal, y: upward, z: Math.sin(angle) * horizontal },
+      });
+      playChime();
+      return label;
     },
     burst() {
       if (disposed || resetting) return;
@@ -384,6 +424,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         elapsedSeconds = 0;
         burstCount = 0;
         zeroGravity = false;
+        lastHit = null;
         candiesHit.clear();
         accumulator = 0;
         applyStates(visuals, session.bodies());

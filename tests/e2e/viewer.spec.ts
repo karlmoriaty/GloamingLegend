@@ -294,6 +294,31 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     const state = host.__gloamingXmas;
     return state?.status === "running" && state.burstCount === 0 && state.zeroGravity === false && (state.stepIndex ?? Number.POSITIVE_INFINITY) < previous;
   }, beforeReset, { timeout: 15_000 });
+
+  // Pointer picking: clicking a projected gift mesh bursts it and records the hit label.
+  const pickPoint = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: { getObjectByName(name: string): { position: { clone(): { project(camera: unknown): { x: number; y: number } } } } | undefined };
+        camera: unknown;
+        renderer: { domElement: HTMLCanvasElement };
+      };
+    };
+    const exp = host.__gloamingExperience;
+    const gift = exp?.scene.getObjectByName("xmas-gift-2");
+    if (!exp || !gift) return null;
+    const projected = gift.position.clone().project(exp.camera);
+    const rect = exp.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((projected.x + 1) / 2) * rect.width, y: rect.top + ((1 - projected.y) / 2) * rect.height };
+  });
+  expect(pickPoint).not.toBeNull();
+  await page.mouse.click(pickPoint!.x, pickPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { burstCount?: number; lastHit?: string | null } };
+    return host.__gloamingXmas?.burstCount === 1 && typeof host.__gloamingXmas.lastHit === "string";
+  });
+  await expect(stats).toContainText("BURSTS 1");
+  await expect(stats).toContainText("LAST gift-");
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
