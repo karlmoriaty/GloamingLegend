@@ -1,7 +1,7 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { runReplayWasm, type WasmReplayDefinition } from "../../packages/runtime/src/physics-wasm";
+import { runReplayWasm, type WasmReplayCommand, type WasmReplayDefinition } from "../../packages/runtime/src/physics-wasm";
 
 describe("Jolt WASM replay runtime", () => {
   it("drops a sphere onto a ground plane deterministically", async () => {
@@ -78,16 +78,107 @@ describe("Jolt WASM replay runtime", () => {
     expect(falling.rotation.y).not.toBe(0);
   });
 
-  it("rejects unsupported constraint commands instead of silently diverging", async () => {
+  it("supports distance constraints with soft limit springs", async () => {
     const replay: WasmReplayDefinition = {
       version: 1,
-      steps: 2,
+      steps: 120,
+      gravity: { x: 0, y: -9.81, z: 0 },
       bodies: [
-        { shape: "box", motion: "static", params: [1, 1, 1], position: { x: 0, y: 0, z: 0 } },
-        { shape: "box", motion: "dynamic", params: [0.5, 0.5, 0.5], position: { x: 0, y: 2, z: 0 } },
+        { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 5, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
       ],
-      commands: [{ step: 0, kind: "addDistanceConstraint", body: 0, value: { x: 0, y: 0, z: 0 } }],
+      commands: [
+        { step: 0, kind: "addDistanceConstraint", body: 0, bodyB: 1, value: { x: 0, y: 3, z: 0 }, pointB: { x: 0, y: 3, z: 0 }, minDistance: 0.5, maxDistance: 1.5, springFrequency: 3, springDamping: 0.7 },
+      ],
     };
-    await expect(runReplayWasm(replay)).rejects.toThrow(/Unsupported WASM replay command/);
+    const result = await runReplayWasm(replay);
+    expect(result.deterministic).toBe(true);
+    const bob = result.bodies[1]!;
+    expect(bob.position.y).toBeGreaterThan(0.5);
+    expect(bob.position.y).toBeLessThan(3.6);
+  });
+
+  it("supports point, hinge and slider constraints with limits", async () => {
+    const base = { value: { x: 0, y: 3, z: 0 }, pointB: { x: 0, y: 3, z: 0 } };
+    const cases: Array<{ label: string; command: WasmReplayCommand }> = [
+      { label: "point", command: { step: 0, kind: "addPointConstraint", body: 0, bodyB: 1, ...base } },
+      { label: "hinge", command: { step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, ...base, axis: { x: 0, y: 0, z: 1 }, limitMin: -0.5, limitMax: 0.5 } },
+      { label: "slider", command: { step: 0, kind: "addSliderConstraint", body: 0, bodyB: 1, ...base, axis: { x: 1, y: 0, z: 0 }, limitMin: -0.5, limitMax: 0.5 } },
+    ];
+    for (const item of cases) {
+      const replay: WasmReplayDefinition = {
+        version: 1,
+        steps: 60,
+        gravity: { x: 0, y: -9.81, z: 0 },
+        bodies: [
+          { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 4, z: 0 } },
+          { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+        ],
+        commands: [item.command],
+      };
+      const result = await runReplayWasm(replay);
+      expect(result.deterministic, item.label).toBe(true);
+      const bob = result.bodies[1]!;
+      expect(bob.position.y, item.label).toBeGreaterThan(2.4);
+      expect(bob.position.y, item.label).toBeLessThan(3.6);
+    }
+  });
+
+  it("supports six DOF constraints with per-body frames and translation springs", async () => {
+    const replay: WasmReplayDefinition = {
+      version: 1,
+      steps: 90,
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 3, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 2.5, z: 0 } },
+      ],
+      commands: [
+        {
+          step: 0,
+          kind: "addSixDofConstraint",
+          body: 0,
+          bodyB: 1,
+          value: { x: 0, y: 3, z: 0 },
+          pointB: { x: 0, y: 3, z: 0 },
+          axisX: { x: 1, y: 0, z: 0 },
+          axisY: { x: 0, y: 1, z: 0 },
+          axisX2: { x: 0, y: 1, z: 0 },
+          axisY2: { x: 0, y: 0, z: 1 },
+          linearLimits: [{ mode: "free" }, { mode: "limited", min: -0.2, max: 0.2 }, { mode: "fixed" }],
+          angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+          springFrequency: 4,
+          springDamping: 0.8,
+        },
+      ],
+    };
+    const result = await runReplayWasm(replay);
+    expect(result.deterministic).toBe(true);
+    expect(result.bodies[1]!.position.y).toBeGreaterThan(1.5);
+    expect(result.bodies[1]!.position.y).toBeLessThan(3.2);
+  });
+
+  it("rejects unsupported commands and invalid constraint limits", async () => {
+    const baseBodies = [
+      { shape: "box" as const, motion: "static" as const, params: [1, 1, 1], position: { x: 0, y: 0, z: 0 } },
+      { shape: "box" as const, motion: "dynamic" as const, params: [0.5, 0.5, 0.5], position: { x: 0, y: 2, z: 0 } },
+    ];
+    await expect(runReplayWasm({ version: 1, steps: 2, bodies: baseBodies, commands: [{ step: 0, kind: "teleport", body: 1 }] })).rejects.toThrow(/Unsupported WASM replay command/);
+    await expect(
+      runReplayWasm({
+        version: 1,
+        steps: 2,
+        bodies: baseBodies,
+        commands: [{ step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, value: { x: 0, y: 0, z: 0 }, pointB: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 1 }, limitMin: 0.5, limitMax: 1 }],
+      }),
+    ).rejects.toThrow(/addHingeConstraint limits/);
+    await expect(
+      runReplayWasm({
+        version: 1,
+        steps: 2,
+        bodies: baseBodies,
+        commands: [{ step: 0, kind: "addPointConstraint", body: 0, bodyB: 1, value: { x: 0, y: 0, z: 0 }, pointB: { x: 0, y: 0, z: 0 }, springFrequency: 3, springDamping: 0.5 }],
+      }),
+    ).rejects.toThrow(/does not support springFrequency/);
   });
 });
