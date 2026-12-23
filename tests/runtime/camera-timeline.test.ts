@@ -11,6 +11,7 @@ import {
   removeCameraKeyframe,
   sampleCameraTimeline,
   serializeCameraTimeline,
+  setCameraKeyframeEasing,
   upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
@@ -237,6 +238,25 @@ describe("camera timeline document import/export", () => {
         { time: 1, position: [0, 0, 6], target: [0, 0, 0] },
       ],
     })).toThrow(/strictly increasing/);
+  });
+});
+
+describe("camera keyframe easing editing", () => {
+  it("updates easing on keyframes near a time without mutating pose, timing or the source array", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0] },
+    ];
+    const updated = setCameraKeyframeEasing(source, 3.01, "hold");
+    expect(updated.map((frame) => frame.easing)).toEqual(["linear", "hold", "ease-in-out"]);
+    expect(updated[1]).toEqual({ time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "hold" });
+    expect(source[1]!.easing).toBeUndefined();
+    expect(updated[0]!.easing).toBe("linear");
+    expect(() => setCameraKeyframeEasing(source, 1.5, "linear")).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframeEasing(source, 3, "bounce" as never)).toThrow(/easing must be/);
+    expect(() => setCameraKeyframeEasing(source, Number.NaN, "linear")).toThrow(/time must be finite/);
+    expect(() => setCameraKeyframeEasing(source, 3, "linear", -1)).toThrow(/tolerance/);
   });
 });
 
