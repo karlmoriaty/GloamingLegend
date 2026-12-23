@@ -20,6 +20,7 @@ import { resolveSceneAssetUrl } from "./assets";
 import { ViewportTools } from "./ViewportTools";
 import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
+import { attachSplatLayer, parseSplatQuery, type SplatLayerHandle } from "./splatLayer";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
   { value: "high", label: "High", note: "DPR 2 · Shadows" },
@@ -55,8 +56,16 @@ function pipelineLabel(backend: RenderBackend | null): string {
   return "C# → GLB → …";
 }
 
+interface SplatStatus {
+  state: "idle" | "loading" | "ready" | "error";
+  url?: string;
+  count?: number;
+  message?: string;
+}
+
 type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
+  __gloamingSplat?: { status: SplatStatus["state"]; url: string; splatCount?: number; message?: string };
   __gloamingViewport?: {
     loadState(state: unknown): void;
     beginMeasure(): void;
@@ -100,6 +109,7 @@ export function App() {
   const [captureNote, setCaptureNote] = useState<string | null>(null);
   const [sequenceBusy, setSequenceBusy] = useState(false);
   const [sequenceNote, setSequenceNote] = useState<string | null>(null);
+  const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
   bookmarksRef.current = bookmarks;
@@ -134,6 +144,7 @@ export function App() {
       },
       onReady: (instance) => {
         if (cancelled) return;
+        experience.current = instance;
         (window as GloamingWindow).__gloamingExperience = instance;
         instance.viewport.setSection(sectionRef.current);
         (window as GloamingWindow).__gloamingViewport = {
@@ -431,6 +442,43 @@ export function App() {
   const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
   const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
 
+  useEffect(() => {
+    const splatOptions = parseSplatQuery(window.location.search, document.baseURI);
+    if (splatOptions === null) {
+      setSplatStatus({ state: "idle" });
+      return;
+    }
+    const instance = ready ? experience.current : null;
+    if (!instance) return;
+    let disposed = false;
+    let handle: SplatLayerHandle | null = null;
+    setSplatStatus({ state: "loading", url: splatOptions.url });
+    (window as GloamingWindow).__gloamingSplat = { status: "loading", url: splatOptions.url };
+    void attachSplatLayer(instance, splatOptions)
+      .then((attached) => {
+        if (disposed) {
+          attached.dispose();
+          return;
+        }
+        handle = attached;
+        setSplatStatus({ state: "ready", url: splatOptions.url, count: attached.splatCount });
+        (window as GloamingWindow).__gloamingSplat = { status: "ready", url: splatOptions.url, splatCount: attached.splatCount };
+        postToHost({ type: "splat-ready", url: splatOptions.url, splatCount: attached.splatCount });
+      })
+      .catch((splatIssue: unknown) => {
+        if (disposed) return;
+        const message = splatIssue instanceof Error ? splatIssue.message : String(splatIssue);
+        console.error("[gloaming-splat] attach failed", splatIssue instanceof Error ? splatIssue.stack : message);
+        setSplatStatus({ state: "error", url: splatOptions.url, message });
+        (window as GloamingWindow).__gloamingSplat = { status: "error", url: splatOptions.url, message };
+        postToHost({ type: "splat-error", url: splatOptions.url, message });
+      });
+    return () => {
+      disposed = true;
+      handle?.dispose();
+    };
+  }, [ready, reloadKey, quality, cameraId]);
+
   return (
     <div className={`app-shell${driftMode ? " drift-mode" : ""}${embedMode ? " embed-mode" : ""}`}>
       <aside className="inspector">
@@ -594,6 +642,13 @@ export function App() {
           <span>PERSPECTIVE STUDY</span>
           <span className="mono">{ready ? "READY" : "INITIALIZING"}</span>
         </div>
+        {splatStatus.state !== "idle" && (
+          <div className="splat-badge" data-testid="splat-status" data-state={splatStatus.state}>
+            {splatStatus.state === "loading" && "3DGS LOADING"}
+            {splatStatus.state === "ready" && `3DGS READY · ${splatStatus.count ?? 0} SPLATS`}
+            {splatStatus.state === "error" && `3DGS ERROR · ${splatStatus.message ?? "load failed"}`}
+          </div>
+        )}
         <div
           ref={canvasHost}
           className="viewport"
