@@ -15,10 +15,16 @@ import {
   Group,
   Mesh,
   MeshStandardMaterial,
+  NoColorSpace,
   PointLight,
   Raycaster,
+  RepeatWrapping,
+  SRGBColorSpace,
   SphereGeometry,
+  Texture,
+  TextureLoader,
   Vector2,
+  type BufferGeometry,
   type Camera,
   type Scene,
 } from "@gloaminglegend/runtime";
@@ -54,6 +60,8 @@ export interface ChristmasDemoSnapshot {
   lightsOn: boolean;
   musicOn: boolean;
   bellsRung: number;
+  /** IDs of procedurally generated PBR texture sets loaded for the diorama. */
+  materials: string[];
   /** Last object hit by a pointer pick, e.g. `gift-3` or `candy-7`, or null before the first pick. */
   lastHit: string | null;
 }
@@ -79,7 +87,92 @@ interface VisualEntry {
   index: number;
 }
 
-function buildWorld(): {
+interface PbrTextureSet {
+  map: Texture;
+  normalMap: Texture;
+  roughnessMap: Texture;
+  metalnessMap: Texture;
+  aoMap: Texture;
+}
+
+type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen";
+type PbrLibrary = Partial<Record<PbrKey, PbrTextureSet>>;
+
+const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: number }> = [
+  { key: "oak", id: "oak", repeatX: 1, repeatY: 2 },
+  { key: "pine", id: "pine", repeatX: 1, repeatY: 1 },
+  { key: "brass", id: "brass", repeatX: 2, repeatY: 1 },
+  { key: "marble", id: "marble", repeatX: 1, repeatY: 1 },
+  { key: "velvet", id: "velvet", repeatX: 4, repeatY: 4 },
+  { key: "giftRed", id: "gift-red", repeatX: 2, repeatY: 2 },
+  { key: "giftGreen", id: "gift-green", repeatX: 2, repeatY: 2 },
+];
+
+async function loadPbrSet(id: string, repeatX: number, repeatY: number): Promise<PbrTextureSet | null> {
+  try {
+    const loader = new TextureLoader();
+    const base = new URL(`assets/materials/${id}/`, document.baseURI).href;
+    const [map, normalMap, roughnessMap, metalnessMap, aoMap] = await Promise.all([
+      loader.loadAsync(`${base}albedo.png`),
+      loader.loadAsync(`${base}normal.png`),
+      loader.loadAsync(`${base}roughness.png`),
+      loader.loadAsync(`${base}metallic.png`),
+      loader.loadAsync(`${base}ao.png`),
+    ]);
+    map.colorSpace = SRGBColorSpace;
+    for (const texture of [normalMap, roughnessMap, metalnessMap, aoMap]) texture.colorSpace = NoColorSpace;
+    for (const texture of [map, normalMap, roughnessMap, metalnessMap, aoMap]) {
+      texture.wrapS = RepeatWrapping;
+      texture.wrapT = RepeatWrapping;
+      texture.repeat.set(repeatX, repeatY);
+      texture.anisotropy = 4;
+      texture.needsUpdate = true;
+    }
+    return { map, normalMap, roughnessMap, metalnessMap, aoMap };
+  } catch {
+    return null;
+  }
+}
+
+async function loadMaterialLibrary(): Promise<{ sets: PbrLibrary; ids: string[] }> {
+  const loaded = await Promise.all(PBR_FILES.map(async (entry) => ({
+    entry,
+    set: await loadPbrSet(entry.id, entry.repeatX, entry.repeatY),
+  })));
+  const sets: PbrLibrary = {};
+  const ids: string[] = [];
+  for (const item of loaded) {
+    if (!item.set) continue;
+    sets[item.entry.key] = item.set;
+    ids.push(item.entry.id);
+  }
+  return { sets, ids };
+}
+
+function withPbr(material: MeshStandardMaterial, set: PbrTextureSet | undefined, tint = 0xffffff): MeshStandardMaterial {
+  if (!set) return material;
+  material.color.setHex(tint);
+  material.map = set.map;
+  material.normalMap = set.normalMap;
+  material.roughnessMap = set.roughnessMap;
+  material.metalnessMap = set.metalnessMap;
+  material.aoMap = set.aoMap;
+  material.aoMapIntensity = 0.7;
+  material.roughness = 1;
+  material.metalness = 1;
+  material.needsUpdate = true;
+  return material;
+}
+
+function ensureUv1(geometry: BufferGeometry): BufferGeometry {
+  if (!geometry.getAttribute("uv1")) {
+    const uv = geometry.getAttribute("uv");
+    if (uv) geometry.setAttribute("uv1", uv);
+  }
+  return geometry;
+}
+
+function buildWorld(pbr: PbrLibrary): {
   bodies: WasmReplayBody[];
   visuals: VisualEntry[];
   decorGroup: Group;
@@ -120,12 +213,14 @@ function buildWorld(): {
       angularDamping: 0.12,
     };
     bodies.push(body);
-    const geometry = new BoxGeometry(hx * 2, hy * 2, hz * 2);
+    const geometry = ensureUv1(new BoxGeometry(hx * 2, hy * 2, hz * 2));
     const material = new MeshStandardMaterial({
       color: giftColors[index % giftColors.length]!,
       roughness: 0.42,
       metalness: 0.18,
     });
+    const useGreenWrap = index % 5 === 1 || index % 5 === 2;
+    withPbr(material, useGreenWrap ? pbr.giftGreen : pbr.giftRed);
     const mesh = new Mesh(geometry, material);
     mesh.name = `xmas-gift-${index}`;
     visuals.push({ mesh, index: bodies.length - 1 });
@@ -175,8 +270,8 @@ function buildWorld(): {
     return mesh;
   };
   const trunk = new Mesh(
-    new CylinderGeometry(0.16, 0.2, 0.55, 12),
-    new MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.85 }),
+    ensureUv1(new CylinderGeometry(0.16, 0.2, 0.55, 12)),
+    withPbr(new MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.85 }), pbr.oak),
   );
   trunk.position.set(treeX, 0.28, treeZ);
   addDecor(trunk);
@@ -186,13 +281,19 @@ function buildWorld(): {
     [0.5, 0.82, 2.18, 0x2b774d],
   ];
   for (const [radius, height, y, color] of layers) {
-    const cone = new Mesh(new ConeGeometry(radius, height, 20), new MeshStandardMaterial({ color, roughness: 0.72 }));
+    const cone = new Mesh(
+      ensureUv1(new ConeGeometry(radius, height, 20)),
+      withPbr(new MeshStandardMaterial({ color, roughness: 0.72 }), pbr.pine),
+    );
     cone.position.set(treeX, y, treeZ);
     addDecor(cone);
   }
   const topper = new Mesh(
-    new SphereGeometry(0.14, 10, 8),
-    new MeshStandardMaterial({ color: 0xffd45a, emissive: 0xffb300, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 }),
+    ensureUv1(new SphereGeometry(0.14, 10, 8)),
+    withPbr(
+      new MeshStandardMaterial({ color: 0xffd45a, emissive: 0xffb300, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.4 }),
+      pbr.brass,
+    ),
   );
   topper.position.set(treeX, 2.72, treeZ);
   addDecor(topper);
@@ -218,8 +319,8 @@ function buildWorld(): {
   // Two brass bells hanging near the tree.
   for (const [index, x, y, z] of [[0, -0.95, 2.05, -0.95], [1, -2.12, 2.1, -0.25]] as const) {
     const bell = new Mesh(
-      new CylinderGeometry(0.08, 0.15, 0.24, 12, 1, true),
-      new MeshStandardMaterial({ color: 0xd9a52c, metalness: 0.75, roughness: 0.3, side: DoubleSide }),
+      ensureUv1(new CylinderGeometry(0.08, 0.15, 0.24, 12, 1, true)),
+      withPbr(new MeshStandardMaterial({ color: 0xd9a52c, metalness: 0.75, roughness: 0.3, side: DoubleSide }), pbr.brass),
     );
     bell.position.set(x, y, z);
     bell.name = `xmas-bell-${index}`;
@@ -228,11 +329,19 @@ function buildWorld(): {
   }
   // Candy bowl visual (the matching physics body is the static trigger above it).
   const bowl = new Mesh(
-    new CylinderGeometry(0.58, 0.46, 0.2, 20),
-    new MeshStandardMaterial({ color: 0x9b2c2c, roughness: 0.35, metalness: 0.2 }),
+    ensureUv1(new CylinderGeometry(0.58, 0.46, 0.2, 20)),
+    withPbr(new MeshStandardMaterial({ color: 0xd8d0c2, roughness: 0.35, metalness: 0.1 }), pbr.marble),
   );
   bowl.position.set(BOWL_CENTER.x, 0.1, BOWL_CENTER.z);
   decorGroup.add(bowl);
+  // Velvet rug under the tree showcases a tiling fabric PBR set and anchors the diorama.
+  const rug = new Mesh(
+    ensureUv1(new CylinderGeometry(1.02, 1.06, 0.025, 36)),
+    withPbr(new MeshStandardMaterial({ color: 0x6e1f2a, roughness: 0.86, metalness: 0 }), pbr.velvet),
+  );
+  rug.name = "xmas-velvet-rug";
+  rug.position.set(treeX, 0.033, treeZ);
+  decorGroup.add(rug);
   // Warm fairy lights.
   for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {
     const light = new PointLight(color, intensity, 7, 2);
@@ -287,7 +396,8 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights } = buildWorld();
+  const pbr = await loadMaterialLibrary();
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights } = buildWorld(pbr.sets);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -395,6 +505,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         lightsOn,
         musicOn,
         bellsRung,
+        materials: [...pbr.ids],
         lastHit,
       };
     },
@@ -586,13 +697,20 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       if (raf !== null) window.cancelAnimationFrame(raf);
       raf = null;
       scene.remove(root);
+      const textures = new Set<Texture>();
       root.traverse((object) => {
         if (object instanceof Mesh) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) material.dispose();
+          for (const material of materials) {
+            for (const value of Object.values(material)) {
+              if (value instanceof Texture) textures.add(value);
+            }
+            material.dispose();
+          }
         }
       });
+      textures.forEach((texture) => texture.dispose());
       session.dispose();
     },
   };

@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "generator": "tools/pbr-texture-gen.mjs",
+  "origin": "procedural-original",
+  "license": "Apache-2.0",
+  "resolution": 256,
+  "tileable": true,
+  "maps": [
+    "albedo",
+    "normal",
+    "roughness",
+    "metallic",
+    "ao",
+    "height"
+  ],
+  "materials": [
+    {
+      "id": "oak",
+      "title": "Warm oak wood",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "7f114395e71ca2d13604c26a38998380f8a525c18f4a86b91ff5ab1f0cbc68c7"
+    },
+    {
+      "id": "pine",
+      "title": "Evergreen pine needles",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "2f5e5f31c99f069630b506ca2cf3b273f5c7978190efe2d011763abb4c9754e7"
+    },
+    {
+      "id": "brass",
+      "title": "Brushed brass",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "97b90c6ffaabc46df88b46c7563a1dbfc8960115567aeb0d4a754d7eb0d079a8"
+    },
+    {
+      "id": "marble",
+      "title": "Cream marble",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "f29acfa4a60a8627bc845597b608bd1a4e6788dda13cbeec605d4d99ae15f236"
+    },
+    {
+      "id": "velvet",
+      "title": "Crimson velvet",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "2ae5fec94f038a35ae6e7665b4f81c8527025c2c149921c13e6c6b7c214c3773"
+    },
+    {
+      "id": "gift-red",
+      "title": "Red/gold gift wrapping paper",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "98c05f1ff36965c8a7ede257ad4f4945bd1b208a301e7b5d143fc39a49709f61"
+    },
+    {
+      "id": "gift-green",
+      "title": "Green/gold gift wrapping paper",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "a37d17ad1b5e3eafbee6ac00be03b4616ddbb54558f8efcb1c4dbe5661341e03"
+    }
+  ]
+}
