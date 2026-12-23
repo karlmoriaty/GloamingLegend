@@ -150,6 +150,7 @@ export interface PhysicsBody {
   linearDamping?: number;
   angularDamping?: number;
   collisionLayer?: number;
+  trigger?: boolean;
 }
 export interface Anchor {
   name: Id;

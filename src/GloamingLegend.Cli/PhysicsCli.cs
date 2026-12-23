@@ -240,6 +240,10 @@ internal static class PhysicsCli
                     {
                         throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which only supports physics:static.");
                     }
+                    if (node.PhysicsBody is { Trigger: true })
+                    {
+                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which cannot be a trigger.");
+                    }
                     shape = PhysicsShapeKind.Plane;
                     parameters = [];
                     break;
@@ -252,8 +256,9 @@ internal static class PhysicsCli
             var linearDamping = node.PhysicsBody is { } linearDampingSource ? (float)linearDampingSource.LinearDamping : 0.05f;
             var angularDamping = node.PhysicsBody is { } angularDampingSource ? (float)angularDampingSource.AngularDamping : 0.05f;
             var collisionLayer = node.PhysicsBody is { } collisionLayerSource ? collisionLayerSource.CollisionLayer : 0;
+            var trigger = node.PhysicsBody is { Trigger: true };
             bodyIndexByNode[node.Id] = definition.Bodies.Count;
-            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution, linearDamping, angularDamping, collisionLayer));
+            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution, linearDamping, angularDamping, collisionLayer, trigger));
         }
         if (definition.Bodies.Count == 0)
         {

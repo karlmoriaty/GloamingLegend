@@ -426,6 +426,42 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsTriggerAndSimulatesSensorEvents()
+    {
+        const string triggerScene = """
+        {
+          "schemaVersion": 2, "id": "trigger-scene", "name": "Trigger Scene",
+          "nodes": [
+            { "id": "sensor", "name": "Sensor", "kind": "mesh", "geometry": { "kind": "box", "size": [2, 2, 2] }, "transform": { "translation": [0, 3, 0] }, "physicsBody": { "motion": "static", "trigger": true } },
+            { "id": "sphere", "name": "Sphere", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.5 }, "transform": { "translation": [0, 6, 0] }, "physicsBody": { "motion": "dynamic" } }
+          ],
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("trigger.scene.json", triggerScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "trigger-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "90", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.True(definition.Bodies[0].Trigger);
+        Assert.False(definition.Bodies[1].Trigger);
+        var replayJson = JsonNode.Parse(File.ReadAllText(replayPath))!;
+        Assert.True(replayJson["bodies"]![0]!["trigger"]!.GetValue<bool>());
+        Assert.Null(replayJson["bodies"]![1]!["trigger"]);
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var result = JsonNode.Parse(simulate.Stdout)!;
+        Assert.True(result["deterministic"]!.GetValue<bool>());
+        var events = result["triggerEvents"]!.AsArray();
+        Assert.Contains(events, item => item!["type"]!.GetValue<string>() == "enter" && item["bodyA"]!.GetValue<int>() == 0 && item["bodyB"]!.GetValue<int>() == 1);
+        Assert.Contains(events, item => item!["type"]!.GetValue<string>() == "exit" && item["bodyA"]!.GetValue<int>() == 0 && item["bodyB"]!.GetValue<int>() == 1);
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

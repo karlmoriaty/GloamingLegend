@@ -21,7 +21,9 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -33,6 +35,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -138,20 +141,54 @@ struct ConstraintEntry {
     uint32 mBody2 = 0;
 };
 
+struct TriggerEvent {
+	int32_t mType;
+	int32_t mBodyA;
+	int32_t mBodyB;
+};
+
+struct TriggerContactListener final : public ContactListener {
+	const std::unordered_set<uint32_t> *mSensors = nullptr;
+	std::vector<TriggerEvent> *mEvents = nullptr;
+
+	TriggerContactListener(const std::unordered_set<uint32_t> *inSensors, std::vector<TriggerEvent> *inEvents)
+		: mSensors(inSensors), mEvents(inEvents) {}
+
+	void OnContactAdded(const Body &inBody1, const Body &inBody2, const ContactManifold &, ContactSettings &) override {
+		uint32_t a = inBody1.GetID().GetIndexAndSequenceNumber();
+		uint32_t b = inBody2.GetID().GetIndexAndSequenceNumber();
+		if (mSensors->count(a) != 0 || mSensors->count(b) != 0) {
+			mEvents->push_back({0, static_cast<int32_t>(a), static_cast<int32_t>(b)});
+		}
+	}
+
+	void OnContactRemoved(const SubShapeIDPair &inSubShapePair) override {
+		uint32_t a = inSubShapePair.GetBody1ID().GetIndexAndSequenceNumber();
+		uint32_t b = inSubShapePair.GetBody2ID().GetIndexAndSequenceNumber();
+		if (mSensors->count(a) != 0 || mSensors->count(b) != 0) {
+			mEvents->push_back({1, static_cast<int32_t>(a), static_cast<int32_t>(b)});
+		}
+	}
+};
+
 struct World {
-    TempAllocatorImpl mTemp;
-    JobSystemSingleThreaded mJobs;
+	TempAllocatorImpl mTemp;
+	JobSystemSingleThreaded mJobs;
 	BroadPhaseTable mBroadPhase;
 	ObjectVsBroadPhaseFilter mObjectVsBroadPhase;
 	CollisionMasks mCollisionMasks;
 	ObjectPairFilter mObjectPair;
+	std::unordered_set<uint32_t> mSensorBodies;
+	std::vector<TriggerEvent> mTriggerEvents;
+	TriggerContactListener mTriggerListener;
 	PhysicsSystem mPhysics;
 	std::vector<ConstraintEntry> mConstraints;
 
 	World(float inGx, float inGy, float inGz)
-		: mTemp(16 * 1024 * 1024), mJobs(1024), mObjectPair(&mCollisionMasks) {
+		: mTemp(16 * 1024 * 1024), mJobs(1024), mObjectPair(&mCollisionMasks), mTriggerListener(&mSensorBodies, &mTriggerEvents) {
 		mPhysics.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, mBroadPhase, mObjectVsBroadPhase, mObjectPair);
 		mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
+		mPhysics.SetContactListener(&mTriggerListener);
 	}
 
     void removeConstraintsForBody(uint32 inBodyId) {
@@ -251,7 +288,25 @@ GJ_EXPORT void gj_world_step(void *inWorld, float inDeltaTime) {
         set_error("delta time must be within (0, 0.25]");
         return;
     }
-    world->mPhysics.Update(inDeltaTime, 1, &world->mTemp, &world->mJobs);
+	world->mTriggerEvents.clear();
+	world->mPhysics.Update(inDeltaTime, 1, &world->mTemp, &world->mJobs);
+}
+
+GJ_EXPORT int32_t gj_world_get_trigger_events(void *inWorld, int32_t *outTypes, int32_t *outBodyA, int32_t *outBodyB, int32_t inMaxEvents) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (inMaxEvents < 0 || (inMaxEvents > 0 && (outTypes == nullptr || outBodyA == nullptr || outBodyB == nullptr))) {
+		set_error("trigger event buffers are required");
+		return 0;
+	}
+	int32_t count = std::min(static_cast<int32_t>(world->mTriggerEvents.size()), inMaxEvents);
+	for (int32_t index = 0; index < count; ++index) {
+		outTypes[index] = world->mTriggerEvents[static_cast<size_t>(index)].mType;
+		outBodyA[index] = world->mTriggerEvents[static_cast<size_t>(index)].mBodyA;
+		outBodyB[index] = world->mTriggerEvents[static_cast<size_t>(index)].mBodyB;
+	}
+	world->mTriggerEvents.clear();
+	return count;
 }
 
 GJ_EXPORT int32_t gj_world_reset_collision_groups(void *inWorld) {
@@ -282,11 +337,19 @@ GJ_EXPORT int32_t gj_world_set_collision_group(void *inWorld, int32_t inLayerA, 
 	return 1;
 }
 
-GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float *inParams, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer) {
+GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float *inParams, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer, int32_t inIsSensor) {
     World *world = static_cast<World *>(inWorld);
 	if (!valid_world(world)) return -1;
 	if (inCollisionLayer < 0 || inCollisionLayer >= static_cast<int32_t>(kCollisionLayerCount)) {
 		set_error("collision layer must be within 0..31");
+		return -1;
+	}
+	if (inIsSensor != 0 && inIsSensor != 1) {
+		set_error("sensor flag must be 0 or 1");
+		return -1;
+	}
+	if (inIsSensor == 1 && inShape == kShapePlane) {
+		set_error("plane bodies cannot be sensors");
 		return -1;
 	}
 	if (inParams == nullptr || inPosition == nullptr) {
@@ -361,16 +424,20 @@ GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float 
     }
     ShapeRefC shape = result.Get();
     BodyCreationSettings settings(shape, RVec3(inPosition[0], inPosition[1], inPosition[2]), sanitize_quat(inRotation), motion, layer);
-    settings.mFriction = inFriction;
-    settings.mRestitution = inRestitution;
-    settings.mAllowSleeping = true;
-    BodyInterface &bodies = world->mPhysics.GetBodyInterface();
-    BodyID id = bodies.CreateAndAddBody(settings, motion == EMotionType::Static ? EActivation::DontActivate : EActivation::Activate);
-    if (id.IsInvalid()) {
-        set_error("Jolt refused to create the body (capacity %u)", kMaxBodies);
-        return -1;
-    }
-    return static_cast<int32_t>(id.GetIndexAndSequenceNumber());
+	settings.mFriction = inFriction;
+	settings.mRestitution = inRestitution;
+	settings.mAllowSleeping = true;
+	settings.mIsSensor = inIsSensor == 1;
+	BodyInterface &bodies = world->mPhysics.GetBodyInterface();
+	BodyID id = bodies.CreateAndAddBody(settings, motion == EMotionType::Static ? EActivation::DontActivate : EActivation::Activate);
+	if (id.IsInvalid()) {
+		set_error("Jolt refused to create the body (capacity %u)", kMaxBodies);
+		return -1;
+	}
+	if (inIsSensor == 1) {
+		world->mSensorBodies.insert(id.GetIndexAndSequenceNumber());
+	}
+	return static_cast<int32_t>(id.GetIndexAndSequenceNumber());
 }
 
 GJ_EXPORT int32_t gj_world_remove_body(void *inWorld, int32_t inBodyId) {
@@ -379,10 +446,11 @@ GJ_EXPORT int32_t gj_world_remove_body(void *inWorld, int32_t inBodyId) {
     BodyInterface &bodies = world->mPhysics.GetBodyInterface();
     BodyID id(static_cast<uint32>(inBodyId));
     if (!bodies.IsAdded(id)) return 0;
-    world->removeConstraintsForBody(id.GetIndexAndSequenceNumber());
-    bodies.RemoveBody(id);
-    bodies.DestroyBody(id);
-    return 1;
+	world->removeConstraintsForBody(id.GetIndexAndSequenceNumber());
+	world->mSensorBodies.erase(id.GetIndexAndSequenceNumber());
+	bodies.RemoveBody(id);
+	bodies.DestroyBody(id);
+	return 1;
 }
 
 GJ_EXPORT int32_t gj_world_set_linear_velocity(void *inWorld, int32_t inBodyId, float inX, float inY, float inZ) {

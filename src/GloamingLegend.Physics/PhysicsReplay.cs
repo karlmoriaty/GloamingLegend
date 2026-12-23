@@ -33,7 +33,8 @@ public sealed record ReplayBody(
     float Restitution = 0f,
     float LinearDamping = 0.05f,
     float AngularDamping = 0.05f,
-    int CollisionLayer = 0);
+    int CollisionLayer = 0,
+    bool Trigger = false);
 
 public sealed record ReplayCommand(
     int Step,
@@ -78,6 +79,8 @@ public sealed class ReplayDefinition
 
 public sealed record ReplayBodyState(int Index, Vec3 Position, Quat Rotation, Vec3 LinearVelocity, bool Active, bool Removed);
 
+public sealed record ReplayTriggerEvent(int Step, int BodyA, int BodyB, bool Enter);
+
 public sealed class ReplayResult
 {
     public int Steps { get; init; }
@@ -89,6 +92,8 @@ public sealed class ReplayResult
     public string StateHash { get; init; } = string.Empty;
 
     public IReadOnlyList<ReplayBodyState> FinalBodies { get; init; } = [];
+
+    public IReadOnlyList<ReplayTriggerEvent> TriggerEvents { get; init; } = [];
 }
 
 /// <summary>Runs a deterministic fixed-step Jolt replay twice and compares the resulting state hashes.</summary>
@@ -102,6 +107,10 @@ public static class ReplayRunner
         {
             throw new PhysicsException("PHY2001", $"Replay is not deterministic: {first.StateHash} != {second.StateHash}.");
         }
+        if (!first.TriggerEvents.SequenceEqual(second.TriggerEvents))
+        {
+            throw new PhysicsException("PHY2001", "Replay trigger events are not deterministic.");
+        }
         return new ReplayResult
         {
             Steps = first.Steps,
@@ -109,6 +118,7 @@ public static class ReplayRunner
             Deterministic = true,
             StateHash = first.StateHash,
             FinalBodies = first.FinalBodies,
+            TriggerEvents = first.TriggerEvents,
         };
     }
 
@@ -118,6 +128,8 @@ public static class ReplayRunner
         using var world = new PhysicsWorld(definition.Gravity);
         ApplyCollisionMatrix(world, definition.CollisionMatrix);
         var bodyIds = new List<int>(definition.Bodies.Count);
+        var bodyIndexById = new Dictionary<int, int>(definition.Bodies.Count);
+        var triggerEvents = new List<ReplayTriggerEvent>();
         var removed = new bool[definition.Bodies.Count];
         var states = new ReplayBodyState[definition.Bodies.Count];
         try
@@ -127,6 +139,7 @@ public static class ReplayRunner
                 var body = definition.Bodies[index];
                 var bodyId = AddBody(world, body);
                 bodyIds.Add(bodyId);
+                bodyIndexById[bodyId] = index;
                 states[index] = ReadState(world, bodyId, index)!;
             }
 
@@ -145,6 +158,13 @@ public static class ReplayRunner
                     }
                 }
                 world.Step(definition.FixedDeltaSeconds);
+                foreach (var triggerEvent in world.DrainTriggerEvents())
+                {
+                    if (bodyIndexById.TryGetValue(triggerEvent.BodyA, out var indexA) && bodyIndexById.TryGetValue(triggerEvent.BodyB, out var indexB))
+                    {
+                        triggerEvents.Add(new ReplayTriggerEvent(step, indexA, indexB, triggerEvent.Kind == PhysicsTriggerEventKind.Enter));
+                    }
+                }
                 for (var index = 0; index < bodyIds.Count; index += 1)
                 {
                     if (!removed[index] && states[index] is not null)
@@ -160,6 +180,7 @@ public static class ReplayRunner
                 Deterministic = false,
                 StateHash = ComputeStateHash(definition, bodyIds.Count, states),
                 FinalBodies = states!,
+                TriggerEvents = triggerEvents,
             };
         }
         catch (PhysicsException)
@@ -178,9 +199,9 @@ public static class ReplayRunner
         var bodyId = (body.Shape, body.Motion) switch
         {
             (PhysicsShapeKind.Plane, PhysicsMotionType.Static) => world.AddGround(body.Position.Y, body.CollisionLayer),
-            (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer),
-            (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution, body.CollisionLayer),
-            (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer),
+            (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
+            (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
+            (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
             _ => throw new PhysicsException("PHY2002", "Plane bodies must use static motion."),
         };
         if (body.Motion != PhysicsMotionType.Static)
@@ -451,6 +472,11 @@ public static class ReplayJson
             {
                 throw new PhysicsException("PHY2002", "Replay body collisionLayer must be within 0..31.");
             }
+            var trigger = ReadBool(body, "trigger", false);
+            if (trigger && shape == PhysicsShapeKind.Plane)
+            {
+                throw new PhysicsException("PHY2002", "Plane bodies cannot be triggers.");
+            }
             definition.Bodies.Add(new ReplayBody(
                 shape,
                 motion,
@@ -461,7 +487,8 @@ public static class ReplayJson
                 ReadFloat(body, "restitution", 0f),
                 linearDamping,
                 angularDamping,
-                collisionLayer));
+                collisionLayer,
+                trigger));
         }
         if (obj["commands"] is JsonNode commandNode)
         {
@@ -604,6 +631,7 @@ public static class ReplayJson
         if (Math.Abs(body.LinearDamping - 0.05f) > 1e-6f) item["linearDamping"] = body.LinearDamping;
         if (Math.Abs(body.AngularDamping - 0.05f) > 1e-6f) item["angularDamping"] = body.AngularDamping;
         if (body.CollisionLayer != 0) item["collisionLayer"] = body.CollisionLayer;
+        if (body.Trigger) item["trigger"] = true;
         bodies.Add((JsonNode)item);
         }
         var commands = new JsonArray();
@@ -696,6 +724,17 @@ public static class ReplayJson
                 ["removed"] = body.Removed,
             });
         }
+        var triggerEvents = new JsonArray();
+        foreach (var triggerEvent in result.TriggerEvents)
+        {
+            triggerEvents.Add((JsonNode)new JsonObject
+            {
+                ["step"] = triggerEvent.Step,
+                ["type"] = triggerEvent.Enter ? "enter" : "exit",
+                ["bodyA"] = triggerEvent.BodyA,
+                ["bodyB"] = triggerEvent.BodyB,
+            });
+        }
         var root = new JsonObject
         {
             ["steps"] = result.Steps,
@@ -703,6 +742,7 @@ public static class ReplayJson
             ["deterministic"] = result.Deterministic,
             ["stateHash"] = result.StateHash,
             ["bodies"] = bodies,
+            ["triggerEvents"] = triggerEvents,
         };
         return root.ToJsonString();
     }
@@ -905,6 +945,19 @@ public static class ReplayJson
         ReplayCommandKind.AddSixDofConstraint => "addSixDofConstraint",
         _ => throw new PhysicsException("PHY2002", $"Unknown command {value}."),
     };
+
+    private static bool ReadBool(JsonObject obj, string name, bool fallback)
+    {
+        if (!obj.TryGetPropertyValue(name, out var node) || node is null)
+        {
+            return fallback;
+        }
+        if (node is JsonValue value && value.TryGetValue<bool>(out var result))
+        {
+            return result;
+        }
+        throw new PhysicsException("PHY2002", $"Replay field '{name}' must be a boolean.");
+    }
 
     private static SixDofLimit[] ReadSixDofLimits(JsonObject command, string name, bool angular)
     {
