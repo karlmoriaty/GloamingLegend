@@ -52,6 +52,31 @@ export interface GloamingJoltModule {
   _gj_world_is_active(world: number, bodyId: number): number;
   _gj_world_set_body_damping(world: number, bodyId: number, linearDamping: number, angularDamping: number): number;
   _gj_world_body_count(world: number): number;
+  _gj_world_add_distance_constraint(world: number, body1: number, body2: number, point1: number, point2: number, minDistance: number, maxDistance: number): number;
+  _gj_world_add_distance_constraint_spring(world: number, body1: number, body2: number, point1: number, point2: number, minDistance: number, maxDistance: number, springFrequency: number, springDamping: number): number;
+  _gj_world_add_point_constraint(world: number, body1: number, body2: number, point1: number, point2: number): number;
+  _gj_world_add_hinge_constraint(world: number, body1: number, body2: number, point1: number, point2: number, axis: number): number;
+  _gj_world_add_hinge_constraint_limited(world: number, body1: number, body2: number, point1: number, point2: number, axis: number, minAngle: number, maxAngle: number): number;
+  _gj_world_add_slider_constraint(world: number, body1: number, body2: number, point1: number, point2: number, axis: number): number;
+  _gj_world_add_slider_constraint_limited(world: number, body1: number, body2: number, point1: number, point2: number, axis: number, minLimit: number, maxLimit: number): number;
+  _gj_world_add_six_dof_constraint(
+    world: number,
+    body1: number,
+    body2: number,
+    point1: number,
+    point2: number,
+    axisX: number,
+    axisY: number,
+    axisX2: number,
+    axisY2: number,
+    modes: number,
+    minLimits: number,
+    maxLimits: number,
+    springFrequency: number,
+    springDamping: number,
+  ): number;
+  _gj_world_remove_constraint(world: number, constraintId: number): number;
+  _gj_world_constraint_count(world: number): number;
 }
 
 declare const createGloamingJolt: (moduleArg?: Record<string, unknown>) => Promise<GloamingJoltModule>;

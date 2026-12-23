@@ -45,12 +45,33 @@ export interface WasmSolverSettings {
   pointVelocitySleepThreshold: number;
 }
 
+export interface WasmAxisLimit {
+  mode: "fixed" | "free" | "limited";
+  min?: number;
+  max?: number;
+}
+
 export interface WasmReplayCommand {
   step: number;
   kind: string;
   body?: number;
+  bodyB?: number;
   value?: WasmVec3;
+  pointB?: WasmVec3;
   rotation?: WasmQuat;
+  axis?: WasmVec3;
+  limitMin?: number;
+  limitMax?: number;
+  minDistance?: number;
+  maxDistance?: number;
+  springFrequency?: number;
+  springDamping?: number;
+  axisX?: WasmVec3;
+  axisY?: WasmVec3;
+  axisX2?: WasmVec3;
+  axisY2?: WasmVec3;
+  linearLimits?: WasmAxisLimit[];
+  angularLimits?: WasmAxisLimit[];
 }
 
 export interface WasmReplayDefinition {
@@ -137,6 +158,46 @@ function isFiniteVec(value: unknown): value is WasmVec3 {
   return isFiniteNumber(vec.x) && isFiniteNumber(vec.y) && isFiniteNumber(vec.z);
 }
 
+function readVec3Tuple(value: unknown, name: string): [number, number, number] {
+  if (!isFiniteVec(value)) throw new Error(`${name} must be a finite 3D vector.`);
+  return [value.x, value.y, value.z];
+}
+
+function isValidFrameTuple(x: readonly number[], y: readonly number[]): boolean {
+  const xLengthSquared = x[0]! * x[0]! + x[1]! * x[1]! + x[2]! * x[2]!;
+  const yLengthSquared = y[0]! * y[0]! + y[1]! * y[1]! + y[2]! * y[2]!;
+  const crossX = x[1]! * y[2]! - x[2]! * y[1]!;
+  const crossY = x[2]! * y[0]! - x[0]! * y[2]!;
+  const crossZ = x[0]! * y[1]! - x[1]! * y[0]!;
+  return xLengthSquared >= 1e-12 && yLengthSquared >= 1e-12 && crossX * crossX + crossY * crossY + crossZ * crossZ >= 1e-12;
+}
+
+interface ParsedAxisLimit {
+  mode: 0 | 1 | 2;
+  min: number;
+  max: number;
+}
+
+function readAxisLimits(value: unknown, name: string, angular: boolean): ParsedAxisLimit[] {
+  if (!Array.isArray(value) || value.length !== 3) throw new Error(`addSixDofConstraint requires a three-element '${name}' array.`);
+  return value.map((item, index) => {
+    if (typeof item !== "object" || item === null) throw new Error(`${name}[${index}] must be an object.`);
+    const limit = item as Partial<WasmAxisLimit>;
+    if (limit.mode === "fixed") {
+      if (limit.min !== undefined || limit.max !== undefined) throw new Error(`${name}[${index}] only accepts min/max when mode is 'limited'.`);
+      return { mode: 0 as const, min: 0, max: 0 };
+    }
+    if (limit.mode === "free") {
+      if (limit.min !== undefined || limit.max !== undefined) throw new Error(`${name}[${index}] only accepts min/max when mode is 'limited'.`);
+      return { mode: 1 as const, min: 0, max: 0 };
+    }
+    if (limit.mode !== "limited") throw new Error(`Unknown 6DOF axis mode '${String(limit.mode)}'.`);
+    if (!isFiniteNumber(limit.min) || !isFiniteNumber(limit.max) || limit.min > limit.max) throw new Error(`${name}[${index}] limited mode requires finite min <= max.`);
+    if (angular && (limit.min < -Math.PI - 1e-4 || limit.max > Math.PI + 1e-4)) throw new Error(`${name}[${index}] angular limits must be within [-pi, pi].`);
+    return { mode: 2 as const, min: limit.min, max: limit.max };
+  });
+}
+
 function readRotation(value: unknown): [number, number, number, number] {
   if (value === undefined || value === null) return [0, 0, 0, 1];
   if (typeof value !== "object") throw new Error("Replay rotation must be an object.");
@@ -176,6 +237,13 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
   const allocations: number[] = [];
   const allocate = (values: readonly number[]): number => {
     const pointer = allocFloats(module, values);
+    allocations.push(pointer);
+    return pointer;
+  };
+  const allocateInts = (values: readonly number[]): number => {
+    const pointer = module._malloc(Math.max(1, values.length) * 4);
+    if (pointer === 0) throw new Error("Jolt WASM out of memory.");
+    module.HEAP32.set(values, pointer >>> 2);
     allocations.push(pointer);
     return pointer;
   };
@@ -288,6 +356,120 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
 
     snapshot();
     const triggerEvents: WasmTriggerEvent[] = [];
+
+    const applyConstraint = (command: WasmReplayCommand, step: number, bodyIndex: number): void => {
+      const bodyB = command.bodyB;
+      if (bodyB === undefined || !Number.isInteger(bodyB) || bodyB < 0 || bodyB >= bodyIds.length || bodyB === bodyIndex) {
+        throw new Error(`Constraint ${command.kind} at step ${step} references invalid bodyB ${String(command.bodyB)}.`);
+      }
+      if (removed[bodyB] === true) throw new Error(`Constraint ${command.kind} at step ${step} targets removed body ${bodyB}.`);
+      const bodyIdA = bodyIds[bodyIndex]!;
+      const bodyIdB = bodyIds[bodyB]!;
+      const pointA = allocate(readVec3Tuple(command.value, "value"));
+      const pointB = allocate(readVec3Tuple(command.pointB, "pointB"));
+      const rejectSpring = (): void => {
+        if (command.springFrequency !== undefined || command.springDamping !== undefined) throw new Error(`${command.kind} does not support springFrequency/springDamping.`);
+      };
+      const readSpring = (): { frequency: number; damping: number } => {
+        const frequency = command.springFrequency;
+        const damping = command.springDamping;
+        if (frequency === undefined || damping === undefined) throw new Error(`${command.kind} spring requires both springFrequency and springDamping.`);
+        if (!isFiniteNumber(frequency) || !isFiniteNumber(damping) || frequency <= 0 || frequency > 100 || damping < 0 || damping > 10) {
+          throw new Error(`${command.kind} spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.`);
+        }
+        return { frequency, damping };
+      };
+      let constraintId = -1;
+      switch (command.kind) {
+        case "addDistanceConstraint": {
+          const minDistance = command.minDistance;
+          const maxDistance = command.maxDistance;
+          if (!isFiniteNumber(minDistance) || !isFiniteNumber(maxDistance) || minDistance < 0 || maxDistance < minDistance) {
+            throw new Error("addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
+          }
+          if (command.springFrequency !== undefined || command.springDamping !== undefined) {
+            const spring = readSpring();
+            constraintId = module._gj_world_add_distance_constraint_spring(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance, spring.frequency, spring.damping);
+          } else {
+            constraintId = module._gj_world_add_distance_constraint(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance);
+          }
+          break;
+        }
+        case "addPointConstraint":
+          rejectSpring();
+          if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) throw new Error("addPointConstraint does not accept axis/limitMin/limitMax.");
+          constraintId = module._gj_world_add_point_constraint(world, bodyIdA, bodyIdB, pointA, pointB);
+          break;
+        case "addHingeConstraint":
+        case "addSliderConstraint": {
+          rejectSpring();
+          const axis = readVec3Tuple(command.axis, "axis");
+          if (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] < 1e-12) throw new Error(`${command.kind} requires a non-zero axis.`);
+          const axisPointer = allocate(axis);
+          if (command.limitMin !== undefined || command.limitMax !== undefined) {
+            const min = command.limitMin;
+            const max = command.limitMax;
+            if (!isFiniteNumber(min) || !isFiniteNumber(max) || min > max) throw new Error(`${command.kind} limitMin/limitMax must be finite and ordered.`);
+            if (command.kind === "addHingeConstraint") {
+              if (min < -Math.PI - 1e-4 || max > Math.PI + 1e-4 || min > 0 || max < 0) throw new Error("addHingeConstraint limits require -pi <= min <= 0 <= max <= pi.");
+              constraintId = module._gj_world_add_hinge_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
+            } else {
+              if (min > 0 || max < 0) throw new Error("addSliderConstraint limits require min <= 0 <= max.");
+              constraintId = module._gj_world_add_slider_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
+            }
+          } else {
+            constraintId = command.kind === "addHingeConstraint"
+              ? module._gj_world_add_hinge_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer)
+              : module._gj_world_add_slider_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer);
+          }
+          break;
+        }
+        case "addSixDofConstraint": {
+          if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) {
+            throw new Error("addSixDofConstraint uses axisX/axisY/axisX2/axisY2/linearLimits/angularLimits.");
+          }
+          const axisX = command.axisX === undefined ? ([1, 0, 0] as [number, number, number]) : readVec3Tuple(command.axisX, "axisX");
+          const axisY = command.axisY === undefined ? ([0, 1, 0] as [number, number, number]) : readVec3Tuple(command.axisY, "axisY");
+          const axisX2 = command.axisX2 === undefined ? axisX : readVec3Tuple(command.axisX2, "axisX2");
+          const axisY2 = command.axisY2 === undefined ? axisY : readVec3Tuple(command.axisY2, "axisY2");
+          if (!isValidFrameTuple(axisX, axisY) || !isValidFrameTuple(axisX2, axisY2)) {
+            throw new Error("addSixDofConstraint requires non-zero, non-collinear frame axes (axisX/axisY and axisX2/axisY2).");
+          }
+          const linearLimits = readAxisLimits(command.linearLimits, "linearLimits", false);
+          const angularLimits = readAxisLimits(command.angularLimits, "angularLimits", true);
+          const combined = [...linearLimits, ...angularLimits];
+          const modesPointer = allocateInts(combined.map((limit) => limit.mode));
+          const minPointer = allocate(combined.map((limit) => limit.min));
+          const maxPointer = allocate(combined.map((limit) => limit.max));
+          const axisXPointer = allocate(axisX);
+          const axisYPointer = allocate(axisY);
+          const axisX2Pointer = allocate(axisX2);
+          const axisY2Pointer = allocate(axisY2);
+          const spring = command.springFrequency !== undefined || command.springDamping !== undefined ? readSpring() : { frequency: 0, damping: 0 };
+          constraintId = module._gj_world_add_six_dof_constraint(
+            world,
+            bodyIdA,
+            bodyIdB,
+            pointA,
+            pointB,
+            axisXPointer,
+            axisYPointer,
+            axisX2Pointer,
+            axisY2Pointer,
+            modesPointer,
+            minPointer,
+            maxPointer,
+            spring.frequency,
+            spring.damping,
+          );
+          break;
+        }
+        default:
+          throw new Error(`Unsupported WASM constraint command '${command.kind}'.`);
+      }
+      if (constraintId < 1) throw new Error(`Jolt WASM constraint creation failed for ${command.kind}: ${lastError(module)}`);
+    };
+
     const applyCommand = (command: WasmReplayCommand, step: number): void => {
       if (command.kind === "setGravity") {
         if (!isFiniteVec(command.value)) throw new Error("setGravity requires a finite value.");
@@ -297,6 +479,16 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
       const index = command.body;
       if (!Number.isInteger(index) || index === undefined || index < 0 || index >= bodyIds.length) throw new Error(`Command step ${step} references invalid body ${String(command.body)}.`);
       if (removed[index] === true) throw new Error(`Command step ${step} targets removed body ${index}.`);
+      if (
+        command.kind === "addDistanceConstraint"
+        || command.kind === "addPointConstraint"
+        || command.kind === "addHingeConstraint"
+        || command.kind === "addSliderConstraint"
+        || command.kind === "addSixDofConstraint"
+      ) {
+        applyConstraint(command, step, index);
+        return;
+      }
       const value = command.value;
       let applied = 0;
       switch (command.kind) {
@@ -384,8 +576,9 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
 /**
  * Runs a replay definition twice on fresh Jolt WASM worlds and verifies identical final body states and trigger events.
  * Supports rigid bodies (box/sphere/capsule/static plane), friction/restitution/damping, collision layers/matrix, solver settings,
- * trigger sensors, and the commands setVelocity/applyImpulse/setAngularVelocity/applyTorque/moveKinematic/setGravity/removeBody.
- * Constraint commands (add*Constraint) are not implemented in the WASM subset yet and throw.
+ * trigger sensors, basic commands (setVelocity/applyImpulse/setAngularVelocity/applyTorque/moveKinematic/setGravity/removeBody)
+ * and constraints (addDistanceConstraint with optional spring, addPointConstraint, addHingeConstraint/addSliderConstraint with
+ * optional limits, addSixDofConstraint with frames/limits/optional translation spring).
  */
 export async function runReplayWasm(input: string | WasmReplayDefinition): Promise<WasmReplayResult> {
   const definition = typeof input === "string" ? (JSON.parse(input) as WasmReplayDefinition) : input;
