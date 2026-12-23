@@ -356,6 +356,77 @@ export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time:
   return normalizeKeyframes(frames.filter((_, index) => index !== nearest).map((frame) => ({ ...frame })));
 }
 
+export interface CameraTimelineDocument {
+  version: 1;
+  duration: number;
+  loop: boolean;
+  keyframes: CameraKeyframe[];
+}
+
+/** Serializes a validated move to a portable JSON document (explicit easing on every keyframe). */
+export function serializeCameraTimeline(keyframes: readonly CameraKeyframe[], options: { loop?: boolean } = {}): CameraTimelineDocument {
+  const frames = normalizeKeyframes(keyframes);
+  return {
+    version: 1,
+    duration: frames[frames.length - 1]!.time,
+    loop: options.loop === true,
+    keyframes: frames.map((frame) => {
+      const keyframe: CameraKeyframe = {
+        time: frame.time,
+        position: [frame.position[0], frame.position[1], frame.position[2]],
+        target: [frame.target[0], frame.target[1], frame.target[2]],
+        easing: frame.easing ?? "ease-in-out",
+      };
+      if (frame.fov !== undefined) keyframe.fov = frame.fov;
+      return keyframe;
+    }),
+  };
+}
+
+/**
+ * Parses a JSON string or object produced by `serializeCameraTimeline` (also accepts hand-authored documents).
+ * Unknown extra fields are ignored; keyframe times/poses/easing/fov are fully validated.
+ */
+export function parseCameraTimelineDocument(input: unknown): { keyframes: CameraKeyframe[]; loop: boolean } {
+  let value: unknown = input;
+  if (typeof input === "string") {
+    try {
+      value = JSON.parse(input);
+    } catch {
+      throw new Error("Camera move document is not valid JSON.");
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Camera move document must be a JSON object.");
+  }
+  const record = value as Record<string, unknown>;
+  if (record.version !== 1) throw new Error("Camera move document version must be 1.");
+  if (!Array.isArray(record.keyframes)) throw new Error("Camera move document requires a 'keyframes' array.");
+  if (record.loop !== undefined && typeof record.loop !== "boolean") throw new Error("Camera move document 'loop' must be a boolean.");
+  const keyframes = record.keyframes.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`Camera move keyframe[${index}] must be an object.`);
+    const raw = item as Record<string, unknown>;
+    if (!isFiniteNumber(raw.time)) throw new Error(`Camera move keyframe[${index}].time must be finite.`);
+    const pose = validateCameraPose(
+      { position: raw.position as CameraVector3, target: raw.target as CameraVector3, ...(raw.fov !== undefined ? { fov: raw.fov as number } : {}) },
+      `keyframe[${index}]`,
+    );
+    const easing = raw.easing ?? "ease-in-out";
+    if (typeof easing !== "string" || !EASINGS.has(easing as CameraEasing)) {
+      throw new Error(`Camera move keyframe[${index}].easing must be linear, ease-in-out, ease-out or hold.`);
+    }
+    const frame: CameraKeyframe = {
+      time: raw.time,
+      position: pose.position,
+      target: pose.target,
+      easing: easing as CameraEasing,
+    };
+    if (pose.fov !== undefined) frame.fov = pose.fov;
+    return frame;
+  });
+  return { keyframes: normalizeKeyframes(keyframes), loop: record.loop === true };
+}
+
 /** Stateful playback cursor over validated camera keyframes. */
 export class CameraTimeline {
   private readonly frames: readonly CameraKeyframe[];

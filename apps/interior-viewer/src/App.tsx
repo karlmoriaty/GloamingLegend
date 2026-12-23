@@ -1,6 +1,6 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   CameraTimeline,
   craneCameraTimeline,
@@ -10,7 +10,9 @@ import {
   normalizeBookmark,
   normalizeSection,
   orbitCameraTimeline,
+  parseCameraTimelineDocument,
   removeCameraKeyframe,
+  serializeCameraTimeline,
   upsertCameraKeyframe,
   type BackendPreference,
   type CameraBookmark,
@@ -59,6 +61,7 @@ const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
 type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up";
+type TimelinePresetValue = TimelinePresetId | "custom";
 const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string }> = [
   { id: "orbit-cw", label: "Orbit +60° · 6s" },
   { id: "orbit-ccw", label: "Orbit -60° · 6s" },
@@ -183,11 +186,12 @@ export function App() {
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
-  const [timelinePreset, setTimelinePreset] = useState<TimelinePresetId>("orbit-cw");
+  const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
+  const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineAnchorRef = useRef<CameraPose | null>(null);
-  const timelinePresetRef = useRef<TimelinePresetId>("orbit-cw");
+  const timelinePresetRef = useRef<TimelinePresetValue>("orbit-cw");
   const timelineRaf = useRef<number | null>(null);
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
@@ -228,6 +232,7 @@ export function App() {
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
     setTimelinePreset("orbit-cw");
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
+    setTimelineNote(null);
     if (piePollRef.current !== null) {
       window.clearInterval(piePollRef.current);
       piePollRef.current = null;
@@ -292,7 +297,8 @@ export function App() {
         setClips(instance.animation.listClips());
         const anchorPose = instance.getCameraPose();
         timelineAnchorRef.current = anchorPose;
-        const cameraMove = new CameraTimeline(buildTimelineKeyframes(anchorPose, timelinePresetRef.current), { loop: true });
+        const initialPreset = timelinePresetRef.current === "custom" ? "orbit-cw" : timelinePresetRef.current;
+        const cameraMove = new CameraTimeline(buildTimelineKeyframes(anchorPose, initialPreset), { loop: true });
         timelineRef.current = cameraMove;
         setTimelineDuration(cameraMove.duration);
         setTimelineKeyCount(cameraMove.keyframes.length);
@@ -649,7 +655,45 @@ export function App() {
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineTime(0);
+    setTimelineNote(null);
     applyTimelineSample(nextTimeline.sample());
+  };
+  const exportTimeline = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const payload = serializeCameraTimeline(timeline.keyframes, { loop: timeline.loop });
+    const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `gloaming-move-${Date.now()}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimelineNote(`MOVE EXPORTED · ${timeline.keyframes.length} KEYS`);
+  };
+  const importTimeline = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const parsed = parseCameraTimelineDocument(await file.text());
+      const nextTimeline = new CameraTimeline(parsed.keyframes, { loop: parsed.loop });
+      const cursor = nextTimeline.seek(0).time;
+      cancelTimelineFrame();
+      timelineRef.current = nextTimeline;
+      timelinePresetRef.current = "custom";
+      setTimelinePreset("custom");
+      setTimelineDuration(nextTimeline.duration);
+      setTimelineKeyCount(nextTimeline.keyframes.length);
+      setTimelineTime(cursor);
+      setTimelinePlaying(false);
+      applyTimelineSample(nextTimeline.sample());
+      setTimelineNote(`MOVE LOADED · ${nextTimeline.keyframes.length} KEYS`);
+    } catch {
+      setTimelineNote("MOVE IMPORT FAILED");
+    }
   };
   const setTimelineKeyAtCursor = () => {
     const timeline = timelineRef.current;
@@ -1208,12 +1252,17 @@ export function App() {
             data-testid="timeline-preset"
             value={timelinePreset}
             disabled={!ready}
-            onChange={(event) => selectTimelinePreset(event.target.value as TimelinePresetId)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "custom") return;
+              selectTimelinePreset(value as TimelinePresetId);
+            }}
             aria-label="Camera move preset"
           >
             {TIMELINE_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>{preset.label}</option>
             ))}
+            <option value="custom" disabled>Imported move</option>
           </select>
           <div className="director-transport">
             <button
@@ -1252,6 +1301,20 @@ export function App() {
               DEL KEY
             </button>
             <span className="tool-readout">AT {timelineTime.toFixed(2)}s</span>
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-export" disabled={!ready} onClick={exportTimeline}>EXPORT MOVE</button>
+            <label className="tool-button" data-testid="timeline-import-button">
+              IMPORT MOVE
+              <input
+                type="file"
+                accept="application/json,.json"
+                data-testid="timeline-import"
+                onChange={(event) => void importTimeline(event)}
+                style={{ display: "none" }}
+              />
+            </label>
+            <span className="tool-readout" data-testid="timeline-note">{timelineNote ?? "JSON I/O"}</span>
           </div>
           {clips.length === 0 ? (
             <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>
