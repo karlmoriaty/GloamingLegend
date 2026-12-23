@@ -1,6 +1,6 @@
 # M12 Blender 管理 + 集成目录 + 3DGS 阶段验收报告 v0.1
 
-- 状态：**部分完成（M12-A/B/C 通过；M12-D 部分完成：hdri-export、nerf-capture、pbr-bake 六图已实跑通过，splat-import 元数据工具已完成、资产化入库/预算与 M12-E 未开始）**
+- 状态：**部分完成（M12-A/B/C 通过；M12-D 部分完成：hdri-export、nerf-capture、pbr-bake 六图已实跑通过，splat-import 元数据工具与资产化入库已完成、预算未接入；M12-E 部分完成：viewer 懒加载 `@sparkjsdev/spark` 2.4.0 splat 层 + 48 高斯样例 + three 单实例修复，Schema `assets`/预算/外部训练端到端未完成）**
 - 日期：2026-12-22
 - 分支：`feat/m12-blender`
 - 契约：[M12-Blender-Contract-v0.1](M12-Blender-Contract-v0.1.md)
@@ -22,6 +22,6 @@ M12 的基础治理与接入层已落地：集成目录与许可校验、受管 
 ## 3. 未完成与后续
 
 1. **M12-D 剩余**：`pbr-bake` 已完成 albedo/normal/roughness/AO/metallic/emissive 六图（PNG + `pbr-bake.json` ZIP，size 64–4096 默认 2048，默认六图、`maps` 子集可选；metallic/emissive 通过临时 Emission + EMIT 烘焙捕获 Principled 输入）；`splat-import` 已实现 `.ply`/`.spz` 元数据检查与运行属性字节估算（`tools/splat-import.mjs`），并接入资产库入库：`AssetLibrary.ImportSplats` 将 `.ply`/`.spz` 写入 `splat/{id}/{name}`（校验 PLY `ply` 魔数、SPZ gzip + `NGSP` header；同 SHA 幂等复用；`GL6002` 拒绝缺失/未知扩展名/畸形文件），CLI `gloaming asset import-splat <files...> [--library <dir>]`；`AssetLibrarySplatTests` 2 项（Assets 8/8）、`AssetsSplatCliTests` 2 项（Cli 63/63）通过。预算接入与运行时仍未实现；`nerf-capture` 当前为内置环绕相机采集（输出 NeRF 兼容 transforms 格式 + PNG 帧，含 `testEvery` 划分，暂存目录在工作区内），BlenderNeRF 插件 SOF/TTC/COS 高级模式与可选 `points3d.ply` 待接入。`hdri-export`、`nerf-capture` 与 `pbr-bake` 六图已用真实 Blender 4.5.10 实跑并纳入 `tools/blender-capture-check.mjs` 与 CI。
-2. **M12-E 3DGS / splat**：`@sparkjsdev/spark` 2.4.0 运行时插件、Schema `assets` 注册表与 `splat` 资产类型、预算项、端到端样例（Blender 模型 → 数据集 → 外部训练 → `.spz` → 场景渲染）。
+2. **M12-E 3DGS / splat（部分完成）**：已接入 `@sparkjsdev/spark` 2.4.0（`apps/interior-viewer` 依赖并锁定；`three` 固定 0.180.0，Vite `resolve.dedupe=["three"]` + alias 强制 viewer/runtime/Spark 共用同一 three 实例，解决 Spark 独立 three 副本导致 `#include <splatDefines>` 无法解析与 `getCurrentViewport` 缺失问题）。`apps/interior-viewer/src/splatLayer.ts`：`parseSplatQuery` 解析 `?splat=<url>&splatX/Y/Z&splatScale&splatRotY`（非有限值回退默认、scale≤0 回退 1）；`attachSplatLayer` 校验必须为 `webgl2` 后端（WebGPU 报明确错误，避免 `getCurrentViewport is not a function`），动态 `import("@sparkjsdev/spark")`（无 splat 参数的页面不下载 2.7MB Spark chunk），`new SparkRenderer({renderer})` + `new SplatMesh({url})`，设置位置/缩放/绕 Y 旋转，`await mesh.initialized` 后用 `mesh.numSplats` 计数（SplatMesh 无 `getNumSplats()` 方法），失败自动移除并 dispose。App.tsx 在 `?splat=` 时挂载并显示 `data-testid="splat-status"` 状态徽标（loading/ready/error），暴露 `window.__gloamingSplat` 与宿主消息 `splat-ready`/`splat-error`。样例 `apps/interior-viewer/public/scenes/interior/sample-splat.ply`（48 个高斯，3,046 bytes，`tools/splat-import.mjs` 校验 gaussianCount=48/shDegree=0）。测试 `tests/runtime/splat-layer.test.ts` 5 项（query 解析、默认/非法值回退、懒加载挂载+变换+dispose 幂等、非 WebGL2 拒绝且不加载 Spark、初始化失败清理），本机 Playwright + Vite preview 实测 `?backend=webgl2&splat=scenes/interior/sample-splat.ply`：`__gloamingSplat.status="ready"`、`splatCount=48`、徽标 `3DGS READY · 48 SPLATS`、无 console/page error。**未完成**：Schema `assets` 注册表与 `splat` 资产类型、splat 预算项、Blender 模型→数据集→外部 CUDA 训练→`.spz` 端到端样例（本机无 CUDA 训练器）、WebGPU 后端下的 splat 支持。
 3. 真实 `blender install` 下载未在会话内执行（约 350MB；遵守“数据只在工作空间”的约束，单元测试已用合成 zip 覆盖安装器路径）。
 4. 许可清单复核：catalog 已记录固定 commit 与许可，但 NOTICE/第三方清单的最终法务审查未做。

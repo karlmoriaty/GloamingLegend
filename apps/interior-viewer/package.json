@@ -15,9 +15,11 @@
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.16.0",
+    "@sparkjsdev/spark": "2.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-redux": "^9.3.1"
+    "react-redux": "^9.3.1",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

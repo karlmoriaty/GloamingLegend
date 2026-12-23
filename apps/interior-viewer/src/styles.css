@@ -143,3 +143,22 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
 .app-shell.embed-mode .telemetry,
 .app-shell.embed-mode .frame-corner { display: none; }
 .app-shell.embed-mode .viewport-shell { grid-column: 1; grid-row: 1; }
+
+.splat-badge {
+  position: absolute;
+  top: 44px;
+  right: 18px;
+  z-index: 6;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 190, 110, 0.55);
+  background: rgba(14, 12, 10, 0.72);
+  color: #ffd9a8;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+.splat-badge[data-state="error"] {
+  border-color: rgba(255, 110, 110, 0.65);
+  color: #ffb3b3;
+}
