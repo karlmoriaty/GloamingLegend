@@ -7,8 +7,10 @@ import {
   craneCameraTimeline,
   dollyCameraTimeline,
   orbitCameraTimeline,
+  parseCameraTimelineDocument,
   removeCameraKeyframe,
   sampleCameraTimeline,
+  serializeCameraTimeline,
   upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
@@ -185,6 +187,56 @@ describe("director camera presets and keyframe editing", () => {
     expect(rebuilt.keyframes.map((frame) => frame.time)).toEqual([0, 2, 4]);
     expect(() => upsertCameraKeyframe(source, -1, { position: [1, 1, 1], target: [0, 0, 0] })).toThrow(/time/);
     expect(() => upsertCameraKeyframe(source, 1, { position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
+  });
+});
+
+describe("camera timeline document import/export", () => {
+  it("round-trips keyframes, easing, fov and loop through a portable document", () => {
+    const frames: CameraKeyframe[] = [
+      { time: 0, position: [4, 2.5, 5], target: [0, 1.1, 0], easing: "linear", fov: 50 },
+      { time: 3, position: [2.5, 2.2, 3.2], target: [0, 1.1, 0], fov: 50 },
+    ];
+    const document = serializeCameraTimeline(frames, { loop: true });
+    expect(document).toEqual({
+      version: 1,
+      duration: 3,
+      loop: true,
+      keyframes: [
+        { time: 0, position: [4, 2.5, 5], target: [0, 1.1, 0], easing: "linear", fov: 50 },
+        { time: 3, position: [2.5, 2.2, 3.2], target: [0, 1.1, 0], easing: "ease-in-out", fov: 50 },
+      ],
+    });
+    const parsed = parseCameraTimelineDocument(JSON.stringify(document));
+    expect(parsed.loop).toBe(true);
+    expect(parsed.keyframes).toEqual(document.keyframes);
+    const rebuilt = new CameraTimeline(parsed.keyframes, { loop: parsed.loop });
+    expect(rebuilt.duration).toBe(3);
+    expect(rebuilt.loop).toBe(true);
+    const defaultLoop = parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0] }] });
+    expect(defaultLoop.loop).toBe(false);
+    expect(defaultLoop.keyframes[0]!.easing).toBe("ease-in-out");
+    expect("fov" in defaultLoop.keyframes[0]!).toBe(false);
+  });
+
+  it("rejects malformed documents, versions, loop types, keyframes and degenerate poses", () => {
+    expect(() => parseCameraTimelineDocument("{ not json")).toThrow(/not valid JSON/);
+    expect(() => parseCameraTimelineDocument([])).toThrow(/must be a JSON object/);
+    expect(() => parseCameraTimelineDocument(null)).toThrow(/must be a JSON object/);
+    expect(() => parseCameraTimelineDocument({ version: 2, keyframes: [] })).toThrow(/version must be 1/);
+    expect(() => parseCameraTimelineDocument({ version: 1 })).toThrow(/requires a 'keyframes' array/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [], loop: "yes" })).toThrow(/loop/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [null] })).toThrow(/keyframe\[0\] must be an object/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: "0", position: [0, 0, 5], target: [0, 0, 0] }] })).toThrow(/time must be finite/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 0], target: [0, 0, 0] }] })).toThrow(/must not coincide/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0], easing: "bounce" }] })).toThrow(/easing must be/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0], fov: 200 }] })).toThrow(/fov/);
+    expect(() => parseCameraTimelineDocument({
+      version: 1,
+      keyframes: [
+        { time: 2, position: [0, 0, 5], target: [0, 0, 0] },
+        { time: 1, position: [0, 0, 6], target: [0, 0, 0] },
+      ],
+    })).toThrow(/strictly increasing/);
   });
 });
 
