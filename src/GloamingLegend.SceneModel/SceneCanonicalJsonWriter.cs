@@ -182,6 +182,10 @@ internal static class SceneCanonicalJsonWriter
                     {
                         writer.WriteNumber("collisionLayer", physicsBody.CollisionLayer);
                     }
+                    if (physicsBody.Trigger)
+                    {
+                        writer.WriteBoolean("trigger", true);
+                    }
                     writer.WriteEndObject();
         }
         if (node.Tags.Count > 0)

@@ -196,6 +196,7 @@ internal static class SceneJsonShapeValidator
             RejectNull(physicsBody, "linearDamping", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "angularDamping", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "collisionLayer", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "trigger", path + "/physicsBody", diagnostics);
         }
 
         if (node.TryGetProperty("transform", out var transform))

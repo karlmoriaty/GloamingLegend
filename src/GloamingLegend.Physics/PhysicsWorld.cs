@@ -49,6 +49,14 @@ public enum SixDofAxisMode
 
 public readonly record struct SixDofLimit(SixDofAxisMode Mode, float Min = 0f, float Max = 0f);
 
+public enum PhysicsTriggerEventKind
+{
+    Enter,
+    Exit,
+}
+
+public readonly record struct PhysicsTriggerEvent(PhysicsTriggerEventKind Kind, int BodyA, int BodyB);
+
 public sealed class PhysicsException : Exception
 {
     public PhysicsException(string code, string message) : base(message)
@@ -171,31 +179,31 @@ public sealed class PhysicsWorld : IDisposable
         PhysicsNative.gj_world_step(handle, deltaSeconds);
     }
 
-        public int AddBox(Vec3 halfExtents, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
+        public int AddBox(Vec3 halfExtents, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0, bool trigger = false)
         {
             if (!(halfExtents.X > 0f) || !(halfExtents.Y > 0f) || !(halfExtents.Z > 0f) || !IsFinite(halfExtents))
             {
                 throw new PhysicsException("PHY1002", "Box half extents must be positive and finite.");
             }
-            return AddBody(PhysicsShapeKind.Box, [halfExtents.X, halfExtents.Y, halfExtents.Z], motion, position, rotation, friction, restitution, collisionLayer);
+            return AddBody(PhysicsShapeKind.Box, [halfExtents.X, halfExtents.Y, halfExtents.Z], motion, position, rotation, friction, restitution, collisionLayer, trigger);
         }
 
-        public int AddSphere(float radius, PhysicsMotionType motion, Vec3 position, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
+        public int AddSphere(float radius, PhysicsMotionType motion, Vec3 position, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0, bool trigger = false)
         {
             if (!(radius > 0f) || !float.IsFinite(radius))
             {
                 throw new PhysicsException("PHY1002", "Sphere radius must be positive and finite.");
             }
-            return AddBody(PhysicsShapeKind.Sphere, [radius, 0f, 0f], motion, position, Quat.Identity, friction, restitution, collisionLayer);
+            return AddBody(PhysicsShapeKind.Sphere, [radius, 0f, 0f], motion, position, Quat.Identity, friction, restitution, collisionLayer, trigger);
         }
 
-        public int AddCapsule(float radius, float cylinderHalfHeight, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0)
+        public int AddCapsule(float radius, float cylinderHalfHeight, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0, bool trigger = false)
         {
             if (!(radius > 0f) || !(cylinderHalfHeight > 0f) || !float.IsFinite(radius) || !float.IsFinite(cylinderHalfHeight))
             {
                 throw new PhysicsException("PHY1002", "Capsule radius and cylinder half height must be positive and finite.");
             }
-            return AddBody(PhysicsShapeKind.Capsule, [radius, cylinderHalfHeight, 0f], motion, position, rotation, friction, restitution, collisionLayer);
+            return AddBody(PhysicsShapeKind.Capsule, [radius, cylinderHalfHeight, 0f], motion, position, rotation, friction, restitution, collisionLayer, trigger);
         }
 
         /// <summary>Adds an infinite static ground plane at the given height (normal +Y).</summary>
@@ -205,7 +213,30 @@ public sealed class PhysicsWorld : IDisposable
             {
                 throw new PhysicsException("PHY1002", "Ground height must be finite.");
             }
-            return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f, collisionLayer);
+            return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f, collisionLayer, false);
+        }
+
+        /// <summary>
+        /// Returns and clears trigger enter/exit events recorded during the most recent Step. Only contacts involving a sensor
+        /// (trigger) body are reported; BodyA/BodyB are sorted and are raw body ids.
+        /// </summary>
+        public IReadOnlyList<PhysicsTriggerEvent> DrainTriggerEvents(int maxEvents = 256)
+        {
+            var handle = RequireHandle();
+            if (maxEvents <= 0)
+            {
+                return [];
+            }
+            var types = new int[maxEvents];
+            var bodyA = new int[maxEvents];
+            var bodyB = new int[maxEvents];
+            var count = PhysicsNative.gj_world_get_trigger_events(handle, types, bodyA, bodyB, maxEvents);
+            var result = new List<PhysicsTriggerEvent>(count);
+            for (var index = 0; index < count; index++)
+            {
+                result.Add(new PhysicsTriggerEvent(types[index] == 0 ? PhysicsTriggerEventKind.Enter : PhysicsTriggerEventKind.Exit, bodyA[index], bodyB[index]));
+            }
+            return result;
         }
 
         /// <summary>Resets the 32x32 collision layer matrix so every pair collides (default).</summary>
@@ -234,7 +265,7 @@ public sealed class PhysicsWorld : IDisposable
             }
         }
 
-        private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution, int collisionLayer)
+        private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution, int collisionLayer, bool trigger)
         {
         var handle = RequireHandle();
         if (!IsFinite(position))
@@ -256,7 +287,7 @@ public sealed class PhysicsWorld : IDisposable
             }
             var padded = new float[MaxShapeParams];
             Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
-            var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution, collisionLayer);
+            var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution, collisionLayer, trigger ? 1 : 0);
         if (bodyId < 0)
         {
             throw new PhysicsException("PHY1001", $"Jolt body creation failed: {PhysicsNative.LastError()}");

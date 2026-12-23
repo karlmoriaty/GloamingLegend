@@ -151,6 +151,7 @@ internal static class SceneModelCloner
             LinearDamping = source.PhysicsBody.LinearDamping,
             AngularDamping = source.PhysicsBody.AngularDamping,
             CollisionLayer = source.PhysicsBody.CollisionLayer,
+            Trigger = source.PhysicsBody.Trigger,
         },
             Tags = source.Tags.ToList().AsReadOnly(),
             Opaque = source.Opaque,

@@ -1136,6 +1136,10 @@
           "minimum": 0,
           "maximum": 31,
           "default": 0
+        },
+        "trigger": {
+          "type": "boolean",
+          "default": false
         }
       }
     },

@@ -170,6 +170,7 @@ public sealed class PhysicsBodySettings
     public double LinearDamping { get; set; } = 0.05;
     public double AngularDamping { get; set; } = 0.05;
     public int CollisionLayer { get; set; }
+    public bool Trigger { get; set; }
 }
 
 public sealed class PostSettings
