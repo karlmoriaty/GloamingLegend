@@ -238,6 +238,124 @@ export function orbitCameraTimeline(start: CameraPose, options: OrbitCameraTimel
   return frames;
 }
 
+export interface DollyCameraTimelineOptions {
+  /** Total move length in seconds (default 6). */
+  duration?: number;
+  /** Fraction of the start-to-target distance travelled toward the target (default 0.35, range 0.05..0.95). */
+  amount?: number;
+}
+
+export interface CraneCameraTimelineOptions {
+  /** Total move length in seconds (default 6). */
+  duration?: number;
+  /** Vertical offset added to the camera position in world units (default 0.8, range -50..50, non-zero). */
+  rise?: number;
+  /** Optional horizontal offset added to the camera position in world units (default 0). */
+  advance?: number;
+}
+
+/** Straight dolly move toward the target; target and fov stay fixed while the camera travels `amount` of the way in. */
+export function dollyCameraTimeline(start: CameraPose, options: DollyCameraTimelineOptions = {}): CameraKeyframe[] {
+  const pose = normalizePose(start, "start");
+  const duration = options.duration ?? 6;
+  const amount = options.amount ?? 0.35;
+  if (!isFiniteNumber(duration) || duration <= 0 || duration > 3600) {
+    throw new Error("Dolly camera timeline duration must be a finite number in (0, 3600].");
+  }
+  if (!isFiniteNumber(amount) || amount < 0.05 || amount > 0.95) {
+    throw new Error("Dolly camera timeline amount must be within [0.05, 0.95].");
+  }
+  const endPosition: CameraVector3 = [
+    pose.position[0] + (pose.target[0] - pose.position[0]) * amount,
+    pose.position[1] + (pose.target[1] - pose.position[1]) * amount,
+    pose.position[2] + (pose.target[2] - pose.position[2]) * amount,
+  ];
+  const endPose = normalizePose({ position: endPosition, target: pose.target, ...(pose.fov !== undefined ? { fov: pose.fov } : {}) }, "end");
+  const frames: CameraKeyframe[] = [
+    { time: 0, position: pose.position, target: pose.target, easing: "ease-in-out" },
+    { time: duration, position: endPose.position, target: endPose.target, easing: "ease-in-out" },
+  ];
+  if (pose.fov !== undefined) {
+    frames[0]!.fov = pose.fov;
+    frames[1]!.fov = pose.fov;
+  }
+  return frames;
+}
+
+/** Vertical crane move (optionally drifting horizontally); target and fov stay fixed. */
+export function craneCameraTimeline(start: CameraPose, options: CraneCameraTimelineOptions = {}): CameraKeyframe[] {
+  const pose = normalizePose(start, "start");
+  const duration = options.duration ?? 6;
+  const rise = options.rise ?? 0.8;
+  const advance = options.advance ?? 0;
+  if (!isFiniteNumber(duration) || duration <= 0 || duration > 3600) {
+    throw new Error("Crane camera timeline duration must be a finite number in (0, 3600].");
+  }
+  if (!isFiniteNumber(rise) || Math.abs(rise) < 1e-3 || Math.abs(rise) > 50) {
+    throw new Error("Crane camera timeline rise must be non-zero and within [-50, 50].");
+  }
+  if (!isFiniteNumber(advance) || Math.abs(advance) > 50) {
+    throw new Error("Crane camera timeline advance must be finite and within [-50, 50].");
+  }
+  const endPose = normalizePose({
+    position: [pose.position[0] + advance, pose.position[1] + rise, pose.position[2]],
+    target: pose.target,
+    ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+  }, "end");
+  const frames: CameraKeyframe[] = [
+    { time: 0, position: pose.position, target: pose.target, easing: "ease-in-out" },
+    { time: duration, position: endPose.position, target: endPose.target, easing: "ease-in-out" },
+  ];
+  if (pose.fov !== undefined) {
+    frames[0]!.fov = pose.fov;
+    frames[1]!.fov = pose.fov;
+  }
+  return frames;
+}
+
+/**
+ * Replaces the keyframe at `time` (within the tolerance) or inserts a new keyframe there, keeping the remaining
+ * keyframes sorted by time. Returns a new array; the input is never mutated.
+ */
+export function upsertCameraKeyframe(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  pose: CameraPose,
+  options: { easing?: CameraEasing; tolerance?: number } = {},
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time) || time < 0) throw new Error("Camera keyframe time must be a finite number >= 0.");
+  const tolerance = options.tolerance ?? 0.02;
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const validated = validateCameraPose(pose, "keyframe");
+  const easing = options.easing ?? "ease-in-out";
+  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  const frame: CameraKeyframe = {
+    time,
+    position: validated.position,
+    target: validated.target,
+    easing,
+  };
+  if (validated.fov !== undefined) frame.fov = validated.fov;
+  const kept = frames.filter((existing) => Math.abs(existing.time - time) > tolerance);
+  const next = [...kept, frame].sort((left, right) => left.time - right.time);
+  // Normalization enforces strict ordering; two distinct times closer than float noise cannot occur after filtering.
+  return normalizeKeyframes(next);
+}
+
+/** Removes the keyframe nearest to `time` when more than one keyframe remains; returns the untouched list otherwise. */
+export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number, tolerance = 0.02): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe removal time must be finite.");
+  if (frames.length <= 1) return frames.map((frame) => ({ ...frame }));
+  let nearest = 0;
+  for (let index = 1; index < frames.length; index += 1) {
+    if (Math.abs(frames[index]!.time - time) < Math.abs(frames[nearest]!.time - time)) nearest = index;
+  }
+  if (Math.abs(frames[nearest]!.time - time) > tolerance) return frames.map((frame) => ({ ...frame }));
+  return normalizeKeyframes(frames.filter((_, index) => index !== nearest).map((frame) => ({ ...frame })));
+}
+
 /** Stateful playback cursor over validated camera keyframes. */
 export class CameraTimeline {
   private readonly frames: readonly CameraKeyframe[];

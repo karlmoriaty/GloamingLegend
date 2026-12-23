@@ -4,8 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   CameraTimeline,
   cameraTimelineDuration,
+  craneCameraTimeline,
+  dollyCameraTimeline,
   orbitCameraTimeline,
+  removeCameraKeyframe,
   sampleCameraTimeline,
+  upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
   type CameraPose,
@@ -123,6 +127,64 @@ describe("orbit camera timeline preset", () => {
     expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { sweepDegrees: 0 })).toThrow(/sweepDegrees/);
     expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { sweepDegrees: 361 })).toThrow(/sweepDegrees/);
     expect(() => orbitCameraTimeline({ position: [0, 2, 5], target: [0, 0, 0] }, { keyframes: 1 })).toThrow(/keyframes/);
+  });
+});
+
+describe("director camera presets and keyframe editing", () => {
+  it("builds dolly-in moves toward the target with fixed target and fov", () => {
+    const start: CameraPose = { position: [0, 2, 10], target: [0, 1, 0], fov: 45 };
+    const frames = dollyCameraTimeline(start, { duration: 4, amount: 0.4 });
+    expect(frames).toHaveLength(2);
+    expect(frames.map((frame) => frame.time)).toEqual([0, 4]);
+    expect(frames[0]!.position).toEqual([0, 2, 10]);
+    expect(frames[1]!.position[0]).toBeCloseTo(0, 6);
+    expect(frames[1]!.position[1]).toBeCloseTo(1.6, 6);
+    expect(frames[1]!.position[2]).toBeCloseTo(6, 6);
+    expect(frames[1]!.target).toEqual([0, 1, 0]);
+    expect(frames[1]!.fov).toBe(45);
+    expect(sampleCameraTimeline(frames, 2).position[2]).toBeCloseTo(8, 6);
+    expect(() => dollyCameraTimeline(start, { amount: 0.01 })).toThrow(/amount/);
+    expect(() => dollyCameraTimeline(start, { amount: 0.96 })).toThrow(/amount/);
+    expect(() => dollyCameraTimeline(start, { duration: 0 })).toThrow(/duration/);
+  });
+
+  it("builds crane moves with vertical rise and optional horizontal advance", () => {
+    const frames = craneCameraTimeline({ position: [1, 2, 5], target: [0, 1, 0], fov: 50 }, { duration: 3, rise: 1.5, advance: -0.5 });
+    expect(frames).toHaveLength(2);
+    expect(frames[1]!.position[0]).toBeCloseTo(0.5, 6);
+    expect(frames[1]!.position[1]).toBeCloseTo(3.5, 6);
+    expect(frames[1]!.position[2]).toBeCloseTo(5, 6);
+    expect(frames[1]!.target).toEqual([0, 1, 0]);
+    expect(frames[1]!.fov).toBe(50);
+    const defaultRise = craneCameraTimeline({ position: [0, 1, 4], target: [0, 1, 0] });
+    expect(defaultRise[1]!.position[1]).toBeCloseTo(1.8, 6);
+    expect(defaultRise[0]!.fov).toBeUndefined();
+    expect(() => craneCameraTimeline({ position: [0, 1, 4], target: [0, 1, 0] }, { rise: 0 })).toThrow(/rise/);
+    expect(() => craneCameraTimeline({ position: [0, 1, 4], target: [0, 1, 0] }, { advance: 51 })).toThrow(/advance/);
+  });
+
+  it("upserts and removes keyframes without mutating the source timeline", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 4, position: [10, 0, 0], target: [0, 0, 0] },
+    ];
+    const inserted = upsertCameraKeyframe(source, 2, { position: [5, 2, 5], target: [0, 0, 0] });
+    expect(inserted.map((frame) => frame.time)).toEqual([0, 2, 4]);
+    expect(inserted[1]!.position).toEqual([5, 2, 5]);
+    expect(inserted[1]!.easing).toBe("ease-in-out");
+    expect(source).toHaveLength(2);
+    const replaced = upsertCameraKeyframe(inserted, 2.01, { position: [6, 1, 4], target: [0, 1, 0], fov: 55 }, { easing: "linear" });
+    expect(replaced).toHaveLength(3);
+    expect(replaced[1]).toMatchObject({ time: 2.01, position: [6, 1, 4], target: [0, 1, 0], fov: 55, easing: "linear" });
+    const removed = removeCameraKeyframe(replaced, 1.99);
+    expect(removed.map((frame) => frame.time)).toEqual([0, 4]);
+    expect(removeCameraKeyframe(removed, 1.99).map((frame) => frame.time)).toEqual([0, 4]);
+    expect(removeCameraKeyframe(removed, 4).map((frame) => frame.time)).toEqual([0]);
+    expect(removeCameraKeyframe([removed[0]!], 0).map((frame) => frame.time)).toEqual([0]);
+    const rebuilt = new CameraTimeline(inserted, { loop: true });
+    expect(rebuilt.keyframes.map((frame) => frame.time)).toEqual([0, 2, 4]);
+    expect(() => upsertCameraKeyframe(source, -1, { position: [1, 1, 1], target: [0, 0, 0] })).toThrow(/time/);
+    expect(() => upsertCameraKeyframe(source, 1, { position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
   });
 });
 
