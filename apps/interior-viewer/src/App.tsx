@@ -123,6 +123,9 @@ interface XmasStatus {
   burstCount?: number;
   zeroGravity?: boolean;
   wireframe?: boolean;
+  paused?: boolean;
+  lightsOn?: boolean;
+  crouch?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -192,6 +195,7 @@ export function App() {
   const xmasRef = useRef<ChristmasDemoHandle | null>(null);
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
+  const xmasCrouchRef = useRef(false);
   const walkKeysRef = useRef<Set<string>>(new Set());
   const [xmasState, setXmasState] = useState<XmasStatus>({ status: "idle", hudVisible: true });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
@@ -882,6 +886,9 @@ export function App() {
       burstCount: snapshot.burstCount,
       zeroGravity: snapshot.zeroGravity,
       wireframe: snapshot.wireframe,
+      paused: snapshot.paused,
+      lightsOn: snapshot.lightsOn,
+      crouch: xmasCrouchRef.current,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -907,6 +914,7 @@ export function App() {
     let cancelled = false;
     let attachedHandle: ChristmasDemoHandle | null = null;
     xmasHudVisibleRef.current = true;
+    xmasCrouchRef.current = false;
     const starting: XmasStatus = { status: "starting", hudVisible: true };
     setXmasState(starting);
     (window as GloamingWindow).__gloamingXmas = starting;
@@ -980,6 +988,29 @@ export function App() {
       } else if (key === "r") {
         event.preventDefault();
         resetXmas();
+      } else if (key === "c") {
+        event.preventDefault();
+        const instance = experience.current;
+        if (instance) {
+          const pose = instance.getCameraPose();
+          const offset = xmasCrouchRef.current ? 0.55 : -0.55;
+          const nextPose: CameraPose = {
+            position: [pose.position[0], Math.max(0.5, pose.position[1] + offset), pose.position[2]],
+            target: [pose.target[0], pose.target[1] + offset, pose.target[2]],
+          };
+          if (pose.fov !== undefined) nextPose.fov = pose.fov;
+          instance.setCameraPose(nextPose);
+          xmasCrouchRef.current = !xmasCrouchRef.current;
+          publishXmas();
+        }
+      } else if (key === "f") {
+        event.preventDefault();
+        handle.toggleLights();
+        publishXmas();
+      } else if (key === "escape") {
+        event.preventDefault();
+        handle.togglePaused();
+        publishXmas();
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -1310,6 +1341,9 @@ export function App() {
                 GIFTS {xmasState.gifts ?? 0} · CANDIES {xmasState.candiesHit ?? 0}/{xmasState.candies ?? 0} · BURSTS {xmasState.burstCount ?? 0} · T+{(xmasState.elapsedSeconds ?? 0).toFixed(1)}s
                 {xmasState.zeroGravity ? " · ZERO-G" : ""}
                 {xmasState.wireframe ? " · WIREFRAME" : ""}
+                {xmasState.paused ? " · PAUSED" : ""}
+                {xmasState.lightsOn === false ? " · LIGHTS OFF" : ""}
+                {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
@@ -1319,7 +1353,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · CLICK gift or candy · B / SPACE burst · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift or candy · B / SPACE burst · F lights · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
