@@ -1,0 +1,139 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import {
+  CINEMATIC_FX_PRESET_IDS,
+  CINEMATIC_FX_PRESETS,
+  GRADE_PRESET_PARAMS,
+  postSettingsForFxPreset,
+  readEnvironment,
+  readPostSettings,
+  resolvePostSettings,
+} from "../../packages/runtime/src/index";
+
+describe("clean-room cinematic post settings", () => {
+  it("parses grade and volumetric fields with safe defaults and clamping", () => {
+    const parsed = readPostSettings({
+      bloom: { threshold: 0.8, strength: 0.3, radius: 0.4 },
+      grade: { preset: "teal-orange", intensity: 1.4 },
+      volumetric: { enabled: true, intensity: 0.7, decay: 0.9, threshold: 0.4, samples: 31.6, center: [0.3, 1.4] },
+    });
+    expect(parsed?.grade).toEqual({ preset: "teal-orange", intensity: 1.4 });
+    expect(parsed?.volumetric).toEqual({ enabled: true, intensity: 0.7, decay: 0.9, threshold: 0.4, samples: 32, center: [0.3, 1] });
+
+    const defaults = readPostSettings({ grade: { preset: "unknown" }, volumetric: {} });
+    expect(defaults?.grade).toEqual({ preset: "warm", intensity: 1 });
+    expect(defaults?.volumetric).toEqual({ enabled: true, intensity: 0.5, decay: 0.93, threshold: 0.6, samples: 24, center: [0.5, 0.55] });
+
+    const clamped = readPostSettings({
+      grade: { preset: "noir", intensity: 9 },
+      volumetric: { intensity: 8, decay: 0.1, threshold: -3, samples: 1, center: [-1, "x"] },
+    });
+    expect(clamped?.grade).toEqual({ preset: "noir", intensity: 2 });
+    expect(clamped?.volumetric).toEqual({ enabled: true, intensity: 3, decay: 0.5, threshold: 0, samples: 4, center: [0.5, 0.55] });
+    expect(readPostSettings({ grade: { preset: "warm", intensity: 0 }, volumetric: { enabled: false } })?.grade).toBeUndefined();
+    expect(readPostSettings({ volumetric: { enabled: false } })?.volumetric).toBeUndefined();
+    expect(readPostSettings({ volumetric: { intensity: 0 } })?.volumetric).toBeUndefined();
+    expect(readPostSettings("nope")).toBeUndefined();
+  });
+
+  it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
+    const post = {
+      smaa: true,
+      vignette: 0.2,
+      grain: 0.03,
+      bloom: { threshold: 0.8, strength: 0.3, radius: 0.4 },
+      ao: { enabled: true, radius: 0.25, intensity: 1 },
+      dof: { enabled: true, focusDistance: 0.02, aperture: 0.0001, focalLength: 50 },
+      grade: { preset: "warm" as const, intensity: 0.8 },
+      volumetric: { enabled: true, intensity: 0.5, decay: 0.94, threshold: 0.6, samples: 24, center: [0.5, 0.55] as [number, number] },
+    };
+    const high = resolvePostSettings({ post }, "high");
+    expect(high.enabled).toBe(true);
+    expect(high.ao?.enabled).toBe(true);
+    expect(high.dof?.enabled).toBe(true);
+    expect(high.grade).toEqual({ preset: "warm", intensity: 0.8 });
+    expect(high.volumetric?.intensity).toBe(0.5);
+
+    const medium = resolvePostSettings({ post }, "medium");
+    expect(medium.enabled).toBe(true);
+    expect(medium.bloom?.strength).toBe(0.3);
+    expect(medium.ao).toBeUndefined();
+    expect(medium.dof).toBeUndefined();
+    expect(medium.grade?.preset).toBe("warm");
+    expect(medium.volumetric?.samples).toBe(24);
+    medium.volumetric!.center[0] = 0.9;
+    expect(post.volumetric.center[0]).toBe(0.5);
+
+    const low = resolvePostSettings({ post }, "low");
+    expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
+    expect(resolvePostSettings({ post: { smaa: true, vignette: 0, grain: 0 } }, "high")).toEqual({
+      enabled: true,
+      smaa: true,
+      vignette: 0,
+      grain: 0,
+    });
+  });
+
+  it("exposes grade presets and viewer FX presets as fresh validated copies", () => {
+    expect(Object.keys(GRADE_PRESET_PARAMS).sort()).toEqual(["cool", "neutral", "noir", "teal-orange", "vivid", "warm"]);
+    expect(GRADE_PRESET_PARAMS.neutral).toEqual({
+      contrast: 1,
+      saturation: 1,
+      temperature: 0,
+      shadowTint: [0, 0, 0],
+      highlightTint: [0, 0, 0],
+    });
+    expect(GRADE_PRESET_PARAMS.noir.saturation).toBeLessThan(0.2);
+    expect(GRADE_PRESET_PARAMS.noir.contrast).toBeGreaterThan(1.15);
+    expect(GRADE_PRESET_PARAMS.warm.temperature).toBeGreaterThan(0);
+    expect(GRADE_PRESET_PARAMS.cool.temperature).toBeLessThan(0);
+    expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
+    expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
+
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric"]);
+    expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
+    for (const id of CINEMATIC_FX_PRESET_IDS) {
+      const normalized = postSettingsForFxPreset(id);
+      expect(normalized, id).not.toBeNull();
+      expect(normalized?.smaa, id).toBe(true);
+      expect(normalized?.bloom?.strength, id).toBeGreaterThan(0);
+      expect(normalized?.grade?.intensity, id).toBeGreaterThan(0);
+    }
+    const volumetric = postSettingsForFxPreset("volumetric");
+    expect(volumetric?.volumetric?.enabled).toBe(true);
+    expect(volumetric?.volumetric?.samples).toBe(24);
+    expect(volumetric?.volumetric?.intensity).toBeGreaterThan(0.4);
+    const first = postSettingsForFxPreset("filmic")!;
+    first.bloom!.strength = 99;
+    first.grade!.preset = "noir";
+    expect(postSettingsForFxPreset("filmic")?.bloom?.strength).toBeCloseTo(0.36, 6);
+    expect(postSettingsForFxPreset("filmic")?.grade?.preset).toBe("warm");
+    expect(postSettingsForFxPreset("off")).toBeNull();
+    expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
+  });
+
+  it("reads grade and volumetric settings from GLB environment extras", () => {
+    const group = new THREE.Group();
+    group.userData = {
+      gloamingLegend: {
+        environment: {
+          backgroundColor: [0.02, 0.02, 0.03],
+          ambientColor: [1, 1, 1],
+          ambientIntensity: 0.3,
+          post: {
+            smaa: true,
+            vignette: 0.3,
+            grain: 0.04,
+            grade: { preset: "cool", intensity: 0.6 },
+            volumetric: { enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] },
+          },
+        },
+      },
+    };
+    const environment = readEnvironment(group);
+    expect(environment.post?.grade).toEqual({ preset: "cool", intensity: 0.6 });
+    expect(environment.post?.volumetric).toMatchObject({ enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] });
+  });
+});

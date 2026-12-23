@@ -320,6 +320,14 @@ jobs:
           node --test tools/splat-import.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: PBR procedural texture check (M12)
+        shell: pwsh
+        run: |
+          node --test tools/pbr-texture-gen.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/pbr-texture-gen.mjs --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: LOD L0 screenshot regression
         shell: pwsh
         run: |

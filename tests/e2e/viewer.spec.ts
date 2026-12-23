@@ -389,6 +389,11 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const stats = page.getByTestId("xmas-stats");
   await expect(stats).toContainText("GIFTS 12");
   await expect(stats).toContainText("/14");
+  await expect(stats).toContainText("PBR 7");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { materials?: string[] } };
+    return host.__gloamingXmas?.materials ?? [];
+  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green"]);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));
@@ -544,6 +549,60 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean } };
     return host.__gloamingXmas?.musicOn;
   })).toBe(false);
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
+
+test("applies clean-room cinematic post effects through WebGL2", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/?backend=webgl2");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
+  const canvasLocator = page.locator("[data-testid='scene-canvas'] canvas");
+  await page.waitForTimeout(450);
+  const baselineBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const readPost = () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getPostSettings(): unknown } };
+    return host.__gloamingExperience?.getPostSettings() ?? null;
+  });
+  expect(await readPost()).toBeNull();
+
+  await page.getByTestId("fx-preset").selectOption("volumetric");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX VOLUMETRIC");
+  const settings = await readPost() as {
+    grade?: { preset?: string; intensity?: number };
+    volumetric?: { enabled?: boolean; intensity?: number; samples?: number; center?: number[] };
+    bloom?: { strength?: number };
+    vignette?: number;
+    grain?: number;
+  } | null;
+  expect(settings?.grade).toEqual({ preset: "warm", intensity: 0.75 });
+  expect(settings?.volumetric).toMatchObject({ enabled: true, intensity: 0.55, samples: 24, center: [0.5, 0.55] });
+  expect(settings?.bloom?.strength).toBeCloseTo(0.36, 5);
+  expect(settings?.vignette).toBeCloseTo(0.28, 5);
+  expect(settings?.grain).toBeCloseTo(0.035, 5);
+  await page.waitForTimeout(500);
+  const fxBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const { decodePng, compareScreenshots } = await import("../../tools/lib/png-compare.mjs");
+  const diff = compareScreenshots(decodePng(baselineBuffer), decodePng(fxBuffer));
+  expect(diff.meanPercent).toBeGreaterThan(0.8);
+  expect(diff.over2PercentRatio).toBeGreaterThan(0.01);
+
+  await page.getByTestId("fx-preset").selectOption("noir");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX NOIR");
+  const noir = await readPost() as { grade?: { preset?: string; intensity?: number }; volumetric?: unknown } | null;
+  expect(noir?.grade).toEqual({ preset: "noir", intensity: 1 });
+  expect(noir?.volumetric).toBeUndefined();
+
+  await page.getByTestId("fx-preset").selectOption("off");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
+  expect(await readPost()).toBeNull();
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

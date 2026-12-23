@@ -120,6 +120,10 @@ export interface Experience {
   setSelection(nodeIds: readonly string[]): void;
   setQuality(quality: QualityTier): void;
   applyLighting(update: LightingUpdate): void;
+  /** Replaces the runtime post-processing chain (WebGL2 backend only); null disables post. Returns false when unsupported. */
+  setPostSettings(post: PostSettings | null): boolean;
+  /** Active runtime post-processing settings (environment extras or the latest setPostSettings call), or null. */
+  getPostSettings(): PostSettings | null;
   setGizmoMode(mode: unknown): GizmoMode;
   setGizmoSpace(space: unknown): GizmoSpace;
   setGizmoSnap(snap: number | null): number | null;
@@ -157,14 +161,106 @@ export interface DepthOfFieldSettings {
   focalLength: number;
 }
 
+export type ColorGradePreset = "neutral" | "warm" | "cool" | "teal-orange" | "noir" | "vivid";
+
+export interface ColorGradeSettings {
+  preset: ColorGradePreset;
+  /** Mix from identity (0) to the preset (1); clamped to 0..2. */
+  intensity: number;
+}
+
+export interface VolumetricLightSettings {
+  enabled: boolean;
+  /** Additive screen-space scattering strength (0..3). */
+  intensity: number;
+  /** Per-sample decay toward the light screen position (0.5..0.99). */
+  decay: number;
+  /** Bright-pass threshold for scattering source pixels (0..2). */
+  threshold: number;
+  /** Raymarch sample count (integer 4..48). */
+  samples: number;
+  /** Screen-space light position in UV (default [0.5, 0.55]). */
+  center: [number, number];
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
   dof?: DepthOfFieldSettings;
+  grade?: ColorGradeSettings;
+  volumetric?: VolumetricLightSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
 }
+
+export interface ColorGradeParams {
+  contrast: number;
+  saturation: number;
+  temperature: number;
+  shadowTint: [number, number, number];
+  highlightTint: [number, number, number];
+}
+
+/** Clean-room color grading presets (no external shader code); intensity lerps from identity at runtime. */
+export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
+  neutral: { contrast: 1, saturation: 1, temperature: 0, shadowTint: [0, 0, 0], highlightTint: [0, 0, 0] },
+  warm: { contrast: 1.06, saturation: 1.12, temperature: 0.18, shadowTint: [0.012, 0.004, -0.006], highlightTint: [0.03, 0.016, -0.01] },
+  cool: { contrast: 1.05, saturation: 0.95, temperature: -0.18, shadowTint: [-0.006, 0.006, 0.016], highlightTint: [-0.008, 0.012, 0.03] },
+  "teal-orange": { contrast: 1.1, saturation: 1.16, temperature: 0.06, shadowTint: [-0.025, 0.022, 0.034], highlightTint: [0.045, 0.012, -0.028] },
+  noir: { contrast: 1.22, saturation: 0.08, temperature: 0, shadowTint: [0, 0, 0], highlightTint: [0, 0, 0] },
+  vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
+};
+
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric"];
+
+/** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
+export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
+  filmic: {
+    smaa: true,
+    vignette: 0.28,
+    grain: 0.035,
+    bloom: { threshold: 0.82, strength: 0.36, radius: 0.5 },
+    grade: { preset: "warm", intensity: 0.75 },
+  },
+  warm: {
+    smaa: true,
+    vignette: 0.22,
+    grain: 0.03,
+    bloom: { threshold: 0.85, strength: 0.3, radius: 0.45 },
+    grade: { preset: "warm", intensity: 1 },
+  },
+  cool: {
+    smaa: true,
+    vignette: 0.22,
+    grain: 0.025,
+    bloom: { threshold: 0.85, strength: 0.25, radius: 0.45 },
+    grade: { preset: "cool", intensity: 1 },
+  },
+  "teal-orange": {
+    smaa: true,
+    vignette: 0.3,
+    grain: 0.03,
+    bloom: { threshold: 0.84, strength: 0.32, radius: 0.5 },
+    grade: { preset: "teal-orange", intensity: 1 },
+  },
+  noir: {
+    smaa: true,
+    vignette: 0.45,
+    grain: 0.075,
+    bloom: { threshold: 0.9, strength: 0.2, radius: 0.4 },
+    grade: { preset: "noir", intensity: 1 },
+  },
+  volumetric: {
+    smaa: true,
+    vignette: 0.28,
+    grain: 0.035,
+    bloom: { threshold: 0.82, strength: 0.36, radius: 0.5 },
+    grade: { preset: "warm", intensity: 0.75 },
+    volumetric: { enabled: true, intensity: 0.55, decay: 0.94, threshold: 0.55, samples: 24, center: [0.5, 0.55] },
+  },
+};
 
 export interface EnvironmentSettings {
   backgroundColor: [number, number, number];
@@ -213,7 +309,20 @@ function readBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-function readPostSettings(value: unknown): PostSettings | undefined {
+const GRADE_PRESETS = new Set<string>(Object.keys(GRADE_PRESET_PARAMS));
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function readCenter(value: unknown, fallback: [number, number]): [number, number] {
+  if (!Array.isArray(value) || value.length !== 2 || !value.every((item) => typeof item === "number" && Number.isFinite(item))) {
+    return fallback;
+  }
+  return [clampNumber(value[0] as number, 0, 1), clampNumber(value[1] as number, 0, 1)];
+}
+
+export function readPostSettings(value: unknown): PostSettings | undefined {
   if (!isRecord(value)) return undefined;
   const rawBloom = readRecord(value.bloom);
   const rawAo = readRecord(value.ao);
@@ -245,7 +354,36 @@ function readPostSettings(value: unknown): PostSettings | undefined {
       focalLength: readNumber(rawDof.focalLength, 50),
     };
   }
+  if (isRecord(value.grade)) {
+    const rawGrade = readRecord(value.grade);
+    const preset = typeof rawGrade.preset === "string" && GRADE_PRESETS.has(rawGrade.preset)
+      ? (rawGrade.preset as ColorGradePreset)
+      : "warm";
+    const intensity = clampNumber(readNumber(rawGrade.intensity, 1), 0, 2);
+    if (intensity > 0) post.grade = { preset, intensity };
+  }
+  if (isRecord(value.volumetric)) {
+    const rawVolumetric = readRecord(value.volumetric);
+    const enabled = readBoolean(rawVolumetric.enabled, true);
+    const intensity = clampNumber(readNumber(rawVolumetric.intensity, 0.5), 0, 3);
+    if (enabled && intensity > 0) {
+      post.volumetric = {
+        enabled: true,
+        intensity,
+        decay: clampNumber(readNumber(rawVolumetric.decay, 0.93), 0.5, 0.99),
+        threshold: clampNumber(readNumber(rawVolumetric.threshold, 0.6), 0, 2),
+        samples: Math.round(clampNumber(readNumber(rawVolumetric.samples, 24), 4, 48)),
+        center: readCenter(rawVolumetric.center, [0.5, 0.55]),
+      };
+    }
+  }
   return post;
+}
+
+/** Resolves a viewer/runtime FX preset id to a fresh post settings object (or null for unknown/off ids). */
+export function postSettingsForFxPreset(id: string): PostSettings | null {
+  const preset = (CINEMATIC_FX_PRESETS as Record<string, PostSettings>)[id];
+  return preset ? readPostSettings(preset) ?? null : null;
 }
 
 /**
@@ -297,6 +435,8 @@ export interface ResolvedPostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
   dof?: DepthOfFieldSettings;
+  grade?: ColorGradeSettings;
+  volumetric?: VolumetricLightSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -318,6 +458,10 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
     grain: post.grain,
   };
   if (post.bloom) resolved.bloom = { ...post.bloom };
+  if (post.grade && post.grade.intensity > 0) resolved.grade = { ...post.grade };
+  if (post.volumetric?.enabled && post.volumetric.intensity > 0) {
+    resolved.volumetric = { ...post.volumetric, center: [post.volumetric.center[0], post.volumetric.center[1]] };
+  }
   if (quality !== "medium") {
     if (post.ao?.enabled) resolved.ao = { ...post.ao };
     if (post.dof?.enabled) resolved.dof = { ...post.dof };
@@ -795,9 +939,98 @@ const VignetteGrainShader = {
   `,
 };
 
+const ColorGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    saturation: { value: 1 },
+    contrast: { value: 1 },
+    temperature: { value: 0 },
+    shadowTint: { value: new THREE.Vector3(0, 0, 0) },
+    highlightTint: { value: new THREE.Vector3(0, 0, 0) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float saturation;
+    uniform float contrast;
+    uniform float temperature;
+    uniform vec3 shadowTint;
+    uniform vec3 highlightTint;
+    varying vec2 vUv;
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      vec3 c = max(color.rgb, vec3(0.0));
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(luma), c, saturation);
+      c = (c - vec3(0.18)) * contrast + vec3(0.18);
+      c.r *= 1.0 + temperature * 0.35;
+      c.b *= 1.0 - temperature * 0.35;
+      c += shadowTint * (1.0 - smoothstep(0.0, 0.4, luma));
+      c += highlightTint * smoothstep(0.45, 1.0, luma);
+      gl_FragColor = vec4(max(c, vec3(0.0)), color.a);
+    }
+  `,
+};
+
+const VolumetricLightShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    intensity: { value: 0.5 },
+    decay: { value: 0.93 },
+    threshold: { value: 0.6 },
+    samples: { value: 24 },
+    aspect: { value: 1 },
+    center: { value: new THREE.Vector2(0.5, 0.55) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float intensity;
+    uniform float decay;
+    uniform float threshold;
+    uniform float samples;
+    uniform float aspect;
+    uniform vec2 center;
+    varying vec2 vUv;
+    void main() {
+      vec3 base = texture2D(tDiffuse, vUv).rgb;
+      vec2 aspectScale = vec2(aspect, 1.0);
+      vec2 delta = (center * aspectScale - vUv * aspectScale) / max(samples, 1.0) * 0.92;
+      vec2 uv = vUv;
+      float weight = 1.0;
+      vec3 accum = vec3(0.0);
+      for (int i = 0; i < 48; i++) {
+        float sampleOn = step(float(i) + 0.5, samples);
+        uv += (delta / aspectScale) * sampleOn;
+        vec3 sampleColor = texture2D(tDiffuse, uv).rgb;
+        float brightness = max(sampleColor.r, max(sampleColor.g, sampleColor.b));
+        float contribution = smoothstep(threshold, threshold + 0.45, brightness);
+        accum += sampleColor * (contribution * weight * sampleOn);
+        weight *= mix(1.0, decay, sampleOn);
+      }
+      accum /= max(samples, 1.0);
+      float edgeFade = smoothstep(0.0, 0.08, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
+      gl_FragColor = vec4(base + accum * intensity * 1.2 * edgeFade, 1.0);
+    }
+  `,
+};
+
 /**
- * Builds the WebGL2 post chain for a v2 scene: RenderPass -> SSAO -> Bokeh -> Bloom -> Vignette/Grain -> SMAA -> OutputPass.
- * Returns null when post is absent/disabled or quality is low. WebGPU keeps the direct render path.
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> SSAO -> Bokeh -> Bloom -> ColorGrade -> VolumetricLight
+ * -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
   renderer: THREE.WebGLRenderer,
@@ -831,6 +1064,45 @@ function createPostPipeline(
   if (settings.bloom && settings.bloom.strength > 0) {
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), settings.bloom.strength, settings.bloom.radius, settings.bloom.threshold));
   }
+  if (settings.grade) {
+    const gradePass = new ShaderPass(ColorGradeShader);
+    const gradeUniforms = gradePass.uniforms as {
+      saturation: { value: number };
+      contrast: { value: number };
+      temperature: { value: number };
+      shadowTint: { value: THREE.Vector3 };
+      highlightTint: { value: THREE.Vector3 };
+    };
+    const params = GRADE_PRESET_PARAMS[settings.grade.preset];
+    const mix = clampNumber(settings.grade.intensity, 0, 2);
+    gradeUniforms.saturation.value = 1 + (params.saturation - 1) * mix;
+    gradeUniforms.contrast.value = 1 + (params.contrast - 1) * mix;
+    gradeUniforms.temperature.value = params.temperature * mix;
+    gradeUniforms.shadowTint.value.set(...params.shadowTint).multiplyScalar(mix);
+    gradeUniforms.highlightTint.value.set(...params.highlightTint).multiplyScalar(mix);
+    composer.addPass(gradePass);
+  }
+  let volumetricPass: ShaderPass | null = null;
+  let volumetricAspect: { value: number } | null = null;
+  if (settings.volumetric) {
+    volumetricPass = new ShaderPass(VolumetricLightShader);
+    const volumetricUniforms = volumetricPass.uniforms as {
+      intensity: { value: number };
+      decay: { value: number };
+      threshold: { value: number };
+      samples: { value: number };
+      aspect: { value: number };
+      center: { value: THREE.Vector2 };
+    };
+    volumetricUniforms.intensity.value = settings.volumetric.intensity;
+    volumetricUniforms.decay.value = settings.volumetric.decay;
+    volumetricUniforms.threshold.value = settings.volumetric.threshold;
+    volumetricUniforms.samples.value = settings.volumetric.samples;
+    volumetricUniforms.center.value.set(settings.volumetric.center[0], settings.volumetric.center[1]);
+    volumetricUniforms.aspect.value = width / Math.max(1, height);
+    volumetricAspect = volumetricUniforms.aspect;
+    composer.addPass(volumetricPass);
+  }
   const vignetteGrain = new ShaderPass(VignetteGrainShader);
   const uniforms = vignetteGrain.uniforms as {
     intensity: { value: number };
@@ -851,6 +1123,9 @@ function createPostPipeline(
     },
     setSize(nextWidth: number, nextHeight: number) {
       composer.setSize(Math.max(1, nextWidth), Math.max(1, nextHeight));
+      if (volumetricPass && volumetricAspect) {
+        volumetricAspect.value = Math.max(1, nextWidth) / Math.max(1, nextHeight);
+      }
     },
     setPixelRatio(pixelRatio: number) {
       composer.setPixelRatio(pixelRatio);
@@ -900,6 +1175,10 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.loadAsync(options.sceneUrl);
     const environment = readEnvironment(gltf.scene);
+    const activeEnvironment: EnvironmentSettings = {
+      ...environment,
+      ...(environment.post ? { post: { ...environment.post } } : {}),
+    };
     const animation = new AnimationController(gltf.scene, gltf.animations);
     renderer.toneMapping = environment.toneMapping ?? THREE.LinearToneMapping;
     renderer.toneMappingExposure = environment.exposure ?? 1;
@@ -1120,7 +1399,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       postState.pipeline?.dispose();
       postState.pipeline = null;
       if (renderer instanceof THREE.WebGLRenderer) {
-        postState.pipeline = createPostPipeline(renderer, scene, camera, environment, currentQuality);
+        postState.pipeline = createPostPipeline(renderer, scene, camera, activeEnvironment, currentQuality);
         renderer.info.autoReset = postState.pipeline === null;
         if (postState.pipeline) {
           postState.pipeline.setPixelRatio(dpr());
@@ -1389,6 +1668,22 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         applyShadows(scene, nextSettings.shadows);
         rebuildPostPipeline();
         resize();
+      },
+      setPostSettings(post) {
+        if (disposed) return false;
+        if (!(renderer instanceof THREE.WebGLRenderer)) return false;
+        if (post === null) {
+          delete activeEnvironment.post;
+        } else {
+          const normalized = readPostSettings(post);
+          if (normalized) activeEnvironment.post = normalized;
+          else delete activeEnvironment.post;
+        }
+        rebuildPostPipeline();
+        return true;
+      },
+      getPostSettings() {
+        return activeEnvironment.post ?? null;
       },
       applyLighting(update) {
         if (disposed) return;

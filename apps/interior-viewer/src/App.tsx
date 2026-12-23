@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   CameraTimeline,
+  CINEMATIC_FX_PRESET_IDS,
   craneCameraTimeline,
   createExperience,
   DEFAULT_SECTION,
@@ -12,6 +13,7 @@ import {
   normalizeSection,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
+  postSettingsForFxPreset,
   removeCameraKeyframe,
   serializeCameraTimeline,
   setCameraKeyframeEasing,
@@ -20,6 +22,7 @@ import {
   type CameraEasing,
   type BackendPreference,
   type CameraBookmark,
+  type CinematicFxPreset,
   type CameraPose,
   type CameraTimelineSample,
   type CreateExperienceOptions,
@@ -134,6 +137,7 @@ interface XmasStatus {
   lightsOn?: boolean;
   musicOn?: boolean;
   bellsRung?: number;
+  materials?: string[];
   crouch?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
@@ -205,6 +209,8 @@ export function App() {
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
+  const [fxPreset, setFxPreset] = useState<"off" | CinematicFxPreset>("off");
+  const [fxNote, setFxNote] = useState("FX OFF");
   const xmasRef = useRef<ChristmasDemoHandle | null>(null);
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
@@ -253,6 +259,8 @@ export function App() {
     pieRef.current = null;
     setPieState({ status: "idle" });
     (window as GloamingWindow).__gloamingPie = { status: "idle" };
+    setFxPreset("off");
+    setFxNote("FX OFF");
     if (xmasPollRef.current !== null) {
       window.clearInterval(xmasPollRef.current);
       xmasPollRef.current = null;
@@ -532,6 +540,25 @@ export function App() {
     }
     animation.seek(time);
     setClipTime(time);
+  };
+
+  const selectFxPreset = (value: string) => {
+    const instance = experience.current;
+    if (!instance) return;
+    if (value === "off") {
+      instance.setPostSettings(null);
+      setFxPreset("off");
+      setFxNote("FX OFF");
+      return;
+    }
+    const preset = postSettingsForFxPreset(value);
+    if (!preset) return;
+    if (!instance.setPostSettings(preset)) {
+      setFxNote("FX NEEDS WEBGL2 BACKEND");
+      return;
+    }
+    setFxPreset(value as CinematicFxPreset);
+    setFxNote(`FX ${value.toUpperCase()}`);
   };
 
   const startPie = async () => {
@@ -1025,6 +1052,7 @@ export function App() {
       lightsOn: snapshot.lightsOn,
       musicOn: snapshot.musicOn,
       bellsRung: snapshot.bellsRung,
+      materials: snapshot.materials,
       crouch: xmasCrouchRef.current,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
@@ -1295,6 +1323,22 @@ export function App() {
         </section>
 
         <section className="field-group">
+          <div className="field-label"><span>Cinematic FX</span><span className="mono">POST · WEBGL2</span></div>
+          <select
+            className="select"
+            data-testid="fx-preset"
+            value={fxPreset}
+            disabled={!ready}
+            onChange={(event) => selectFxPreset(event.target.value)}
+            aria-label="Cinematic FX preset"
+          >
+            <option value="off">Off</option>
+            {CINEMATIC_FX_PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+          <span className="tool-readout" data-testid="fx-status">{fxNote}</span>
+        </section>
+
+        <section className="field-group">
           <div className="field-label"><span>Physics PIE</span><span className="mono">JOLT WASM</span></div>
           <div className="director-transport">
             <button
@@ -1560,6 +1604,7 @@ export function App() {
                 {xmasState.lightsOn === false ? " · LIGHTS OFF" : ""}
                 {xmasState.musicOn ? " · MUSIC" : ""}
                 {xmasState.bellsRung ? ` · BELLS ${xmasState.bellsRung}` : ""}
+                {` · PBR ${xmasState.materials?.length ?? 0}`}
                 {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
