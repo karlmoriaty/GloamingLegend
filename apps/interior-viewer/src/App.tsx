@@ -3,11 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CameraTimeline,
+  craneCameraTimeline,
   createExperience,
   DEFAULT_SECTION,
+  dollyCameraTimeline,
   normalizeBookmark,
   normalizeSection,
   orbitCameraTimeline,
+  removeCameraKeyframe,
+  upsertCameraKeyframe,
   type BackendPreference,
   type CameraBookmark,
   type CameraPose,
@@ -53,11 +57,32 @@ interface ClipInfo {
 const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
+type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up";
+const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string }> = [
+  { id: "orbit-cw", label: "Orbit +60° · 6s" },
+  { id: "orbit-ccw", label: "Orbit -60° · 6s" },
+  { id: "dolly-in", label: "Dolly in · 6s" },
+  { id: "crane-up", label: "Crane up · 6s" },
+];
 
 function toCameraPose(sample: CameraTimelineSample): CameraPose {
   const pose: CameraPose = { position: sample.position, target: sample.target };
   if (sample.fov !== undefined) pose.fov = sample.fov;
   return pose;
+}
+
+function buildTimelineKeyframes(pose: CameraPose, preset: TimelinePresetId) {
+  switch (preset) {
+    case "orbit-ccw":
+      return orbitCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, sweepDegrees: -TIMELINE_SWEEP_DEGREES, keyframes: TIMELINE_KEYFRAMES });
+    case "dolly-in":
+      return dollyCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, amount: 0.35 });
+    case "crane-up":
+      return craneCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, rise: 0.8 });
+    case "orbit-cw":
+    default:
+      return orbitCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, sweepDegrees: TIMELINE_SWEEP_DEGREES, keyframes: TIMELINE_KEYFRAMES });
+  }
 }
 
 function readBackendPreference(): BackendPreference | undefined {
@@ -137,7 +162,11 @@ export function App() {
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
+  const [timelinePreset, setTimelinePreset] = useState<TimelinePresetId>("orbit-cw");
+  const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const timelineRef = useRef<CameraTimeline | null>(null);
+  const timelineAnchorRef = useRef<CameraPose | null>(null);
+  const timelinePresetRef = useRef<TimelinePresetId>("orbit-cw");
   const timelineRaf = useRef<number | null>(null);
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
@@ -165,9 +194,13 @@ export function App() {
       timelineRaf.current = null;
     }
     timelineRef.current = null;
+    timelineAnchorRef.current = null;
+    timelinePresetRef.current = "orbit-cw";
     setTimelineTime(0);
     setTimelinePlaying(false);
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
+    setTimelinePreset("orbit-cw");
+    setTimelineKeyCount(TIMELINE_KEYFRAMES);
     if (piePollRef.current !== null) {
       window.clearInterval(piePollRef.current);
       piePollRef.current = null;
@@ -222,16 +255,12 @@ export function App() {
         setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
         setClips(instance.animation.listClips());
-        const cameraMove = new CameraTimeline(
-          orbitCameraTimeline(instance.getCameraPose(), {
-            duration: TIMELINE_DURATION_SECONDS,
-            sweepDegrees: TIMELINE_SWEEP_DEGREES,
-            keyframes: TIMELINE_KEYFRAMES,
-          }),
-          { loop: true },
-        );
+        const anchorPose = instance.getCameraPose();
+        timelineAnchorRef.current = anchorPose;
+        const cameraMove = new CameraTimeline(buildTimelineKeyframes(anchorPose, timelinePresetRef.current), { loop: true });
         timelineRef.current = cameraMove;
         setTimelineDuration(cameraMove.duration);
+        setTimelineKeyCount(cameraMove.keyframes.length);
         setTimelineTime(0);
         setTimelinePlaying(false);
         postToHost({
@@ -564,6 +593,63 @@ export function App() {
     applyTimelineSample(timeline.seek(time));
     setTimelineTime(timeline.time);
   };
+  const selectTimelinePreset = (next: TimelinePresetId) => {
+    timelinePresetRef.current = next;
+    setTimelinePreset(next);
+    const instance = experience.current;
+    const anchor = timelineAnchorRef.current;
+    cancelTimelineFrame();
+    setTimelinePlaying(false);
+    if (!instance || !anchor) return;
+    const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop: true });
+    nextTimeline.seek(0);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineTime(0);
+    applyTimelineSample(nextTimeline.sample());
+  };
+  const setTimelineKeyAtCursor = () => {
+    const timeline = timelineRef.current;
+    const instance = experience.current;
+    if (!timeline || !instance) return;
+    let frames;
+    try {
+      frames = upsertCameraKeyframe(timeline.keyframes, timeline.time, instance.getCameraPose());
+    } catch {
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: true });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+  };
+  const removeTimelineKeyAtCursor = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    let frames;
+    try {
+      frames = removeCameraKeyframe(timeline.keyframes, timeline.time);
+    } catch {
+      return;
+    }
+    if (frames.length === timeline.keyframes.length) return;
+    const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: true });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+  };
 
   const captureFrame = () => {
     const dataUrl = experience.current?.captureFrame() ?? null;
@@ -595,6 +681,11 @@ export function App() {
       target: [number, number, number];
       fov?: number;
     }> = [];
+    const animation = instance.animation;
+    const animationClip = activeClip && animation.currentClip === activeClip ? activeClip : null;
+    const animationClipDuration = Math.max(0.01, clips.find((clip) => clip.id === animationClip)?.duration ?? 0.01);
+    const savedAnimation = animationClip ? { time: animation.time, paused: animation.isPaused } : null;
+    const animationFrames: number[] = [];
     try {
       const frameCount = 6;
       const entries: Array<{ name: string; data: Uint8Array }> = [];
@@ -610,6 +701,13 @@ export function App() {
           };
           if (sample.fov !== undefined) frame.fov = sample.fov;
           timelineFrames.push(frame);
+        }
+        if (animationClip) {
+          const progress = index / (frameCount - 1);
+          const clipAt = Math.min(animationClipDuration, animationClipDuration * progress);
+          animation.pause();
+          animation.seek(clipAt);
+          animationFrames.push(Number(clipAt.toFixed(4)));
         }
         const dataUrl = instance.captureFrame();
         if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("capture failed");
@@ -630,10 +728,24 @@ export function App() {
       if (timeline) {
         manifestPayload.cameraTimeline = {
           duration: timeline.duration,
+          preset: timelinePresetRef.current,
           sweepDegrees: TIMELINE_SWEEP_DEGREES,
           loop: timeline.loop,
+          keyframes: timeline.keyframes.map((frame) => {
+            const keyframe: { time: number; position: [number, number, number]; target: [number, number, number]; easing?: string; fov?: number } = {
+              time: frame.time,
+              position: frame.position,
+              target: frame.target,
+              easing: frame.easing ?? "ease-in-out",
+            };
+            if (frame.fov !== undefined) keyframe.fov = frame.fov;
+            return keyframe;
+          }),
           frames: timelineFrames,
         };
+      }
+      if (animationClip) {
+        manifestPayload.animation = { clip: animationClip, frames: animationFrames };
       }
       const manifest = new TextEncoder().encode(`${JSON.stringify(manifestPayload)}\n`);
       entries.push({ name: "sequence.json", data: manifest });
@@ -655,6 +767,10 @@ export function App() {
         instance.setCameraPose(restorePose);
         timeline.seek(restoreTime);
         setTimelineTime(restoreTime);
+      }
+      if (animationClip && savedAnimation) {
+        animation.seek(savedAnimation.time);
+        if (!savedAnimation.paused) animation.resume();
       }
       setSequenceBusy(false);
     }
@@ -839,7 +955,19 @@ export function App() {
             </button>
             <span className="tool-readout" data-testid="sequence-note">{sequenceNote ?? "ZIP SEQUENCE"}</span>
           </div>
-          <div className="field-label"><span>Camera move</span><span className="mono">ORBIT {TIMELINE_SWEEP_DEGREES}° · {TIMELINE_DURATION_SECONDS}s</span></div>
+          <div className="field-label"><span>Camera move</span><span className="mono">KEYS <span data-testid="timeline-key-count">{timelineKeyCount}</span></span></div>
+          <select
+            className="select"
+            data-testid="timeline-preset"
+            value={timelinePreset}
+            disabled={!ready}
+            onChange={(event) => selectTimelinePreset(event.target.value as TimelinePresetId)}
+            aria-label="Camera move preset"
+          >
+            {TIMELINE_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>{preset.label}</option>
+            ))}
+          </select>
           <div className="director-transport">
             <button
               type="button"
@@ -865,6 +993,19 @@ export function App() {
             onChange={(event) => seekTimeline(Number(event.target.value))}
             aria-label="Camera move time"
           />
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-add-key" disabled={!ready} onClick={setTimelineKeyAtCursor}>SET KEY</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-remove-key"
+              disabled={!ready || timelineKeyCount <= 1}
+              onClick={removeTimelineKeyAtCursor}
+            >
+              DEL KEY
+            </button>
+            <span className="tool-readout">AT {timelineTime.toFixed(2)}s</span>
+          </div>
           {clips.length === 0 ? (
             <p className="note" data-testid="clip-empty">NO ANIMATION CLIPS</p>
           ) : (

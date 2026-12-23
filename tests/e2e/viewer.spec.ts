@@ -170,6 +170,44 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   const stoppedPose = await readPose();
   expect(poseDistance(startPose, stoppedPose)).toBeLessThan(0.02);
 
+  // Director presets and keyframe editing: dolly-in, scrub, insert/remove a keyframe, manifest captures preset + keys.
+  await page.getByTestId("timeline-preset").selectOption("dolly-in");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  const dollyStart = await readPose();
+  expect(poseDistance(startPose, dollyStart)).toBeLessThan(0.02);
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  const dollyMid = await readPose();
+  expect(poseDistance(dollyStart, dollyMid)).toBeGreaterThan(0.5);
+  await page.getByTestId("timeline-add-key").click();
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("3");
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  expect(poseDistance(dollyMid, await readPose())).toBeLessThan(0.02);
+  const dollyZipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const dollyZipDownload = await dollyZipPromise;
+  const dollyZipPath = await dollyZipDownload.path();
+  expect(dollyZipPath).toBeTruthy();
+  const dollyZipText = readFileSync(dollyZipPath as string).toString("latin1");
+  expect(dollyZipText).toContain('"preset":"dolly-in"');
+  expect(dollyZipText).toContain('"keyframes":[');
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await page.getByTestId("timeline-remove-key").click();
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  await page.getByTestId("timeline-preset").selectOption("crane-up");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("2");
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await page.getByTestId("timeline-preset").selectOption("orbit-cw");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("3");
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  expect(poseDistance(startPose, await readPose())).toBeLessThan(0.02);
+
   // Physics PIE: live Jolt WASM world steps in real time, burst/zero-G commands apply, stop cleans up meshes.
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
