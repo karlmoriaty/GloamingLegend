@@ -16,7 +16,11 @@ export default defineConfig({
       { find: /^three\/addons\/(.*)$/, replacement: fileURLToPath(new URL("../../node_modules/three/examples/jsm/$1", import.meta.url)) },
       { find: /^three\/examples\/(.*)$/, replacement: fileURLToPath(new URL("../../node_modules/three/examples/$1", import.meta.url)) },
       {
-        find: "@gloaminglegend/runtime",
+        find: /^@gloaminglegend\/runtime\/physics-wasm$/,
+        replacement: fileURLToPath(new URL("../../packages/runtime/src/physics-wasm.ts", import.meta.url)),
+      },
+      {
+        find: /^@gloaminglegend\/runtime$/,
         replacement: fileURLToPath(new URL("../../packages/runtime/src/index.ts", import.meta.url)),
       },
     ],

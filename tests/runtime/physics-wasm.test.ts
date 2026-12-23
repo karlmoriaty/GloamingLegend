@@ -1,7 +1,14 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { runReplayWasm, type WasmReplayCommand, type WasmReplayDefinition } from "../../packages/runtime/src/physics-wasm";
+import {
+  createPhysicsSession,
+  runReplayWasm,
+  type WasmPhysicsSession,
+  type WasmReplayCommand,
+  type WasmReplayDefinition,
+  type WasmTriggerEvent,
+} from "../../packages/runtime/src/physics-wasm";
 
 describe("Jolt WASM replay runtime", () => {
   it("drops a sphere onto a ground plane deterministically", async () => {
@@ -180,5 +187,105 @@ describe("Jolt WASM replay runtime", () => {
         commands: [{ step: 0, kind: "addPointConstraint", body: 0, bodyB: 1, value: { x: 0, y: 0, z: 0 }, pointB: { x: 0, y: 0, z: 0 }, springFrequency: 3, springDamping: 0.5 }],
       }),
     ).rejects.toThrow(/does not support springFrequency/);
+  });
+});
+
+describe("Jolt WASM live physics session", () => {
+  it("steps a persistent world, reports incremental bodies and cleans up on dispose", async () => {
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 2, z: 0 } },
+      ],
+    });
+    expect(session.version).toBe(1);
+    expect(session.bodyCount).toBe(2);
+    expect(session.deltaSeconds).toBeCloseTo(1 / 60, 8);
+    expect(session.stepIndex).toBe(0);
+    const initial = session.bodies();
+    expect(initial[1]!.position.y).toBeCloseTo(2, 5);
+    let last = session.step();
+    for (let index = 1; index < 120; index += 1) last = session.step();
+    expect(session.stepIndex).toBe(120);
+    expect(last.step).toBe(119);
+    expect(last.bodies[1]!.position.y).toBeGreaterThan(0.42);
+    expect(last.bodies[1]!.position.y).toBeLessThan(0.65);
+    expect(last.bodies[1]!.linearVelocity.y).toBeLessThan(1);
+    expect(initial[1]!.position.y).toBeCloseTo(2, 5);
+    session.dispose();
+    expect(session.bodies()).toEqual([]);
+    expect(() => session.step()).toThrow(/disposed/);
+  });
+
+  it("drains trigger events with completed step indices while stepping live", async () => {
+    const session: WasmPhysicsSession = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "box", motion: "static", params: [1, 1, 1], position: { x: 0, y: 3, z: 0 }, trigger: true },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 6, z: 0 } },
+      ],
+    });
+    const events: WasmTriggerEvent[] = [];
+    for (let index = 0; index < 90; index += 1) {
+      const result = session.step();
+      expect(result.step).toBe(index);
+      events.push(...result.triggerEvents);
+    }
+    expect(events.some((event) => event.type === "enter" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
+    expect(events.some((event) => event.type === "exit" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
+    for (const event of events) {
+      expect(event.step).toBeGreaterThanOrEqual(0);
+      expect(event.step).toBeLessThan(90);
+    }
+    session.dispose();
+  });
+
+  it("applies live commands, validates world definitions and rejects unsupported live constraints", async () => {
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 5, z: 0 } },
+      ],
+    });
+    session.applyCommand({ step: 0, kind: "applyImpulse", body: 1, value: { x: 0, y: 4000, z: 0 } });
+    for (let index = 0; index < 12; index += 1) session.step();
+    expect(session.bodies()[1]!.position.y).toBeGreaterThan(5.5);
+    session.applyCommand({ step: 0, kind: "setGravity", value: { x: 0, y: 0, z: 0 } });
+    session.applyCommand({ step: 0, kind: "setVelocity", body: 1, value: { x: 0, y: 0, z: 0 } });
+    const floatingY = session.bodies()[1]!.position.y;
+    for (let index = 0; index < 10; index += 1) session.step();
+    expect(session.bodies()[1]!.position.y).toBeCloseTo(floatingY, 1);
+    session.applyCommand({ step: 0, kind: "applyTorque", body: 1, value: { x: 0, y: 0, z: 2 } });
+    session.step();
+    expect(Math.hypot(
+      session.bodies()[1]!.linearVelocity.x,
+      session.bodies()[1]!.linearVelocity.y,
+      session.bodies()[1]!.linearVelocity.z,
+    )).toBeLessThan(1);
+    expect(() => session.applyCommand({
+      step: 0,
+      kind: "addPointConstraint",
+      body: 0,
+      bodyB: 1,
+      value: { x: 0, y: 5, z: 0 },
+      pointB: { x: 0, y: 5, z: 0 },
+    })).toThrow(/does not support constraint/);
+    session.applyCommand({ step: 0, kind: "removeBody", body: 1 });
+    expect(session.step().bodies[1]!.removed).toBe(true);
+    expect(() => session.applyCommand({ step: 0, kind: "setVelocity", body: 1, value: { x: 0, y: 0, z: 0 } })).toThrow(/removed body/);
+    session.dispose();
+    await expect(createPhysicsSession({ bodies: [] })).rejects.toThrow(/non-empty 'bodies'/);
+    await expect(createPhysicsSession({
+      fixedDeltaSeconds: 0.5,
+      bodies: [{ shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 1, z: 0 } }],
+    })).rejects.toThrow(/fixedDeltaSeconds/);
+    const asymmetric = new Array<number>(32).fill(0xffffffff);
+    asymmetric[0] = 0;
+    await expect(createPhysicsSession({
+      collisionMatrix: asymmetric,
+      bodies: [{ shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 1, z: 0 } }],
+    })).rejects.toThrow(/symmetric/);
   });
 });

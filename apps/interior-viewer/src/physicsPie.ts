@@ -1,0 +1,241 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Self-contained Physics PIE overlay for the interior viewer: a small deterministic pile of boxes and spheres is
+ * simulated in real time by the Jolt WebAssembly build and rendered as ordinary three.js meshes in the live scene.
+ */
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  SphereGeometry,
+  type Scene,
+} from "@gloaminglegend/runtime";
+import {
+  createPhysicsSession,
+  type WasmBodyState,
+  type WasmReplayBody,
+  type WasmPhysicsSession,
+} from "@gloaminglegend/runtime/physics-wasm";
+
+const FIXED_DELTA = 1 / 60;
+const GRAVITY_Y = -9.81;
+const MAX_STEPS_PER_FRAME = 6;
+const ROOT_NAME = "gloaming-pie-root";
+
+export interface PhysicsPieSnapshot {
+  active: boolean;
+  bodyCount: number;
+  stepIndex: number;
+  elapsedSeconds: number;
+  zeroGravity: boolean;
+}
+
+export interface PhysicsPieHandle {
+  snapshot(): PhysicsPieSnapshot;
+  burst(): void;
+  setZeroGravity(enabled: boolean): void;
+  dispose(): void;
+}
+
+interface PieItem {
+  kind: "ground" | "box" | "sphere";
+  color: number;
+  body: WasmReplayBody;
+}
+
+function createLayout(): PieItem[] {
+  let seed = 0x5eed1234;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const items: PieItem[] = [
+    {
+      kind: "ground",
+      color: 0x3a3f45,
+      body: { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 }, friction: 0.65, restitution: 0.15 },
+    },
+  ];
+  const palette = [0xd9534f, 0xf0ad4e, 0x5cb85c, 0x5bc0de, 0xf5efe0];
+  for (let index = 0; index < 12; index += 1) {
+    const radius = Number((0.11 + Math.floor(random() * 4) * 0.015).toFixed(3));
+    const angle = index * 0.93 + random() * 0.4;
+    const ring = 0.12 + random() * 0.72;
+    items.push({
+      kind: "sphere",
+      color: palette[index % palette.length]!,
+      body: {
+        shape: "sphere",
+        motion: "dynamic",
+        params: [radius],
+        position: {
+          x: Number((Math.cos(angle) * ring).toFixed(3)),
+          y: Number((2.15 + index * 0.14 + random() * 0.18).toFixed(3)),
+          z: Number((Math.sin(angle) * ring).toFixed(3)),
+        },
+        friction: 0.42,
+        restitution: 0.36,
+        linearDamping: 0.05,
+        angularDamping: 0.1,
+      },
+    });
+  }
+  for (let index = 0; index < 6; index += 1) {
+    const half = Number((0.12 + random() * 0.06).toFixed(3));
+    items.push({
+      kind: "box",
+      color: [0xb43c3c, 0x2e7d5b, 0xd7a83e][index % 3]!,
+      body: {
+        shape: "box",
+        motion: "dynamic",
+        params: [half, half, half],
+        position: {
+          x: Number(((random() - 0.5) * 1.45).toFixed(3)),
+          y: Number((4.05 + index * 0.2 + random() * 0.16).toFixed(3)),
+          z: Number(((random() - 0.5) * 1.2).toFixed(3)),
+        },
+        friction: 0.48,
+        restitution: 0.28,
+        linearDamping: 0.05,
+        angularDamping: 0.12,
+      },
+    });
+  }
+  return items;
+}
+
+function applyState(mesh: Mesh, state: WasmBodyState): void {
+  mesh.position.set(state.position.x, state.position.y, state.position.z);
+  mesh.quaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
+  mesh.visible = !state.removed;
+}
+
+/**
+ * Builds the live Jolt WASM session plus matching three.js meshes, starts a fixed-step requestAnimationFrame loop
+ * and returns a handle. `dispose()` stops stepping, removes/disposes meshes and destroys the WASM world.
+ */
+export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> {
+  const items = createLayout();
+  const session: WasmPhysicsSession = await createPhysicsSession({
+    fixedDeltaSeconds: FIXED_DELTA,
+    gravity: { x: 0, y: GRAVITY_Y, z: 0 },
+    solver: { velocitySteps: 12 },
+    bodies: items.map((item) => item.body),
+  });
+
+  const group = new Group();
+  group.name = ROOT_NAME;
+  const meshes: Array<Mesh | null> = [];
+  const initialStates = session.bodies();
+  items.forEach((item, index) => {
+    if (item.kind === "ground") {
+      meshes.push(null);
+      return;
+    }
+    let geometry: BoxGeometry | SphereGeometry;
+    if (item.kind === "box") {
+      geometry = new BoxGeometry(item.body.params[0]! * 2, item.body.params[1]! * 2, item.body.params[2]! * 2);
+    } else {
+      geometry = new SphereGeometry(item.body.params[0]!, 16, 12);
+    }
+    const material = new MeshStandardMaterial({
+      color: item.color,
+      roughness: item.kind === "box" ? 0.48 : 0.36,
+      metalness: item.kind === "box" ? 0.22 : 0.05,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.name = `pie-body-${index}`;
+    const state = initialStates[index];
+    if (state) applyState(mesh, state);
+    group.add(mesh);
+    meshes.push(mesh);
+  });
+  scene.add(group);
+
+  let latest: WasmBodyState[] = initialStates;
+  let stepIndex = 0;
+  let elapsedSeconds = 0;
+  let zeroGravity = false;
+  let disposed = false;
+  let accumulator = 0;
+  let last = performance.now();
+  let raf: number | null = null;
+
+  const applyBodies = (states: WasmBodyState[]) => {
+    for (let index = 1; index < meshes.length; index += 1) {
+      const mesh = meshes[index];
+      const state = states[index];
+      if (mesh && state) applyState(mesh, state);
+    }
+  };
+
+  const frame = (now: number) => {
+    if (disposed) return;
+    const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    accumulator += delta;
+    let stepped = 0;
+    while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
+      try {
+        const result = session.step();
+        latest = result.bodies;
+        stepIndex = result.step + 1;
+        elapsedSeconds = stepIndex * FIXED_DELTA;
+        applyBodies(latest);
+      } catch {
+        break;
+      }
+      accumulator -= FIXED_DELTA;
+      stepped += 1;
+    }
+    if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
+    raf = window.requestAnimationFrame(frame);
+  };
+  raf = window.requestAnimationFrame(frame);
+
+  return {
+    snapshot() {
+      return { active: !disposed, bodyCount: items.length, stepIndex, elapsedSeconds, zeroGravity };
+    },
+    burst() {
+      if (disposed) return;
+      for (let index = 1; index < items.length; index += 1) {
+        const angle = index * 2.399963;
+        const horizontal = 2.2 + (index % 4) * 0.5;
+        const upward = 3.3 + (index % 5) * 0.42;
+        session.applyCommand({
+          step: 0,
+          kind: "setVelocity",
+          body: index,
+          value: { x: Math.cos(angle) * horizontal, y: upward, z: Math.sin(angle) * horizontal },
+        });
+      }
+    },
+    setZeroGravity(enabled: boolean) {
+      if (disposed) return;
+      zeroGravity = enabled === true;
+      session.applyCommand({
+        step: 0,
+        kind: "setGravity",
+        value: { x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 },
+      });
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (raf !== null) window.cancelAnimationFrame(raf);
+      raf = null;
+      scene.remove(group);
+      group.traverse((object) => {
+        if (object instanceof Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) material.dispose();
+        }
+      });
+      session.dispose();
+    },
+  };
+}
