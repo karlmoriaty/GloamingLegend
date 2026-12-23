@@ -15,13 +15,17 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./physics-wasm": {
+      "types": "./dist/physics-wasm.d.ts",
+      "import": "./dist/physics-wasm.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json && node scripts/copy-wasm.mjs"
   },
   "peerDependencies": {
     "three": "^0.180.0"
