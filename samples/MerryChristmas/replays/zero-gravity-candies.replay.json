@@ -1,0 +1,590 @@
+{
+  "version": 1,
+  "fixedDeltaSeconds": 0.016666666666666666,
+  "steps": 90,
+  "gravity": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "bodies": [
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -1.0499999999999998,
+        "y": 1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -0.35,
+        "y": 1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 0.35,
+        "y": 1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 1.0499999999999998,
+        "y": 1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -1.0499999999999998,
+        "y": 1.55,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -0.35,
+        "y": 1.55,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 0.35,
+        "y": 1.55,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 1.0499999999999998,
+        "y": 1.55,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -1.0499999999999998,
+        "y": 2.1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -0.35,
+        "y": 2.1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 0.35,
+        "y": 2.1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 1.0499999999999998,
+        "y": 2.1,
+        "z": -0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -1.0499999999999998,
+        "y": 2.6500000000000004,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": -0.35,
+        "y": 2.6500000000000004,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 0.35,
+        "y": 2.6500000000000004,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    },
+    {
+      "shape": "sphere",
+      "motion": "dynamic",
+      "params": [
+        0.12
+      ],
+      "position": {
+        "x": 1.0499999999999998,
+        "y": 2.6500000000000004,
+        "z": 0.55
+      },
+      "friction": 0.25,
+      "restitution": 0.7,
+      "linearDamping": 0,
+      "angularDamping": 0
+    }
+  ],
+  "commands": [
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 0,
+      "value": {
+        "x": 0.9,
+        "y": 0.35,
+        "z": 0
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 0,
+      "value": {
+        "x": 0.8,
+        "y": 0,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 1,
+      "value": {
+        "x": 0.24074894576212863,
+        "y": 0.55,
+        "z": 0.8672023668754737
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 1,
+      "value": {
+        "x": 0.8,
+        "y": 0.3,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 2,
+      "value": {
+        "x": -0.7711998780320526,
+        "y": 0.75,
+        "z": 0.46395123463931776
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 2,
+      "value": {
+        "x": 0.8,
+        "y": 0.6,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 3,
+      "value": {
+        "x": -0.6533390737801259,
+        "y": 0.35,
+        "z": -0.6189895432655768
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 3,
+      "value": {
+        "x": 0.8,
+        "y": 0.8999999999999999,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 4,
+      "value": {
+        "x": 0.4216650041703394,
+        "y": 0.55,
+        "z": -0.7951091901481379
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 4,
+      "value": {
+        "x": 0.8,
+        "y": 1.2,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 5,
+      "value": {
+        "x": 0.8789288631552211,
+        "y": 0.75,
+        "z": 0.19360798927903397
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 5,
+      "value": {
+        "x": 0.8,
+        "y": 0,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 6,
+      "value": {
+        "x": 0.04855987850638398,
+        "y": 0.35,
+        "z": 0.8986890108371445
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 6,
+      "value": {
+        "x": 0.8,
+        "y": 0.3,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 7,
+      "value": {
+        "x": -0.8529494419180007,
+        "y": 0.55,
+        "z": 0.2871885261144169
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 7,
+      "value": {
+        "x": 0.8,
+        "y": 0.6,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 8,
+      "value": {
+        "x": -0.504885831684506,
+        "y": 0.75,
+        "z": -0.7450438221770883
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 8,
+      "value": {
+        "x": 0.8,
+        "y": 0.8999999999999999,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 9,
+      "value": {
+        "x": 0.5828367047884896,
+        "y": 0.35,
+        "z": -0.685785225527129
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 9,
+      "value": {
+        "x": 0.8,
+        "y": 1.2,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 10,
+      "value": {
+        "x": 0.8167021033051766,
+        "y": 0.55,
+        "z": 0.37815033314397684
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 10,
+      "value": {
+        "x": 0.8,
+        "y": 0,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 11,
+      "value": {
+        "x": -0.14590299284974645,
+        "y": 0.75,
+        "z": 0.888094767847152
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 11,
+      "value": {
+        "x": 0.8,
+        "y": 0.3,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 12,
+      "value": {
+        "x": -0.8947598626654338,
+        "y": 0.35,
+        "z": 0.09697828706949807
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 12,
+      "value": {
+        "x": 0.8,
+        "y": 0.6,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 13,
+      "value": {
+        "x": -0.3327914374768528,
+        "y": 0.55,
+        "z": -0.8362116114609328
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 13,
+      "value": {
+        "x": 0.8,
+        "y": 0.8999999999999999,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 14,
+      "value": {
+        "x": 0.7167172232627308,
+        "y": 0.75,
+        "z": -0.5443495401656557
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 14,
+      "value": {
+        "x": 0.8,
+        "y": 1.2,
+        "z": -0.6
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setVelocity",
+      "body": 15,
+      "value": {
+        "x": 0.7162334728325497,
+        "y": 0.35,
+        "z": 0.5449858827476409
+      }
+    },
+    {
+      "step": 0,
+      "kind": "setAngularVelocity",
+      "body": 15,
+      "value": {
+        "x": 0.8,
+        "y": 0,
+        "z": -0.6
+      }
+    }
+  ]
+}
