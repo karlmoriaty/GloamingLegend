@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { parsePly, parseSpz, SplatError } from "./splat-import.mjs";
+import { evaluateSplatBudget, parsePly, parseSpz, SPLAT_BUDGET_PROFILES, SplatError } from "./splat-import.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const work = join(root, "artifacts/m12/splat-tests");
@@ -98,6 +98,74 @@ test("parses gzip SPZ header and rejects corrupt input", () => {
   const wrongMagic = Buffer.alloc(16);
   wrongMagic.write("NOPE", 0, "ascii");
   assert.throws(() => parseSpz(gzipSync(wrongMagic)), (error) => error instanceof SplatError && error.code === "SPL1002");
+});
+
+test("evaluates splat budgets against D28 profiles", () => {
+  assert.deepEqual(SPLAT_BUDGET_PROFILES.low, { maxGaussians: 150_000, maxRuntimeMiB: 32 });
+  assert.deepEqual(SPLAT_BUDGET_PROFILES.interactive, { maxGaussians: 500_000, maxRuntimeMiB: 128 });
+  assert.deepEqual(SPLAT_BUDGET_PROFILES.cinematic, { maxGaussians: 2_000_000, maxRuntimeMiB: 512 });
+  const small = { gaussianCount: 48, runtimeAttributes: { estimatedBytes: 48 * 4 * 14 } };
+  const pass = evaluateSplatBudget(small, "low");
+  assert.equal(pass.status, "pass");
+  assert.equal(pass.gaussianCount, 48);
+  assert.equal(pass.runtimeBytes, 2688);
+  assert.equal(pass.checks.length, 2);
+  assert.ok(pass.checks.every((check) => check.status === "pass"));
+
+  const heavy = { gaussianCount: 160_000, runtimeAttributes: { estimatedBytes: 160_000 * 4 * 14 } };
+  const low = evaluateSplatBudget(heavy, "low");
+  assert.equal(low.status, "fail");
+  assert.equal(low.checks.find((check) => check.metric === "gaussianCount").status, "fail");
+  assert.equal(low.checks.find((check) => check.metric === "runtimeMib").status, "pass");
+  assert.equal(evaluateSplatBudget(heavy, "interactive").status, "pass");
+
+  const memoryHeavy = { gaussianCount: 1000, runtimeAttributes: { estimatedBytes: 40 * 1024 * 1024 } };
+  const lowMemory = evaluateSplatBudget(memoryHeavy, "low");
+  assert.equal(lowMemory.status, "fail");
+  assert.equal(lowMemory.checks.find((check) => check.metric === "gaussianCount").status, "pass");
+  assert.equal(lowMemory.checks.find((check) => check.metric === "runtimeMib").status, "fail");
+  assert.equal(evaluateSplatBudget({ gaussianCount: 1, runtimeAttributes: { estimatedBytes: 600 * 1024 * 1024 } }, "cinematic").status, "fail");
+  assert.throws(
+    () => evaluateSplatBudget(small, "ultra"),
+    (error) => error instanceof SplatError && error.code === "SPL1001" && /Unknown splat budget profile/.test(error.message),
+  );
+});
+
+test("CLI enforces splat budget profiles and reports SPL1003 failures", () => {
+  mkdirSync(work, { recursive: true });
+  const plyPath = join(work, "budget.ply");
+  const bigSpzPath = join(work, "budget-big.spz");
+  writeFileSync(plyPath, binaryPly(3));
+  const raw = Buffer.alloc(16);
+  raw.write("NGSP", 0, "ascii");
+  raw.writeUInt32LE(2, 4);
+  raw.writeUInt32LE(160_000, 8);
+  writeFileSync(bigSpzPath, gzipSync(raw));
+
+  const pass = spawnSync(process.execPath, ["tools/splat-import.mjs", plyPath, "--json", "--budget-profile", "low"], { cwd: root, encoding: "utf8" });
+  assert.equal(pass.status, 0, pass.stderr);
+  const parsedPass = JSON.parse(pass.stdout);
+  assert.equal(parsedPass.budget.profile, "low");
+  assert.equal(parsedPass.budget.status, "pass");
+  assert.equal(parsedPass.budget.checks.length, 2);
+  const textPass = spawnSync(process.execPath, ["tools/splat-import.mjs", plyPath, "--budget-profile", "low"], { cwd: root, encoding: "utf8" });
+  assert.equal(textPass.status, 0, textPass.stderr);
+  assert.match(textPass.stdout, /budget=pass\(low\)/);
+
+  const fail = spawnSync(process.execPath, ["tools/splat-import.mjs", bigSpzPath, "--json", "--budget-profile", "low"], { cwd: root, encoding: "utf8" });
+  assert.equal(fail.status, 1);
+  assert.match(fail.stderr, /SPL1003/);
+  assert.match(fail.stderr, /gaussianCount 160000 > 150000/);
+  const parsedFail = JSON.parse(fail.stdout);
+  assert.equal(parsedFail.gaussianCount, 160_000);
+  assert.equal(parsedFail.budget.status, "fail");
+
+  const missingValue = spawnSync(process.execPath, ["tools/splat-import.mjs", plyPath, "--budget-profile"], { cwd: root, encoding: "utf8" });
+  assert.equal(missingValue.status, 1);
+  assert.match(missingValue.stderr, /--budget-profile requires/);
+  const unknown = spawnSync(process.execPath, ["tools/splat-import.mjs", plyPath, "--budget-profile", "ultra"], { cwd: root, encoding: "utf8" });
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /Unknown splat budget profile/);
 });
 
 test("CLI prints summary JSON, writes output and reports SPL errors", () => {
