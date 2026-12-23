@@ -74,14 +74,18 @@ export interface WasmReplayCommand {
   angularLimits?: WasmAxisLimit[];
 }
 
-export interface WasmReplayDefinition {
-  version?: number;
+/** Static world setup shared by deterministic replays and live interactive physics sessions. */
+export interface WasmPhysicsWorldDefinition {
   fixedDeltaSeconds?: number;
-  steps: number;
   gravity?: WasmVec3;
   collisionMatrix?: number[] | null;
   solver?: Partial<WasmSolverSettings> | null;
   bodies: WasmReplayBody[];
+}
+
+export interface WasmReplayDefinition extends WasmPhysicsWorldDefinition {
+  version?: number;
+  steps: number;
   commands?: WasmReplayCommand[];
 }
 
@@ -108,6 +112,30 @@ export interface WasmReplayResult {
   bodies: WasmBodyState[];
   triggerEvents: WasmTriggerEvent[];
   deterministic: boolean;
+}
+
+export interface WasmPhysicsStepResult {
+  /** Zero-based index of the step that was just executed. */
+  step: number;
+  bodies: WasmBodyState[];
+  triggerEvents: WasmTriggerEvent[];
+}
+
+/**
+ * Live Jolt WASM world for interactive stepping (viewer PIE / gameplay). Unlike `runReplayWasm` the world stays alive
+ * between steps; callers apply impulses/velocity/gravity with `applyCommand` and advance with `step()`.
+ */
+export interface WasmPhysicsSession {
+  readonly version: number;
+  readonly deltaSeconds: number;
+  /** Number of completed steps. */
+  readonly stepIndex: number;
+  readonly bodyCount: number;
+  step(): WasmPhysicsStepResult;
+  bodies(): WasmBodyState[];
+  /** Applies immediate commands (`setGravity`, `setVelocity`, `applyImpulse`, `setAngularVelocity`, `applyTorque`, `moveKinematic`, `removeBody`). */
+  applyCommand(command: WasmReplayCommand): void;
+  dispose(): void;
 }
 
 const SHAPE_CODES: Record<WasmShape, number> = { box: 0, sphere: 1, capsule: 2, plane: 3 };
@@ -595,4 +623,279 @@ export async function runReplayWasm(input: string | WasmReplayDefinition): Promi
     triggerEvents: first.triggerEvents,
     deterministic: true,
   };
+}
+
+function validateWorldSetup(definition: WasmPhysicsWorldDefinition): { delta: number; gravity: WasmVec3 } {
+  const delta = definition.fixedDeltaSeconds ?? 1 / 60;
+  if (!isFiniteNumber(delta) || delta <= 0 || delta > 0.25) throw new Error("Physics fixedDeltaSeconds must be within (0, 0.25].");
+  const gravity = definition.gravity ?? { x: 0, y: -9.81, z: 0 };
+  if (!isFiniteVec(gravity)) throw new Error("Physics gravity must be finite.");
+  if (!Array.isArray(definition.bodies) || definition.bodies.length === 0) throw new Error("Physics requires a non-empty 'bodies' array.");
+  return { delta, gravity };
+}
+
+function validateCollisionMatrix(value: number[] | null | undefined): number[][] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.length !== 32) throw new Error("Replay collisionMatrix must contain 32 unsigned 32-bit integers.");
+  for (let index = 0; index < 32; index += 1) {
+    const mask = value[index];
+    if (mask === undefined || !Number.isInteger(mask) || mask < 0 || mask > 0xffffffff) {
+      throw new Error(`Replay collisionMatrix[${index}] must be an unsigned 32-bit integer.`);
+    }
+  }
+  for (let layerA = 0; layerA < 32; layerA += 1) {
+    for (let layerB = layerA + 1; layerB < 32; layerB += 1) {
+      const allowedAB = ((value[layerA]! >>> layerB) & 1) !== 0;
+      const allowedBA = ((value[layerB]! >>> layerA) & 1) !== 0;
+      if (allowedAB !== allowedBA) throw new Error(`Replay collisionMatrix must be symmetric (layers ${layerA} and ${layerB}).`);
+    }
+  }
+  const pairs: number[][] = [];
+  for (let layerA = 0; layerA < 32; layerA += 1) {
+    for (let layerB = layerA; layerB < 32; layerB += 1) {
+      pairs.push([layerA, layerB, ((value[layerA]! >>> layerB) & 1) !== 0 ? 1 : 0]);
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Creates a live Jolt WASM world from a static world definition (bodies, damping, collision layers/matrix, solver,
+ * gravity and fixed delta). The world persists across `step()` calls; dispose it explicitly when leaving PIE.
+ */
+export async function createPhysicsSession(definition: WasmPhysicsWorldDefinition): Promise<WasmPhysicsSession> {
+  const { delta, gravity } = validateWorldSetup(definition);
+  const collisionPairs = validateCollisionMatrix(definition.collisionMatrix);
+  const module = await loadPhysicsWasm();
+  const world = module._gj_world_create(gravity.x, gravity.y, gravity.z);
+  if (world === 0) throw new Error(`Jolt WASM world creation failed: ${lastError(module)}`);
+
+  const allocations: number[] = [];
+  const allocate = (values: readonly number[]): number => {
+    const pointer = allocFloats(module, values);
+    allocations.push(pointer);
+    return pointer;
+  };
+  let disposed = false;
+  let stepIndex = 0;
+
+  try {
+    if (definition.solver) {
+      const solver: WasmSolverSettings = { ...DEFAULT_SOLVER, ...definition.solver };
+      const applied = module._gj_world_set_solver_settings(
+        world,
+        solver.velocitySteps,
+        solver.positionSteps,
+        solver.baumgarte,
+        solver.speculativeContactDistance,
+        solver.penetrationSlop,
+        solver.minVelocityForRestitution,
+        solver.timeBeforeSleep,
+        solver.pointVelocitySleepThreshold,
+      );
+      if (applied !== 1) throw new Error(`Jolt WASM solver settings rejected: ${lastError(module)}`);
+    }
+    if (collisionPairs) {
+      if (module._gj_world_reset_collision_groups(world) !== 1) throw new Error(`Jolt WASM collision reset failed: ${lastError(module)}`);
+      for (const [layerA, layerB, collide] of collisionPairs) {
+        if (module._gj_world_set_collision_group(world, layerA!, layerB!, collide!) !== 1) {
+          throw new Error(`Jolt WASM collision group failed: ${lastError(module)}`);
+        }
+      }
+    }
+
+    const bodyIds: number[] = [];
+    const indexByBodyId = new Map<number, number>();
+    const removed: boolean[] = [];
+    const states: Array<WasmBodyState | undefined> = [];
+    for (let index = 0; index < definition.bodies.length; index += 1) {
+      const body = definition.bodies[index]!;
+      const shapeCode = SHAPE_CODES[body.shape];
+      const motionCode = MOTION_CODES[body.motion];
+      if (shapeCode === undefined) throw new Error(`Unknown replay body shape '${String(body.shape)}'.`);
+      if (motionCode === undefined) throw new Error(`Unknown replay body motion '${String(body.motion)}'.`);
+      if (!Array.isArray(body.params) || !body.params.every(isFiniteNumber)) throw new Error(`Replay body ${index} params must be finite numbers.`);
+      if (!isFiniteVec(body.position)) throw new Error(`Replay body ${index} position must be finite.`);
+      if (body.trigger === true && body.shape === "plane") throw new Error("Plane bodies cannot be triggers.");
+      const bodyId = module._gj_world_add_body(
+        world,
+        shapeCode,
+        allocate(body.params),
+        motionCode,
+        allocate([body.position.x, body.position.y, body.position.z, 0]),
+        allocate(readRotation(body.rotation)),
+        body.friction ?? 0.5,
+        body.restitution ?? 0,
+        body.collisionLayer ?? 0,
+        body.trigger === true ? 1 : 0,
+      );
+      if (bodyId < 1) throw new Error(`Jolt WASM body creation failed for body ${index}: ${lastError(module)}`);
+      if (motionCode !== 0) {
+        const dampingApplied = module._gj_world_set_body_damping(world, bodyId, body.linearDamping ?? 0.05, body.angularDamping ?? 0.05);
+        if (dampingApplied !== 1) throw new Error(`Jolt WASM damping update failed for body ${index}: ${lastError(module)}`);
+      }
+      bodyIds.push(bodyId);
+      indexByBodyId.set(bodyId, index);
+      removed.push(false);
+    }
+
+    const positionScratch = allocate([0, 0, 0, 0]);
+    const rotationScratch = allocate([0, 0, 0, 1]);
+    const velocityScratch = allocate([0, 0, 0, 0]);
+    const movePositionScratch = allocate([0, 0, 0, 0]);
+    const moveRotationScratch = allocate([0, 0, 0, 1]);
+    const eventTypes = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
+    const eventBodyA = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
+    const eventBodyB = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
+
+    const snapshot = (): WasmBodyState[] => {
+      for (let index = 0; index < bodyIds.length; index += 1) {
+        if (removed[index] === true) continue;
+        const bodyId = bodyIds[index]!;
+        if (module._gj_world_get_transform(world, bodyId, positionScratch, rotationScratch) !== 1) continue;
+        module._gj_world_get_linear_velocity(world, bodyId, velocityScratch);
+        const heap = module.HEAPF32;
+        const positionBase = positionScratch >>> 2;
+        const rotationBase = rotationScratch >>> 2;
+        const velocityBase = velocityScratch >>> 2;
+        states[index] = {
+          index,
+          position: { x: heap[positionBase] ?? 0, y: heap[positionBase + 1] ?? 0, z: heap[positionBase + 2] ?? 0 },
+          rotation: { x: heap[rotationBase] ?? 0, y: heap[rotationBase + 1] ?? 0, z: heap[rotationBase + 2] ?? 0, w: heap[rotationBase + 3] ?? 1 },
+          linearVelocity: { x: heap[velocityBase] ?? 0, y: heap[velocityBase + 1] ?? 0, z: heap[velocityBase + 2] ?? 0 },
+          active: module._gj_world_is_active(world, bodyId) === 1,
+          removed: false,
+        };
+      }
+      return states.map((state, index) => state ?? {
+        index,
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        linearVelocity: { x: 0, y: 0, z: 0 },
+        active: false,
+        removed: removed[index] === true,
+      });
+    };
+
+    snapshot();
+    const drainTriggers = (): WasmTriggerEvent[] => {
+      const events: WasmTriggerEvent[] = [];
+      for (;;) {
+        const count = module._gj_world_get_trigger_events(world, eventTypes, eventBodyA, eventBodyB, MAX_EVENTS_PER_STEP);
+        if (count <= 0) break;
+        const intHeap = module.HEAP32;
+        const typeBase = eventTypes >>> 2;
+        const aBase = eventBodyA >>> 2;
+        const bBase = eventBodyB >>> 2;
+        for (let eventIndex = 0; eventIndex < count; eventIndex += 1) {
+          const indexA = indexByBodyId.get(intHeap[aBase + eventIndex] ?? 0);
+          const indexB = indexByBodyId.get(intHeap[bBase + eventIndex] ?? 0);
+          if (indexA !== undefined && indexB !== undefined) {
+            events.push({ step: stepIndex, type: (intHeap[typeBase + eventIndex] ?? 0) === 0 ? "enter" : "exit", bodyA: indexA, bodyB: indexB });
+          }
+        }
+        if (count < MAX_EVENTS_PER_STEP) break;
+      }
+      return events;
+    };
+
+    const applyCommand = (command: WasmReplayCommand): void => {
+      if (disposed) throw new Error("Cannot apply a command to a disposed physics session.");
+      if (command.kind === "setGravity") {
+        if (!isFiniteVec(command.value)) throw new Error("setGravity requires a finite value.");
+        module._gj_world_set_gravity(world, command.value.x, command.value.y, command.value.z);
+        return;
+      }
+      if (
+        command.kind === "addDistanceConstraint"
+        || command.kind === "addPointConstraint"
+        || command.kind === "addHingeConstraint"
+        || command.kind === "addSliderConstraint"
+        || command.kind === "addSixDofConstraint"
+      ) {
+        throw new Error(`Live physics session does not support constraint command '${command.kind}'.`);
+      }
+      const index = command.body;
+      if (!Number.isInteger(index) || index === undefined || index < 0 || index >= bodyIds.length) {
+        throw new Error(`Live command ${command.kind} references invalid body ${String(command.body)}.`);
+      }
+      if (removed[index] === true) throw new Error(`Live command ${command.kind} targets removed body ${index}.`);
+      const value = command.value;
+      let applied = 0;
+      switch (command.kind) {
+        case "setVelocity":
+          if (!isFiniteVec(value)) throw new Error("setVelocity requires a finite value.");
+          applied = module._gj_world_set_linear_velocity(world, bodyIds[index]!, value.x, value.y, value.z);
+          break;
+        case "applyImpulse":
+          if (!isFiniteVec(value)) throw new Error("applyImpulse requires a finite value.");
+          applied = module._gj_world_apply_impulse(world, bodyIds[index]!, value.x, value.y, value.z);
+          break;
+        case "setAngularVelocity":
+          if (!isFiniteVec(value)) throw new Error("setAngularVelocity requires a finite value.");
+          applied = module._gj_world_set_angular_velocity(world, bodyIds[index]!, value.x, value.y, value.z);
+          break;
+        case "applyTorque":
+          if (!isFiniteVec(value)) throw new Error("applyTorque requires a finite value.");
+          applied = module._gj_world_apply_torque(world, bodyIds[index]!, value.x, value.y, value.z);
+          break;
+        case "moveKinematic": {
+          if (!isFiniteVec(value)) throw new Error("moveKinematic requires a finite value.");
+          const rotation = readRotation(command.rotation);
+          module.HEAPF32.set([value.x, value.y, value.z, 0], movePositionScratch >>> 2);
+          module.HEAPF32.set(rotation, moveRotationScratch >>> 2);
+          applied = module._gj_world_move_kinematic(world, bodyIds[index]!, movePositionScratch, moveRotationScratch);
+          break;
+        }
+        case "removeBody":
+          applied = module._gj_world_remove_body(world, bodyIds[index]!);
+          if (applied === 1) {
+            removed[index] = true;
+            const last = states[index];
+            if (last !== undefined) states[index] = { ...last, removed: true };
+          }
+          break;
+        default:
+          throw new Error(`Unsupported live WASM command '${command.kind}'.`);
+      }
+      if (applied !== 1) throw new Error(`Live command ${command.kind} could not be applied to body ${index}: ${lastError(module)}`);
+    };
+
+    const dispose = (): void => {
+      if (disposed) return;
+      disposed = true;
+      module._gj_world_destroy(world);
+      for (const pointer of allocations) module._free(pointer);
+      allocations.length = 0;
+    };
+
+    return {
+      get version() {
+        return module._gj_version();
+      },
+      deltaSeconds: delta,
+      get stepIndex() {
+        return stepIndex;
+      },
+      bodyCount: bodyIds.length,
+      bodies() {
+        if (disposed) return [];
+        return snapshot();
+      },
+      step() {
+        if (disposed) throw new Error("Cannot step a disposed physics session.");
+        const current = stepIndex;
+        module._gj_world_step(world, delta);
+        const triggerEvents = drainTriggers();
+        stepIndex += 1;
+        return { step: current, bodies: snapshot(), triggerEvents };
+      },
+      applyCommand,
+      dispose,
+    };
+  } catch (error) {
+    module._gj_world_destroy(world);
+    for (const pointer of allocations) module._free(pointer);
+    throw error;
+  }
 }

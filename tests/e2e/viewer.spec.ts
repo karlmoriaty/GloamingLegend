@@ -169,5 +169,34 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
   const stoppedPose = await readPose();
   expect(poseDistance(startPose, stoppedPose)).toBeLessThan(0.02);
+
+  // Physics PIE: live Jolt WASM world steps in real time, burst/zero-G commands apply, stop cleans up meshes.
+  await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · 19 BODIES");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingPie?: { status?: string; stepIndex?: number } };
+    return host.__gloamingPie?.status === "running" && (host.__gloamingPie.stepIndex ?? 0) >= 10;
+  });
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
+    return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-pie-root"));
+  })).toBe(true);
+  await page.getByTestId("pie-burst").click();
+  await page.getByTestId("pie-zero-g").click();
+  await expect(page.getByTestId("pie-zero-g")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("pie-status")).toContainText("ZERO-G");
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
+  await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
+  await expect(page.getByTestId("pie-zero-g")).toBeDisabled();
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } };
+      __gloamingPie?: { status?: string };
+    };
+    return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-pie-root")) || host.__gloamingPie?.status !== "idle";
+  })).toBe(false);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

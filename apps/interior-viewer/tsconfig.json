@@ -16,7 +16,8 @@
     "exactOptionalPropertyTypes": true,
 
     "paths": {
-      "@gloaminglegend/runtime": ["../../packages/runtime/src/index.ts"]
+      "@gloaminglegend/runtime": ["../../packages/runtime/src/index.ts"],
+      "@gloaminglegend/runtime/physics-wasm": ["../../packages/runtime/src/physics-wasm.ts"]
     }
   },
   "include": ["src", "vite.config.ts"]

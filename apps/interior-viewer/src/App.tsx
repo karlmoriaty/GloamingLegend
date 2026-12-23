@@ -25,6 +25,7 @@ import { ViewportTools } from "./ViewportTools";
 import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
 import { attachSplatLayer, parseSplatQuery, type SplatLayerHandle } from "./splatLayer";
+import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
   { value: "high", label: "High", note: "DPR 2 · Shadows" },
@@ -77,8 +78,18 @@ interface SplatStatus {
   message?: string;
 }
 
+interface PieStatus {
+  status: "idle" | "starting" | "running" | "error";
+  bodyCount?: number;
+  stepIndex?: number;
+  elapsedSeconds?: number;
+  zeroGravity?: boolean;
+  message?: string;
+}
+
 type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
+  __gloamingPie?: PieStatus;
   __gloamingSplat?: { status: SplatStatus["state"]; url: string; splatCount?: number; message?: string };
   __gloamingViewport?: {
     loadState(state: unknown): void;
@@ -128,6 +139,9 @@ export function App() {
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineRaf = useRef<number | null>(null);
+  const pieRef = useRef<PhysicsPieHandle | null>(null);
+  const piePollRef = useRef<number | null>(null);
+  const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
   const bookmarksRef = useRef(bookmarks);
   const sectionRef = useRef(section);
@@ -154,6 +168,14 @@ export function App() {
     setTimelineTime(0);
     setTimelinePlaying(false);
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
+    if (piePollRef.current !== null) {
+      window.clearInterval(piePollRef.current);
+      piePollRef.current = null;
+    }
+    pieRef.current?.dispose();
+    pieRef.current = null;
+    setPieState({ status: "idle" });
+    (window as GloamingWindow).__gloamingPie = { status: "idle" };
 
     const sceneUrl = new URL(`scenes/interior/${data.sceneUrl.replace(/^\.\//, "")}`, document.baseURI).href;
     const backendPreference = readBackendPreference();
@@ -257,6 +279,13 @@ export function App() {
         timelineRaf.current = null;
       }
       timelineRef.current = null;
+      if (piePollRef.current !== null) {
+        window.clearInterval(piePollRef.current);
+        piePollRef.current = null;
+      }
+      pieRef.current?.dispose();
+      pieRef.current = null;
+      delete (window as GloamingWindow).__gloamingPie;
       if ((window as GloamingWindow).__gloamingExperience === experience.current) {
         delete (window as GloamingWindow).__gloamingExperience;
       }
@@ -414,6 +443,68 @@ export function App() {
     }
     animation.seek(time);
     setClipTime(time);
+  };
+
+  const startPie = async () => {
+    const instance = experience.current;
+    if (!instance || pieRef.current) return;
+    const starting: PieStatus = { status: "starting" };
+    setPieState(starting);
+    (window as GloamingWindow).__gloamingPie = starting;
+    try {
+      const handle = await attachPhysicsPie(instance.scene);
+      if (experience.current !== instance) {
+        handle.dispose();
+        return;
+      }
+      pieRef.current = handle;
+      const publish = () => {
+        const active = pieRef.current;
+        if (!active) return;
+        const snapshot = active.snapshot();
+        const next: PieStatus = {
+          status: "running",
+          bodyCount: snapshot.bodyCount,
+          stepIndex: snapshot.stepIndex,
+          elapsedSeconds: snapshot.elapsedSeconds,
+          zeroGravity: snapshot.zeroGravity,
+        };
+        (window as GloamingWindow).__gloamingPie = next;
+        setPieState(next);
+      };
+      publish();
+      piePollRef.current = window.setInterval(publish, 150);
+    } catch (issue) {
+      const message = issue instanceof Error ? issue.message : String(issue);
+      pieRef.current?.dispose();
+      pieRef.current = null;
+      const failed: PieStatus = { status: "error", message };
+      setPieState(failed);
+      (window as GloamingWindow).__gloamingPie = failed;
+    }
+  };
+  const stopPie = () => {
+    if (piePollRef.current !== null) {
+      window.clearInterval(piePollRef.current);
+      piePollRef.current = null;
+    }
+    pieRef.current?.dispose();
+    pieRef.current = null;
+    const idle: PieStatus = { status: "idle" };
+    setPieState(idle);
+    (window as GloamingWindow).__gloamingPie = idle;
+  };
+  const burstPie = () => {
+    pieRef.current?.burst();
+  };
+  const togglePieZeroGravity = () => {
+    const handle = pieRef.current;
+    if (!handle) return;
+    const next = !handle.snapshot().zeroGravity;
+    handle.setZeroGravity(next);
+    setPieState((previous) => (previous.status === "running" ? { ...previous, zeroGravity: next } : previous));
+    const exposed = (window as GloamingWindow).__gloamingPie;
+    if (exposed?.status === "running") (window as GloamingWindow).__gloamingPie = { ...exposed, zeroGravity: next };
   };
 
   const applyTimelineSample = (sample: CameraTimelineSample) => {
@@ -578,6 +669,13 @@ export function App() {
   const displayError = runtimeError ?? (manifestError ? { code: manifestError, message: "Scene manifest was not found." } : null);
   const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
   const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
+  const pieNote = pieState.status === "running"
+    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s${pieState.zeroGravity ? " · ZERO-G" : ""}`
+    : pieState.status === "starting"
+      ? "LOADING WASM…"
+      : pieState.status === "error"
+        ? `PIE ERROR · ${pieState.message ?? "failed"}`
+        : "WASM PHYSICS PIE";
 
   useEffect(() => {
     const splatOptions = parseSplatQuery(window.location.search, document.baseURI);
@@ -686,6 +784,33 @@ export function App() {
               </button>
             ))}
           </div>
+        </section>
+
+        <section className="field-group">
+          <div className="field-label"><span>Physics PIE</span><span className="mono">JOLT WASM</span></div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="pie-toggle"
+              disabled={!ready || pieState.status === "starting"}
+              onClick={() => (pieState.status === "running" ? stopPie() : void startPie())}
+            >
+              {pieState.status === "starting" ? "LOADING" : pieState.status === "running" ? "STOP PIE" : "START PIE"}
+            </button>
+            <button type="button" className="tool-button" data-testid="pie-burst" disabled={pieState.status !== "running"} onClick={burstPie}>BURST</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="pie-zero-g"
+              disabled={pieState.status !== "running"}
+              aria-pressed={pieState.zeroGravity === true}
+              onClick={togglePieZeroGravity}
+            >
+              {pieState.zeroGravity ? "GRAVITY ON" : "ZERO-G"}
+            </button>
+          </div>
+          <span className="tool-readout" data-testid="pie-status">{pieNote}</span>
         </section>
 
         <section className="field-group">
