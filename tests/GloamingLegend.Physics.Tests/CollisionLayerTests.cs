@@ -46,4 +46,30 @@ public sealed class CollisionLayerTests
         }
         Assert.InRange(worldReset.GetTransform(resetCrate)!.Value.Position.Y, 0.45f, 0.55f);
     }
+
+    [Fact]
+    public void LayeredRaycastHitsOnlyRequestedCollisionLayers()
+    {
+        using var world = new PhysicsWorld(Vec3.Zero);
+        var nearWall = world.AddBox(new Vec3(0.5f, 0.5f, 0.5f), PhysicsMotionType.Static, new Vec3(0f, 0f, 0f), collisionLayer: 1);
+        var farWall = world.AddBox(new Vec3(0.5f, 0.5f, 0.5f), PhysicsMotionType.Static, new Vec3(0f, 0f, 3f), collisionLayer: 2);
+        var origin = new Vec3(0f, 0f, -5f);
+        var direction = new Vec3(0f, 0f, 1f);
+
+        var hitLayer1 = world.CastRay(origin, direction, 20f, 1u << 1);
+        Assert.NotNull(hitLayer1);
+        Assert.Equal(nearWall, hitLayer1!.Value.BodyId);
+        Assert.InRange(hitLayer1.Value.Distance, 4.45f, 4.55f);
+
+        var hitLayer2 = world.CastRay(origin, direction, 20f, 1u << 2);
+        Assert.NotNull(hitLayer2);
+        Assert.Equal(farWall, hitLayer2!.Value.BodyId);
+        Assert.InRange(hitLayer2.Value.Distance, 7.45f, 7.55f);
+
+        Assert.Null(world.CastRay(origin, direction, 20f, 1u << 3));
+        Assert.Null(world.CastRay(origin, direction, 20f, 0u));
+        var coarseStatic = world.CastRay(origin, direction, 20f);
+        Assert.NotNull(coarseStatic);
+        Assert.Equal(nearWall, coarseStatic!.Value.BodyId);
+    }
 }

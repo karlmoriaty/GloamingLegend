@@ -137,6 +137,9 @@ internal static class PhysicsNative
     internal static extern int gj_world_cast_ray(IntPtr world, float[] origin, float[] direction, float maxDistance, uint layerMask, out float distance, out int bodyId);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_cast_ray_layers(IntPtr world, float[] origin, float[] direction, float maxDistance, uint collisionLayerMask, out float distance, out int bodyId);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_move_kinematic(IntPtr world, int bodyId, float[] position, float[] rotation);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

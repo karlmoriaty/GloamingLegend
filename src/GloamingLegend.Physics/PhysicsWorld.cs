@@ -735,11 +735,37 @@ public sealed class PhysicsWorld : IDisposable
         {
             return null;
         }
-        var hit = PhysicsNative.gj_world_cast_ray(handle, [origin.X, origin.Y, origin.Z], [direction.X, direction.Y, direction.Z], maxDistance, (uint)layers, out var distance, out var bodyId);
-        return hit == 1 ? new RayHit(distance, bodyId) : null;
-    }
+            var hit = PhysicsNative.gj_world_cast_ray(handle, [origin.X, origin.Y, origin.Z], [direction.X, direction.Y, direction.Z], maxDistance, (uint)layers, out var distance, out var bodyId);
+            return hit == 1 ? new RayHit(distance, bodyId) : null;
+        }
 
-    public void Dispose()
+        /// <summary>
+        /// Casts a ray against bodies whose collisionLayer bit (0..31) is set in collisionLayerMask, regardless of motion type.
+        /// </summary>
+        public RayHit? CastRay(Vec3 origin, Vec3 direction, float maxDistance, uint collisionLayerMask)
+        {
+            var handle = RequireHandle();
+            if (!IsFinite(origin) || !IsFinite(direction))
+            {
+                throw new PhysicsException("PHY1002", "Ray origin and direction must be finite.");
+            }
+            if (!float.IsFinite(maxDistance) || maxDistance <= 0f)
+            {
+                throw new PhysicsException("PHY1002", "Ray max distance must be positive and finite.");
+            }
+            if (direction.X == 0f && direction.Y == 0f && direction.Z == 0f)
+            {
+                throw new PhysicsException("PHY1002", "Ray direction must be non-zero.");
+            }
+            if (collisionLayerMask == 0u)
+            {
+                return null;
+            }
+            var hit = PhysicsNative.gj_world_cast_ray_layers(handle, [origin.X, origin.Y, origin.Z], [direction.X, direction.Y, direction.Z], maxDistance, collisionLayerMask, out var distance, out var bodyId);
+            return hit == 1 ? new RayHit(distance, bodyId) : null;
+        }
+
+        public void Dispose()
     {
         if (_handle != IntPtr.Zero)
         {
