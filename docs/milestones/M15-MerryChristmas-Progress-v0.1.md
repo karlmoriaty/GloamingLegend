@@ -1,7 +1,7 @@
 # M15 Merry Christmas 基准进展 v0.1（诚实验收记录）
 
 - 日期：2026-12-23
-- 状态：**未达 1:1 验收；仅完成物理演示切片（M13-E 部分）与 viewer 3DGS splat 层（M12-E 部分）**
+- 状态：**未达 1:1 验收；已完成物理演示切片（M13-E 部分）、viewer 3DGS splat 层（M12-E 部分）与可交互的 `?demo=christmas` WASM 圣诞 diorama（M15 交互外壳部分）**
 
 ## 已完成
 
@@ -12,11 +12,12 @@
    - 场景 `physics scene --emit-replay --steps 30` 输出 38 刚体回放并确定性通过。
 3. 自动化：`tests/GloamingLegend.Cli.Tests/MerryChristmasDemoTests.cs`（场景→回放→仿真、两份回放确定性/命令数/刚体数/触发器事件/零重力不坠落断言），CLI 测试 74/74；`tools/validate-scene.mjs` 0 errors。
 4. 3DGS 运行时部分：`@gloaminglegend/runtime/physics-wasm` WASM 回放子集（与本题材无直接 UI 集成）；viewer 懒加载 SparkJS splat 层（`?backend=webgl2&splat=...`）与 48 高斯样例。
+5. 可交互圣诞 diorama（M15 交互外壳部分，`apps/interior-viewer/src/christmasDemo.ts`，URL `?demo=christmas`）：在室内场景中央程序化搭建圣诞树（树干 + 三层锥体 + 金顶球 + 10 个自发光挂饰）、2 只黄铜铃、糖果碗与 3 盏暖色点光源；实时 Jolt WASM 会话驱动 12 个礼盒与 14 颗糖果（28 刚体：地面 + 12 礼盒 + 14 糖果 + 静态触发器糖果碗），60Hz 固定步进同步 three.js 网格，糖果穿过触发器碗累计命中数；键盘 `B`/`Space` 爆发（径向+上抛速度 + Web Audio 合成三音铃和弦，可选失败不影响运行）、`G` 切换零重力、`E` 切换线框、`R` 重建世界复位、`H` 显隐 HUD；HUD 显示 `GIFTS 12 · CANDIES hit/14 · BURSTS n · T+秒 · ZERO-G/WIREFRAME`，状态暴露于 `window.__gloamingXmas`。新增 Playwright 测试 `runs the interactive Merry Christmas WASM demo`（本机 6.7s 通过）：断言场景根 `gloaming-xmas-root`、默认 12 礼盒/14 糖果、持续步进与触发器命中 >0、`B` 后 `BURSTS 1`、`G` 后 `ZERO-G`、`E` 后 `WIREFRAME`、`H` 隐藏/恢复 HUD、`R` 后 `BURSTS 0` 且步号回退/重力恢复，且无 console 错误。
 
 ## 未完成（相对 M15 验收 P-01..P-15 / B-01..B-08）
 
 - 无参考基准仓库（`karlmoriaty/3d-map-everywhere`）资产/场景的 1:1 复刻与固定机位视觉对照；无 5 个潮玩 GLB + `.spz` 经资产库导入与预算签收。
-- 无交互式游戏外壳：WASD/Shift/C/右键/F/Esc 控制、点击礼盒爆裂玩法、摇树落铃、床铺褶皱/明信片、三层阻尼抽屉、黑胶唱片机/气闸门、穿窗飞行、`G` 零重力交互、`E` 工程线框、`H` HUD、两套导演运镜、程序化 Web Audio、60 FPS@1080p 实测。
+- 交互式游戏外壳仅部分完成：`?demo=christmas` 已交付程序化圣诞 diorama、`B`/`Space` 礼盒与糖果爆发、`G` 零重力、`E` 工程线框、`R` 复位、`H` HUD、触发器糖果碗计数与单次 Web Audio 铃和弦；仍缺 WASD/Shift/C/右键/F/Esc 第一人称/飞行控制、鼠标点击指定礼盒爆裂、摇树落铃、床铺褶皱/明信片、三层阻尼抽屉、黑胶唱片机/气闸门、穿窗飞行、两套导演运镜、完整背景音乐与 60 FPS@1080p 实测。
 - 物理引擎已可在 viewer 内实时运行：WASM 约束命令已接入回放，且新增 `createPhysicsSession` 实时会话与 Director `Physics PIE`（19 刚体独立演示堆 + BURST/零重力/停止清理）；但尚未把场景 `physicsBody`/`joints` 或 Merry Christmas 专属道具映射进 PIE/`createExperience`；无外部 CUDA 训练器，无法完成 Blender→数据集→训练→`.spz` 渲染端到端样例。
 - M12-E Schema `assets` 注册表/`splat` 资产类型与预算项、WebGPU splat 支持未完成；M14 相机轨道预设时间线已完成（6s/60° 播放/暂停/拖动/停止与时间线步进 ZIP 录制），但自定义关键帧轨迹编辑器与两套成品导演运镜未完成；`_col_*` 碰撞代理自动装配未完成。
 

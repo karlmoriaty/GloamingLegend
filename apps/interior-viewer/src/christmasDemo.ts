@@ -1,0 +1,410 @@
+// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Interactive Merry Christmas diorama layered on the interior viewer (`?demo=christmas`).
+ *
+ * A deterministic Jolt WASM live session drives 12 gift boxes and 14 candy spheres onto a decorated room floor while
+ * a static trigger bowl counts candies passing through. Keyboard controls (B/Space burst, G zero-G, E wireframe,
+ * R reset, H HUD handled by App) drive a synthesised Web Audio chime and update the exposed snapshot.
+ */
+import {
+  BoxGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  PointLight,
+  SphereGeometry,
+  type Scene,
+} from "@gloaminglegend/runtime";
+import {
+  createPhysicsSession,
+  type WasmBodyState,
+  type WasmPhysicsSession,
+  type WasmReplayBody,
+} from "@gloaminglegend/runtime/physics-wasm";
+
+export const XMAS_GIFT_COUNT = 12;
+export const XMAS_CANDY_COUNT = 14;
+const FIXED_DELTA = 1 / 60;
+const GRAVITY_Y = -9.81;
+const MAX_STEPS_PER_FRAME = 6;
+const ROOT_NAME = "gloaming-xmas-root";
+const GIFT_START = 1;
+const CANDY_START = GIFT_START + XMAS_GIFT_COUNT;
+const SENSOR_INDEX = CANDY_START + XMAS_CANDY_COUNT;
+const BOWL_CENTER = { x: 1.55, z: 0.25 };
+
+export interface ChristmasDemoSnapshot {
+  active: boolean;
+  stepIndex: number;
+  elapsedSeconds: number;
+  gifts: number;
+  candies: number;
+  candiesHit: number;
+  burstCount: number;
+  zeroGravity: boolean;
+  wireframe: boolean;
+}
+
+export interface ChristmasDemoHandle {
+  snapshot(): ChristmasDemoSnapshot;
+  burst(): void;
+  toggleZeroGravity(): boolean;
+  toggleWireframe(): boolean;
+  reset(): Promise<void>;
+  dispose(): void;
+}
+
+interface VisualEntry {
+  mesh: Mesh;
+  index: number;
+}
+
+function buildWorld(): { bodies: WasmReplayBody[]; visuals: VisualEntry[]; decorGroup: Group; lights: PointLight[] } {
+  const bodies: WasmReplayBody[] = [
+    { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
+  ];
+  const visuals: VisualEntry[] = [];
+  const decorGroup = new Group();
+  const lights: PointLight[] = [];
+  const giftColors = [0xc0392b, 0x1e7a4b, 0xd4a017, 0xe9e2d0, 0x8e2f3c];
+  for (let index = 0; index < XMAS_GIFT_COUNT; index += 1) {
+    const hx = Number((0.12 + (index % 5) * 0.012).toFixed(3));
+    const hy = Number((0.09 + (index % 4) * 0.013).toFixed(3));
+    const hz = Number((0.12 + ((index * 3) % 5) * 0.014).toFixed(3));
+    const column = index % 4;
+    const row = Math.floor(index / 4);
+    const angle = index * 0.55;
+    const body: WasmReplayBody = {
+      shape: "box",
+      motion: "dynamic",
+      params: [hx, hy, hz],
+      position: {
+        x: Number((-0.45 + column * 0.42 + (row % 2) * 0.08).toFixed(3)),
+        y: Number((0.55 + row * 0.42 + column * 0.16).toFixed(3)),
+        z: Number((-0.2 + row * 0.36 + column * 0.05).toFixed(3)),
+      },
+      rotation: { x: 0, y: Number(Math.sin(angle / 2).toFixed(4)), z: 0, w: Number(Math.cos(angle / 2).toFixed(4)) },
+      friction: 0.5,
+      restitution: 0.24,
+      linearDamping: 0.06,
+      angularDamping: 0.12,
+    };
+    bodies.push(body);
+    const geometry = new BoxGeometry(hx * 2, hy * 2, hz * 2);
+    const material = new MeshStandardMaterial({
+      color: giftColors[index % giftColors.length]!,
+      roughness: 0.42,
+      metalness: 0.18,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.name = `xmas-gift-${index}`;
+    visuals.push({ mesh, index: bodies.length - 1 });
+  }
+  const candyColors = [0xf4f1e8, 0xe14b4b, 0x43a36b, 0xf2c14e, 0xe8a0b4];
+  for (let index = 0; index < XMAS_CANDY_COUNT; index += 1) {
+    const radius = Number((0.065 + (index % 3) * 0.011).toFixed(3));
+    const angle = index * 1.7;
+    const body: WasmReplayBody = {
+      shape: "sphere",
+      motion: "dynamic",
+      params: [radius],
+      position: {
+        x: Number((BOWL_CENTER.x + Math.cos(angle) * 0.34).toFixed(3)),
+        y: Number((1.55 + index * 0.17).toFixed(3)),
+        z: Number((BOWL_CENTER.z + Math.sin(angle) * 0.3).toFixed(3)),
+      },
+      friction: 0.4,
+      restitution: 0.38,
+      linearDamping: 0.05,
+      angularDamping: 0.1,
+    };
+    bodies.push(body);
+    const geometry = new SphereGeometry(radius, 12, 10);
+    const material = new MeshStandardMaterial({
+      color: candyColors[index % candyColors.length]!,
+      roughness: 0.3,
+      metalness: 0.05,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.name = `xmas-candy-${index}`;
+    visuals.push({ mesh, index: bodies.length - 1 });
+  }
+  bodies.push({
+    shape: "box",
+    motion: "static",
+    params: [0.56, 0.25, 0.56],
+    position: { x: BOWL_CENTER.x, y: 0.3, z: BOWL_CENTER.z },
+    trigger: true,
+  });
+
+  // Christmas tree: trunk, three layered cones, golden topper and small emissive ornaments.
+  const treeX = -1.55;
+  const treeZ = -0.45;
+  const addDecor = (mesh: Mesh) => {
+    decorGroup.add(mesh);
+    return mesh;
+  };
+  const trunk = new Mesh(
+    new CylinderGeometry(0.16, 0.2, 0.55, 12),
+    new MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.85 }),
+  );
+  trunk.position.set(treeX, 0.28, treeZ);
+  addDecor(trunk);
+  const layers: Array<[number, number, number, number]> = [
+    [0.98, 1.05, 1.02, 0x1d5a38],
+    [0.74, 0.95, 1.62, 0x236843],
+    [0.5, 0.82, 2.18, 0x2b774d],
+  ];
+  for (const [radius, height, y, color] of layers) {
+    const cone = new Mesh(new ConeGeometry(radius, height, 20), new MeshStandardMaterial({ color, roughness: 0.72 }));
+    cone.position.set(treeX, y, treeZ);
+    addDecor(cone);
+  }
+  const topper = new Mesh(
+    new SphereGeometry(0.14, 10, 8),
+    new MeshStandardMaterial({ color: 0xffd45a, emissive: 0xffb300, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 }),
+  );
+  topper.position.set(treeX, 2.72, treeZ);
+  addDecor(topper);
+  const ornamentColors = [0xe74c3c, 0xf1c40f, 0x5dade2, 0xffffff, 0xe67e22];
+  for (let index = 0; index < 10; index += 1) {
+    const band = index % 3;
+    const radius = [0.7, 0.5, 0.32][band]!;
+    const y = [1.25, 1.82, 2.32][band]!;
+    const angle = index * 1.9 + band * 0.7;
+    const ornament = new Mesh(
+      new SphereGeometry(0.055, 8, 6),
+      new MeshStandardMaterial({
+        color: ornamentColors[index % ornamentColors.length]!,
+        emissive: ornamentColors[index % ornamentColors.length]!,
+        emissiveIntensity: 0.55,
+        roughness: 0.25,
+        metalness: 0.3,
+      }),
+    );
+    ornament.position.set(treeX + Math.cos(angle) * radius, y, treeZ + Math.sin(angle) * radius);
+    addDecor(ornament);
+  }
+  // Two brass bells hanging near the tree.
+  for (const [index, x, y, z] of [[0, -0.95, 2.05, -0.95], [1, -2.12, 2.1, -0.25]] as const) {
+    const bell = new Mesh(
+      new CylinderGeometry(0.08, 0.15, 0.24, 12, 1, true),
+      new MeshStandardMaterial({ color: 0xd9a52c, metalness: 0.75, roughness: 0.3, side: DoubleSide }),
+    );
+    bell.position.set(x, y, z);
+    bell.name = `xmas-bell-${index}`;
+    addDecor(bell);
+  }
+  // Candy bowl visual (the matching physics body is the static trigger above it).
+  const bowl = new Mesh(
+    new CylinderGeometry(0.58, 0.46, 0.2, 20),
+    new MeshStandardMaterial({ color: 0x9b2c2c, roughness: 0.35, metalness: 0.2 }),
+  );
+  bowl.position.set(BOWL_CENTER.x, 0.1, BOWL_CENTER.z);
+  addDecor(bowl);
+  // Warm fairy lights.
+  for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {
+    const light = new PointLight(color, intensity, 7, 2);
+    light.position.set(x, y, z);
+    lights.push(light);
+  }
+  return { bodies, visuals, decorGroup, lights };
+}
+
+function playChime(): void {
+  try {
+    const Ctor = window.AudioContext;
+    if (!Ctor) return;
+    const context = new Ctor();
+    const now = context.currentTime;
+    [659.25, 987.77, 1318.51].forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      const start = now + index * 0.06;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.36);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.4);
+    });
+    window.setTimeout(() => { void context.close().catch(() => undefined); }, 700);
+  } catch {
+    // Audio is an optional enhancement; headless or blocked audio contexts must not break the demo.
+  }
+}
+
+function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
+  for (const visual of visuals) {
+    const state = states[visual.index];
+    if (!state) continue;
+    visual.mesh.position.set(state.position.x, state.position.y, state.position.z);
+    visual.mesh.quaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
+    visual.mesh.visible = !state.removed;
+  }
+}
+
+/** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
+export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
+  const { bodies, visuals, decorGroup, lights } = buildWorld();
+  let session: WasmPhysicsSession = await createPhysicsSession({
+    fixedDeltaSeconds: FIXED_DELTA,
+    gravity: { x: 0, y: GRAVITY_Y, z: 0 },
+    solver: { velocitySteps: 12 },
+    bodies,
+  });
+
+  const root = new Group();
+  root.name = ROOT_NAME;
+  for (const visual of visuals) root.add(visual.mesh);
+  root.add(decorGroup);
+  for (const light of lights) root.add(light);
+  scene.add(root);
+  applyStates(visuals, session.bodies());
+
+  let stepIndex = 0;
+  let elapsedSeconds = 0;
+  let burstCount = 0;
+  let zeroGravity = false;
+  let wireframe = false;
+  let disposed = false;
+  let resetting = false;
+  const candiesHit = new Set<number>();
+  let accumulator = 0;
+  let last = performance.now();
+  let raf: number | null = null;
+
+  const frame = (now: number) => {
+    if (disposed) return;
+    const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (!resetting) {
+      accumulator += delta;
+      let stepped = 0;
+      while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
+        try {
+          const result = session.step();
+          stepIndex = result.step + 1;
+          elapsedSeconds = stepIndex * FIXED_DELTA;
+          for (const event of result.triggerEvents) {
+            if (event.type !== "enter") continue;
+            const other = event.bodyA === SENSOR_INDEX ? event.bodyB : event.bodyB === SENSOR_INDEX ? event.bodyA : null;
+            if (other !== null && other >= CANDY_START && other < CANDY_START + XMAS_CANDY_COUNT) candiesHit.add(other);
+          }
+          applyStates(visuals, result.bodies);
+        } catch {
+          break;
+        }
+        accumulator -= FIXED_DELTA;
+        stepped += 1;
+      }
+      if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
+    }
+    raf = window.requestAnimationFrame(frame);
+  };
+  raf = window.requestAnimationFrame(frame);
+
+  return {
+    snapshot() {
+      return {
+        active: !disposed,
+        stepIndex,
+        elapsedSeconds,
+        gifts: XMAS_GIFT_COUNT,
+        candies: XMAS_CANDY_COUNT,
+        candiesHit: candiesHit.size,
+        burstCount,
+        zeroGravity,
+        wireframe,
+      };
+    },
+    burst() {
+      if (disposed || resetting) return;
+      burstCount += 1;
+      for (let index = 0; index < bodies.length; index += 1) {
+        if (index === 0 || index === SENSOR_INDEX) continue;
+        const isGift = index >= GIFT_START && index < CANDY_START;
+        const angle = index * 2.399963;
+        const horizontal = (isGift ? 2.4 : 2.1) + (index % 4) * 0.38;
+        const upward = (isGift ? 3.9 : 4.4) + (index % 5) * 0.34;
+        session.applyCommand({
+          step: 0,
+          kind: "setVelocity",
+          body: index,
+          value: { x: Math.cos(angle) * horizontal, y: upward, z: Math.sin(angle) * horizontal },
+        });
+      }
+      playChime();
+    },
+    toggleZeroGravity() {
+      if (disposed) return zeroGravity;
+      zeroGravity = !zeroGravity;
+      session.applyCommand({
+        step: 0,
+        kind: "setGravity",
+        value: { x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 },
+      });
+      return zeroGravity;
+    },
+    toggleWireframe() {
+      wireframe = !wireframe;
+      root.traverse((object) => {
+        if (!(object instanceof Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if ("wireframe" in material) (material as MeshStandardMaterial).wireframe = wireframe;
+        }
+      });
+      return wireframe;
+    },
+    async reset() {
+      if (disposed || resetting) return;
+      resetting = true;
+      try {
+        const nextSession = await createPhysicsSession({
+          fixedDeltaSeconds: FIXED_DELTA,
+          gravity: { x: 0, y: GRAVITY_Y, z: 0 },
+          solver: { velocitySteps: 12 },
+          bodies,
+        });
+        if (disposed) {
+          nextSession.dispose();
+          return;
+        }
+        session.dispose();
+        session = nextSession;
+        stepIndex = 0;
+        elapsedSeconds = 0;
+        burstCount = 0;
+        zeroGravity = false;
+        candiesHit.clear();
+        accumulator = 0;
+        applyStates(visuals, session.bodies());
+      } finally {
+        resetting = false;
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (raf !== null) window.cancelAnimationFrame(raf);
+      raf = null;
+      scene.remove(root);
+      root.traverse((object) => {
+        if (object instanceof Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) material.dispose();
+        }
+      });
+      session.dispose();
+    },
+  };
+}

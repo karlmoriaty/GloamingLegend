@@ -238,3 +238,62 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   })).toBe(false);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/?demo=christmas&backend=webgl2");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.getByTestId("xmas-hud")).toBeVisible();
+  await expect(page.getByTestId("xmas-hud")).toHaveAttribute("data-status", "running", { timeout: 30_000 });
+  const stats = page.getByTestId("xmas-stats");
+  await expect(stats).toContainText("GIFTS 12");
+  await expect(stats).toContainText("/14");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
+    return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));
+  })).toBe(true);
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; candiesHit?: number } };
+    return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
+  });
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { candiesHit?: number } };
+    return (host.__gloamingXmas?.candiesHit ?? 0) > 0;
+  }, null, { timeout: 15_000 });
+
+  await page.keyboard.press("b");
+  await expect(stats).toContainText("BURSTS 1");
+  await page.keyboard.press("g");
+  await expect(stats).toContainText("ZERO-G");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { zeroGravity?: boolean } };
+    return host.__gloamingXmas?.zeroGravity;
+  })).toBe(true);
+  await page.keyboard.press("e");
+  await expect(stats).toContainText("WIREFRAME");
+  await page.keyboard.press("h");
+  await expect(page.getByTestId("xmas-hud")).toBeHidden();
+  await expect(page.getByTestId("xmas-hud")).toHaveAttribute("data-hidden", "true");
+  await page.keyboard.press("h");
+  await expect(page.getByTestId("xmas-hud")).toBeVisible();
+
+  const beforeReset = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { stepIndex?: number } };
+    return host.__gloamingXmas?.stepIndex ?? 0;
+  });
+  await page.keyboard.press("r");
+  await expect(stats).toContainText("BURSTS 0");
+  await expect(stats).not.toContainText("ZERO-G");
+  await page.waitForFunction((previous) => {
+    const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; burstCount?: number; zeroGravity?: boolean } };
+    const state = host.__gloamingXmas;
+    return state?.status === "running" && state.burstCount === 0 && state.zeroGravity === false && (state.stepIndex ?? Number.POSITIVE_INFINITY) < previous;
+  }, beforeReset, { timeout: 15_000 });
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});

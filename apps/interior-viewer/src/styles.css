@@ -162,3 +162,40 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   border-color: rgba(255, 110, 110, 0.65);
   color: #ffb3b3;
 }
+
+.xmas-hud {
+  position: absolute;
+  left: 20px;
+  bottom: 58px;
+  z-index: 6;
+  max-width: min(560px, calc(100% - 40px));
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 196, 107, 0.45);
+  background: rgba(18, 12, 8, 0.84);
+  color: var(--paper);
+  pointer-events: none;
+}
+
+.xmas-hud[data-hidden="true"] { display: none; }
+
+.xmas-hud header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: baseline;
+  color: var(--amber);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.xmas-stats {
+  margin: 6px 0 4px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.xmas-keys {
+  margin: 0;
+  font-size: 11px;
+  opacity: 0.78;
+}
