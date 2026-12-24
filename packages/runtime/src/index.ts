@@ -203,6 +203,18 @@ export interface VolumetricFogSettings {
   sunColor: [number, number, number];
 }
 
+export interface AnamorphicSettings {
+  enabled: boolean;
+  /** Additive horizontal streak strength (0..2.5). */
+  strength: number;
+  /** HDR luminance threshold for streak sources (0.4..6). */
+  threshold: number;
+  /** Streak tint in linear RGB (0..1 per channel). */
+  tint: [number, number, number];
+  /** Horizontal kernel reach in UV units (0.05..0.8). */
+  stretch: number;
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
@@ -210,6 +222,7 @@ export interface PostSettings {
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
+  anamorphic?: AnamorphicSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -233,8 +246,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -298,6 +311,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
       sunDirection: [0.3, 0.8, 0.4],
       sunColor: [1.0, 0.72, 0.42],
     },
+  },
+  anamorphic: {
+    smaa: true,
+    vignette: 0.24,
+    grain: 0.03,
+    bloom: { threshold: 0.82, strength: 0.34, radius: 0.46 },
+    grade: { preset: "cool", intensity: 0.55 },
+    anamorphic: { enabled: true, strength: 0.9, threshold: 0.95, tint: [0.35, 0.55, 1], stretch: 0.4 },
   },
 };
 
@@ -456,6 +477,20 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.anamorphic)) {
+    const rawAnamorphic = readRecord(value.anamorphic);
+    const enabled = readBoolean(rawAnamorphic.enabled, true);
+    const strength = clampNumber(readNumber(rawAnamorphic.strength, 0.7), 0, 2.5);
+    if (enabled && strength > 0) {
+      post.anamorphic = {
+        enabled: true,
+        strength,
+        threshold: clampNumber(readNumber(rawAnamorphic.threshold, 1.0), 0.4, 6),
+        tint: readTriplet(rawAnamorphic.tint, [0.35, 0.55, 1], 0, 1),
+        stretch: clampNumber(readNumber(rawAnamorphic.stretch, 0.35), 0.05, 0.8),
+      };
+    }
+  }
   return post;
 }
 
@@ -517,6 +552,7 @@ export interface ResolvedPostSettings {
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
+  anamorphic?: AnamorphicSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -548,6 +584,12 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
       color: [...post.fog.color] as [number, number, number],
       sunDirection: [...post.fog.sunDirection] as [number, number, number],
       sunColor: [...post.fog.sunColor] as [number, number, number],
+    };
+  }
+  if (post.anamorphic?.enabled && post.anamorphic.strength > 0) {
+    resolved.anamorphic = {
+      ...post.anamorphic,
+      tint: [...post.anamorphic.tint] as [number, number, number],
     };
   }
   if (quality !== "medium") {
@@ -1066,6 +1108,53 @@ const ColorGradeShader = {
   `,
 };
 
+const AnamorphicStreakShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    strength: { value: 0.7 },
+    threshold: { value: 1.0 },
+    tint: { value: new THREE.Vector3(0.35, 0.55, 1) },
+    stretch: { value: 0.35 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float strength;
+    uniform float threshold;
+    uniform vec3 tint;
+    uniform float stretch;
+    varying vec2 vUv;
+    float luma(vec3 c) {
+      return dot(c, vec3(0.2126, 0.7152, 0.0722));
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      vec3 streak = vec3(0.0);
+      float norm = 0.0;
+      for (int i = 1; i <= 24; i++) {
+        float t = float(i) / 24.0;
+        float w = exp(-t * t * 4.5);
+        vec2 offset = vec2(stretch * t, 0.0);
+        vec3 leftSample = texture2D(tDiffuse, clamp(vUv - offset, vec2(0.001), vec2(0.999))).rgb;
+        vec3 rightSample = texture2D(tDiffuse, clamp(vUv + offset, vec2(0.001), vec2(0.999))).rgb;
+        float leftWeight = smoothstep(threshold, threshold * 1.8, luma(leftSample));
+        float rightWeight = smoothstep(threshold, threshold * 1.8, luma(rightSample));
+        streak += (leftSample * leftWeight + rightSample * rightWeight) * w;
+        norm += 2.0 * w;
+      }
+      streak /= max(norm, 0.0001);
+      vec3 flare = streak * tint * strength * 2.8;
+      gl_FragColor = vec4(color.rgb + flare, color.a);
+    }
+  `,
+};
+
 const VolumetricLightShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1216,8 +1305,8 @@ const VolumetricFogShader = {
 };
 
 /**
- * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> ColorGrade
- * -> VolumetricLight -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> AnamorphicStreak
+ * -> ColorGrade -> VolumetricLight -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -1308,6 +1397,20 @@ function createPostPipeline(
   }
   if (settings.bloom && settings.bloom.strength > 0) {
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), settings.bloom.strength, settings.bloom.radius, settings.bloom.threshold));
+  }
+  if (settings.anamorphic) {
+    const anamorphicPass = new ShaderPass(AnamorphicStreakShader);
+    const anamorphicUniforms = anamorphicPass.uniforms as {
+      strength: { value: number };
+      threshold: { value: number };
+      tint: { value: THREE.Vector3 };
+      stretch: { value: number };
+    };
+    anamorphicUniforms.strength.value = settings.anamorphic.strength;
+    anamorphicUniforms.threshold.value = settings.anamorphic.threshold;
+    anamorphicUniforms.tint.value.set(...settings.anamorphic.tint);
+    anamorphicUniforms.stretch.value = settings.anamorphic.stretch;
+    composer.addPass(anamorphicPass);
   }
   if (settings.grade) {
     const gradePass = new ShaderPass(ColorGradeShader);

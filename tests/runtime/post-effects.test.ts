@@ -81,6 +81,38 @@ describe("clean-room cinematic post settings", () => {
       maxDistance: 1,
       steps: 48,
     });
+
+    const anamorphic = readPostSettings({
+      anamorphic: { enabled: true, strength: 1.2, threshold: 0.9, tint: [0.2, 0.4, 2], stretch: 0.5 },
+    });
+    expect(anamorphic?.anamorphic).toEqual({
+      enabled: true,
+      strength: 1.2,
+      threshold: 0.9,
+      tint: [0.2, 0.4, 1],
+      stretch: 0.5,
+    });
+    expect(readPostSettings({ anamorphic: {} })?.anamorphic).toEqual({
+      enabled: true,
+      strength: 0.7,
+      threshold: 1,
+      tint: [0.35, 0.55, 1],
+      stretch: 0.35,
+    });
+    expect(readPostSettings({ anamorphic: { strength: 9, threshold: 99, tint: "x", stretch: 5 } })?.anamorphic).toEqual({
+      enabled: true,
+      strength: 2.5,
+      threshold: 6,
+      tint: [0.35, 0.55, 1],
+      stretch: 0.8,
+    });
+    expect(readPostSettings({ anamorphic: { strength: 5, threshold: -4, stretch: 0 } })?.anamorphic).toMatchObject({
+      strength: 2.5,
+      threshold: 0.4,
+      stretch: 0.05,
+    });
+    expect(readPostSettings({ anamorphic: { enabled: false, strength: 1 } })?.anamorphic).toBeUndefined();
+    expect(readPostSettings({ anamorphic: { strength: 0 } })?.anamorphic).toBeUndefined();
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -104,6 +136,13 @@ describe("clean-room cinematic post settings", () => {
         sunDirection: [0, 1, 0] as [number, number, number],
         sunColor: [1, 0.8, 0.6] as [number, number, number],
       },
+      anamorphic: {
+        enabled: true,
+        strength: 0.8,
+        threshold: 1,
+        tint: [0.35, 0.55, 1] as [number, number, number],
+        stretch: 0.4,
+      },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -113,6 +152,8 @@ describe("clean-room cinematic post settings", () => {
     expect(high.volumetric?.intensity).toBe(0.5);
     expect(high.fog?.density).toBe(0.05);
     expect(high.fog?.steps).toBe(12);
+    expect(high.anamorphic?.strength).toBe(0.8);
+    expect(high.anamorphic?.stretch).toBe(0.4);
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -127,6 +168,9 @@ describe("clean-room cinematic post settings", () => {
     medium.fog!.color[0] = 0.1;
     expect(post.fog.color[0]).toBe(0.6);
     expect(medium.fog!.sunDirection).toEqual([0, 1, 0]);
+    expect(medium.anamorphic?.strength).toBe(0.8);
+    medium.anamorphic!.tint[2] = 0.05;
+    expect(post.anamorphic.tint[2]).toBe(1);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -154,7 +198,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -180,6 +224,15 @@ describe("clean-room cinematic post settings", () => {
     atmosphere!.fog!.color[0] = 0;
     expect(postSettingsForFxPreset("atmosphere")?.fog?.density).toBeCloseTo(0.09, 6);
     expect(postSettingsForFxPreset("atmosphere")?.fog?.color[0]).toBeCloseTo(0.62, 6);
+    const anamorphic = postSettingsForFxPreset("anamorphic");
+    expect(anamorphic?.anamorphic).toMatchObject({ enabled: true, strength: 0.9, threshold: 0.95, stretch: 0.4 });
+    expect(anamorphic?.anamorphic?.tint).toEqual([0.35, 0.55, 1]);
+    expect(anamorphic?.grade).toEqual({ preset: "cool", intensity: 0.55 });
+    expect(anamorphic?.fog).toBeUndefined();
+    anamorphic!.anamorphic!.strength = 2;
+    anamorphic!.anamorphic!.tint[0] = 0;
+    expect(postSettingsForFxPreset("anamorphic")?.anamorphic?.strength).toBeCloseTo(0.9, 6);
+    expect(postSettingsForFxPreset("anamorphic")?.anamorphic?.tint[0]).toBeCloseTo(0.35, 6);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -199,6 +252,7 @@ describe("clean-room cinematic post settings", () => {
             grade: { preset: "cool", intensity: 0.6 },
             volumetric: { enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] },
             fog: { enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 },
+            anamorphic: { enabled: true, strength: 0.65, threshold: 1.05, tint: [0.3, 0.5, 0.95], stretch: 0.3 },
           },
         },
       },
@@ -207,5 +261,12 @@ describe("clean-room cinematic post settings", () => {
     expect(environment.post?.grade).toEqual({ preset: "cool", intensity: 0.6 });
     expect(environment.post?.volumetric).toMatchObject({ enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] });
     expect(environment.post?.fog).toMatchObject({ enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 });
+    expect(environment.post?.anamorphic).toMatchObject({
+      enabled: true,
+      strength: 0.65,
+      threshold: 1.05,
+      tint: [0.3, 0.5, 0.95],
+      stretch: 0.3,
+    });
   });
 });
