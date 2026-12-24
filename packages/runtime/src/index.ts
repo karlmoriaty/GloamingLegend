@@ -215,6 +215,16 @@ export interface AnamorphicSettings {
   stretch: number;
 }
 
+export interface LensDistortionSettings {
+  enabled: boolean;
+  /** Radial distortion: positive magnifies the center (fisheye/barrel look), negative pincushions (-0.8..0.8). */
+  distortion: number;
+  /** Radial RGB split at the frame edges (0..0.05). */
+  chromatic: number;
+  /** Optical center in UV (default [0.5, 0.5]). */
+  center: [number, number];
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
@@ -223,6 +233,7 @@ export interface PostSettings {
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
   anamorphic?: AnamorphicSettings;
+  lens?: LensDistortionSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -246,8 +257,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -319,6 +330,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.34, radius: 0.46 },
     grade: { preset: "cool", intensity: 0.55 },
     anamorphic: { enabled: true, strength: 0.9, threshold: 0.95, tint: [0.35, 0.55, 1], stretch: 0.4 },
+  },
+  fisheye: {
+    smaa: true,
+    vignette: 0.34,
+    grain: 0.035,
+    bloom: { threshold: 0.82, strength: 0.38, radius: 0.5 },
+    grade: { preset: "warm", intensity: 0.7 },
+    lens: { enabled: true, distortion: 0.55, chromatic: 0.012, center: [0.5, 0.5] },
   },
 };
 
@@ -491,6 +510,20 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.lens)) {
+    const rawLens = readRecord(value.lens);
+    const enabled = readBoolean(rawLens.enabled, true);
+    const distortion = clampNumber(readNumber(rawLens.distortion, 0.25), -0.8, 0.8);
+    const chromatic = clampNumber(readNumber(rawLens.chromatic, 0.006), 0, 0.05);
+    if (enabled && (Math.abs(distortion) > 1e-4 || chromatic > 1e-5)) {
+      post.lens = {
+        enabled: true,
+        distortion,
+        chromatic,
+        center: readCenter(rawLens.center, [0.5, 0.5]),
+      };
+    }
+  }
   return post;
 }
 
@@ -553,6 +586,7 @@ export interface ResolvedPostSettings {
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
   anamorphic?: AnamorphicSettings;
+  lens?: LensDistortionSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -590,6 +624,12 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
     resolved.anamorphic = {
       ...post.anamorphic,
       tint: [...post.anamorphic.tint] as [number, number, number],
+    };
+  }
+  if (post.lens?.enabled && (Math.abs(post.lens.distortion) > 1e-4 || post.lens.chromatic > 1e-5)) {
+    resolved.lens = {
+      ...post.lens,
+      center: [post.lens.center[0], post.lens.center[1]],
     };
   }
   if (quality !== "medium") {
@@ -1204,10 +1244,49 @@ const VolumetricLightShader = {
   `,
 };
 
-const VolumetricFogShader = {
+const LensDistortionShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    tDepth: { value: null as THREE.Texture | null },
+    distortion: { value: 0.25 },
+    chromatic: { value: 0.006 },
+    center: { value: new THREE.Vector2(0.5, 0.5) },
+    aspect: { value: 1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float distortion;
+    uniform float chromatic;
+    uniform vec2 center;
+    uniform float aspect;
+    varying vec2 vUv;
+    void main() {
+      vec2 delta = vUv - center;
+      vec2 aspectDelta = delta * vec2(aspect, 1.0);
+      float maxRadiusSq = 0.25 * aspect * aspect + 0.25;
+      float r2 = clamp(dot(aspectDelta, aspectDelta) / max(0.0001, maxRadiusSq), 0.0, 1.0);
+      float scale = 1.0 - distortion * 0.6 * (1.0 - r2);
+      vec2 edge = vec2(0.001);
+      vec2 baseUv = clamp(center + delta * scale, edge, vec2(0.999));
+      vec2 redUv = clamp(center + delta * (scale + chromatic * r2), edge, vec2(0.999));
+      vec2 blueUv = clamp(center + delta * (scale - chromatic * r2), edge, vec2(0.999));
+      float red = texture2D(tDiffuse, redUv).r;
+      float green = texture2D(tDiffuse, baseUv).g;
+      float blue = texture2D(tDiffuse, blueUv).b;
+      gl_FragColor = vec4(red, green, blue, 1.0);
+    }
+  `,
+};
+
+const VolumetricFogShader = {
+  uniforms: {
+    tDepth: { value: null as THREE.DepthTexture | null },
     density: { value: 0.06 },
     fogColor: { value: new THREE.Vector3(0.62, 0.68, 0.8) },
     heightFalloff: { value: 0.2 },
@@ -1306,7 +1385,7 @@ const VolumetricFogShader = {
 
 /**
  * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> AnamorphicStreak
- * -> ColorGrade -> VolumetricLight -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -1451,6 +1530,22 @@ function createPostPipeline(
     volumetricAspect = volumetricUniforms.aspect;
     composer.addPass(volumetricPass);
   }
+  let lensAspect: { value: number } | null = null;
+  if (settings.lens) {
+    const lensPass = new ShaderPass(LensDistortionShader);
+    const lensUniforms = lensPass.uniforms as {
+      distortion: { value: number };
+      chromatic: { value: number };
+      center: { value: THREE.Vector2 };
+      aspect: { value: number };
+    };
+    lensUniforms.distortion.value = settings.lens.distortion;
+    lensUniforms.chromatic.value = settings.lens.chromatic;
+    lensUniforms.center.value.set(settings.lens.center[0], settings.lens.center[1]);
+    lensUniforms.aspect.value = width / Math.max(1, height);
+    lensAspect = lensUniforms.aspect;
+    composer.addPass(lensPass);
+  }
   const vignetteGrain = new ShaderPass(VignetteGrainShader);
   const uniforms = vignetteGrain.uniforms as {
     intensity: { value: number };
@@ -1485,6 +1580,9 @@ function createPostPipeline(
       syncDepthTextures();
       if (volumetricPass && volumetricAspect) {
         volumetricAspect.value = logicalWidth / logicalHeight;
+      }
+      if (lensAspect) {
+        lensAspect.value = logicalWidth / logicalHeight;
       }
     },
     setPixelRatio(nextRatio: number) {
