@@ -113,6 +113,23 @@ describe("clean-room cinematic post settings", () => {
     });
     expect(readPostSettings({ anamorphic: { enabled: false, strength: 1 } })?.anamorphic).toBeUndefined();
     expect(readPostSettings({ anamorphic: { strength: 0 } })?.anamorphic).toBeUndefined();
+
+    expect(readPostSettings({ lens: { enabled: true, distortion: 0.4, chromatic: 0.02, center: [0.2, 1.4] } })?.lens).toEqual({
+      enabled: true,
+      distortion: 0.4,
+      chromatic: 0.02,
+      center: [0.2, 1],
+    });
+    expect(readPostSettings({ lens: {} })?.lens).toEqual({
+      enabled: true,
+      distortion: 0.25,
+      chromatic: 0.006,
+      center: [0.5, 0.5],
+    });
+    expect(readPostSettings({ lens: { distortion: 9, chromatic: 9 } })?.lens).toMatchObject({ distortion: 0.8, chromatic: 0.05 });
+    expect(readPostSettings({ lens: { distortion: -9, chromatic: -1 } })?.lens).toMatchObject({ distortion: -0.8, chromatic: 0 });
+    expect(readPostSettings({ lens: { distortion: 0, chromatic: 0 } })?.lens).toBeUndefined();
+    expect(readPostSettings({ lens: { enabled: false, distortion: 0.5 } })?.lens).toBeUndefined();
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -143,6 +160,12 @@ describe("clean-room cinematic post settings", () => {
         tint: [0.35, 0.55, 1] as [number, number, number],
         stretch: 0.4,
       },
+      lens: {
+        enabled: true,
+        distortion: 0.35,
+        chromatic: 0.01,
+        center: [0.45, 0.55] as [number, number],
+      },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -154,6 +177,7 @@ describe("clean-room cinematic post settings", () => {
     expect(high.fog?.steps).toBe(12);
     expect(high.anamorphic?.strength).toBe(0.8);
     expect(high.anamorphic?.stretch).toBe(0.4);
+    expect(high.lens).toEqual({ enabled: true, distortion: 0.35, chromatic: 0.01, center: [0.45, 0.55] });
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -171,6 +195,9 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.anamorphic?.strength).toBe(0.8);
     medium.anamorphic!.tint[2] = 0.05;
     expect(post.anamorphic.tint[2]).toBe(1);
+    expect(medium.lens?.distortion).toBe(0.35);
+    medium.lens!.center[0] = 0.9;
+    expect(post.lens.center[0]).toBe(0.45);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -198,7 +225,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -233,6 +260,15 @@ describe("clean-room cinematic post settings", () => {
     anamorphic!.anamorphic!.tint[0] = 0;
     expect(postSettingsForFxPreset("anamorphic")?.anamorphic?.strength).toBeCloseTo(0.9, 6);
     expect(postSettingsForFxPreset("anamorphic")?.anamorphic?.tint[0]).toBeCloseTo(0.35, 6);
+    const fisheye = postSettingsForFxPreset("fisheye");
+    expect(fisheye?.lens).toEqual({ enabled: true, distortion: 0.55, chromatic: 0.012, center: [0.5, 0.5] });
+    expect(fisheye?.grade).toEqual({ preset: "warm", intensity: 0.7 });
+    expect(fisheye?.fog).toBeUndefined();
+    expect(fisheye?.anamorphic).toBeUndefined();
+    fisheye!.lens!.distortion = -0.8;
+    fisheye!.lens!.center[0] = 0;
+    expect(postSettingsForFxPreset("fisheye")?.lens?.distortion).toBeCloseTo(0.55, 6);
+    expect(postSettingsForFxPreset("fisheye")?.lens?.center[0]).toBeCloseTo(0.5, 6);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -253,6 +289,7 @@ describe("clean-room cinematic post settings", () => {
             volumetric: { enabled: true, intensity: 0.45, samples: 16, center: [0.4, 0.5] },
             fog: { enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 },
             anamorphic: { enabled: true, strength: 0.65, threshold: 1.05, tint: [0.3, 0.5, 0.95], stretch: 0.3 },
+            lens: { enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] },
           },
         },
       },
@@ -268,5 +305,6 @@ describe("clean-room cinematic post settings", () => {
       tint: [0.3, 0.5, 0.95],
       stretch: 0.3,
     });
+    expect(environment.post?.lens).toEqual({ enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] });
   });
 });

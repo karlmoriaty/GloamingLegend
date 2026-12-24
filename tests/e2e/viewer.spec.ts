@@ -642,6 +642,25 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(anamorphicDiff.meanPercent).toBeGreaterThan(0.8);
   expect(anamorphicDiff.over2PercentRatio).toBeGreaterThan(0.008);
 
+  // Fisheye preset enables the radial lens distortion + chromatic aberration pass.
+  await page.getByTestId("fx-preset").selectOption("fisheye");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX FISHEYE");
+  const fisheye = await readPost() as {
+    lens?: { enabled?: boolean; distortion?: number; chromatic?: number; center?: number[] };
+    grade?: { preset?: string; intensity?: number };
+    anamorphic?: unknown;
+    fog?: unknown;
+  } | null;
+  expect(fisheye?.lens).toEqual({ enabled: true, distortion: 0.55, chromatic: 0.012, center: [0.5, 0.5] });
+  expect(fisheye?.grade).toEqual({ preset: "warm", intensity: 0.7 });
+  expect(fisheye?.anamorphic).toBeUndefined();
+  expect(fisheye?.fog).toBeUndefined();
+  await page.waitForTimeout(450);
+  const fisheyeBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const fisheyeDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(fisheyeBuffer));
+  expect(fisheyeDiff.meanPercent).toBeGreaterThan(0.8);
+  expect(fisheyeDiff.over2PercentRatio).toBeGreaterThan(0.008);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
