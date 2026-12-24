@@ -130,6 +130,25 @@ describe("clean-room cinematic post settings", () => {
     expect(readPostSettings({ lens: { distortion: -9, chromatic: -1 } })?.lens).toMatchObject({ distortion: -0.8, chromatic: 0 });
     expect(readPostSettings({ lens: { distortion: 0, chromatic: 0 } })?.lens).toBeUndefined();
     expect(readPostSettings({ lens: { enabled: false, distortion: 0.5 } })?.lens).toBeUndefined();
+
+    expect(readPostSettings({ halation: { enabled: true, strength: 1.1, threshold: 0.8, radius: 0.05, tint: [1.2, 0.3, -1] } })?.halation).toEqual({
+      enabled: true,
+      strength: 1.1,
+      threshold: 0.8,
+      radius: 0.05,
+      tint: [1, 0.3, 0],
+    });
+    expect(readPostSettings({ halation: {} })?.halation).toEqual({
+      enabled: true,
+      strength: 0.6,
+      threshold: 1,
+      radius: 0.03,
+      tint: [1, 0.36, 0.16],
+    });
+    expect(readPostSettings({ halation: { strength: 9, threshold: 99, radius: 1 } })?.halation).toMatchObject({ strength: 2.5, threshold: 6, radius: 0.1 });
+    expect(readPostSettings({ halation: { strength: 5, threshold: -2, radius: 0 } })?.halation).toMatchObject({ strength: 2.5, threshold: 0.4, radius: 0.005 });
+    expect(readPostSettings({ halation: { enabled: false, strength: 1 } })?.halation).toBeUndefined();
+    expect(readPostSettings({ halation: { strength: 0 } })?.halation).toBeUndefined();
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -166,6 +185,13 @@ describe("clean-room cinematic post settings", () => {
         chromatic: 0.01,
         center: [0.45, 0.55] as [number, number],
       },
+      halation: {
+        enabled: true,
+        strength: 0.7,
+        threshold: 1.1,
+        radius: 0.04,
+        tint: [1, 0.4, 0.2] as [number, number, number],
+      },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -178,6 +204,8 @@ describe("clean-room cinematic post settings", () => {
     expect(high.anamorphic?.strength).toBe(0.8);
     expect(high.anamorphic?.stretch).toBe(0.4);
     expect(high.lens).toEqual({ enabled: true, distortion: 0.35, chromatic: 0.01, center: [0.45, 0.55] });
+    expect(high.halation?.strength).toBe(0.7);
+    expect(high.halation?.radius).toBe(0.04);
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -198,6 +226,9 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.lens?.distortion).toBe(0.35);
     medium.lens!.center[0] = 0.9;
     expect(post.lens.center[0]).toBe(0.45);
+    expect(medium.halation?.threshold).toBe(1.1);
+    medium.halation!.tint[0] = 0.1;
+    expect(post.halation.tint[0]).toBe(1);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -225,7 +256,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -269,6 +300,16 @@ describe("clean-room cinematic post settings", () => {
     fisheye!.lens!.center[0] = 0;
     expect(postSettingsForFxPreset("fisheye")?.lens?.distortion).toBeCloseTo(0.55, 6);
     expect(postSettingsForFxPreset("fisheye")?.lens?.center[0]).toBeCloseTo(0.5, 6);
+    const halation = postSettingsForFxPreset("halation");
+    expect(halation?.halation).toEqual({ enabled: true, strength: 0.85, threshold: 0.9, radius: 0.035, tint: [1, 0.36, 0.16] });
+    expect(halation?.grade).toEqual({ preset: "teal-orange", intensity: 0.6 });
+    expect(halation?.grain).toBeCloseTo(0.05, 6);
+    expect(halation?.anamorphic).toBeUndefined();
+    expect(halation?.lens).toBeUndefined();
+    halation!.halation!.radius = 0.1;
+    halation!.halation!.tint[1] = 0;
+    expect(postSettingsForFxPreset("halation")?.halation?.radius).toBeCloseTo(0.035, 6);
+    expect(postSettingsForFxPreset("halation")?.halation?.tint[1]).toBeCloseTo(0.36, 6);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -290,6 +331,7 @@ describe("clean-room cinematic post settings", () => {
             fog: { enabled: true, density: 0.08, color: [0.5, 0.6, 0.7], steps: 12 },
             anamorphic: { enabled: true, strength: 0.65, threshold: 1.05, tint: [0.3, 0.5, 0.95], stretch: 0.3 },
             lens: { enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] },
+            halation: { enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] },
           },
         },
       },
@@ -306,5 +348,6 @@ describe("clean-room cinematic post settings", () => {
       stretch: 0.3,
     });
     expect(environment.post?.lens).toEqual({ enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] });
+    expect(environment.post?.halation).toEqual({ enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] });
   });
 });

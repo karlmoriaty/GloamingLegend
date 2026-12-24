@@ -661,6 +661,27 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(fisheyeDiff.meanPercent).toBeGreaterThan(0.8);
   expect(fisheyeDiff.over2PercentRatio).toBeGreaterThan(0.008);
 
+  // Halation preset adds the warm highlight-bleed pass after bloom.
+  await page.getByTestId("fx-preset").selectOption("halation");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX HALATION");
+  const halation = await readPost() as {
+    halation?: { enabled?: boolean; strength?: number; threshold?: number; radius?: number; tint?: number[] };
+    grade?: { preset?: string; intensity?: number };
+    grain?: number;
+    lens?: unknown;
+    anamorphic?: unknown;
+  } | null;
+  expect(halation?.halation).toEqual({ enabled: true, strength: 0.85, threshold: 0.9, radius: 0.035, tint: [1, 0.36, 0.16] });
+  expect(halation?.grade).toEqual({ preset: "teal-orange", intensity: 0.6 });
+  expect(halation?.grain).toBeCloseTo(0.05, 5);
+  expect(halation?.lens).toBeUndefined();
+  expect(halation?.anamorphic).toBeUndefined();
+  await page.waitForTimeout(450);
+  const halationBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const halationDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(halationBuffer));
+  expect(halationDiff.meanPercent).toBeGreaterThan(0.8);
+  expect(halationDiff.over2PercentRatio).toBeGreaterThan(0.008);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
