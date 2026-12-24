@@ -617,6 +617,31 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(fogDiff.meanPercent).toBeGreaterThan(0.5);
   expect(fogDiff.over2PercentRatio).toBeGreaterThan(0.005);
 
+  // Anamorphic preset adds the horizontal lens-streak pass after bloom.
+  await page.getByTestId("fx-preset").selectOption("anamorphic");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX ANAMORPHIC");
+  const anamorphic = await readPost() as {
+    anamorphic?: { enabled?: boolean; strength?: number; threshold?: number; tint?: number[]; stretch?: number };
+    grade?: { preset?: string; intensity?: number };
+    fog?: unknown;
+    volumetric?: unknown;
+  } | null;
+  expect(anamorphic?.anamorphic).toEqual({
+    enabled: true,
+    strength: 0.9,
+    threshold: 0.95,
+    tint: [0.35, 0.55, 1],
+    stretch: 0.4,
+  });
+  expect(anamorphic?.grade).toEqual({ preset: "cool", intensity: 0.55 });
+  expect(anamorphic?.fog).toBeUndefined();
+  expect(anamorphic?.volumetric).toBeUndefined();
+  await page.waitForTimeout(450);
+  const anamorphicBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const anamorphicDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(anamorphicBuffer));
+  expect(anamorphicDiff.meanPercent).toBeGreaterThan(0.8);
+  expect(anamorphicDiff.over2PercentRatio).toBeGreaterThan(0.008);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();

@@ -1,11 +1,11 @@
 # PBR 素材与电影化后期自研计划 / 进度 v0.1
 
-> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（11 套材质 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
+> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（11 套材质 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 横向变形镜头拉丝 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
 > 原则：**不引入外部素材/着色器仓库，不复制任何第三方代码或贴图**；本切片所有贴图由项目脚本生成、所有 shader 为项目原创 GLSL。只参考公开图形学思路（PBR 通道、色彩分级、径向散射、Bloom 等通用概念），不携带外部署名或来源依赖。
 
 ## 1. 自研线一：程序化 PBR 贴图 / 材质
 
-- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（7 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
+- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（11 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
 - 每套材质输出 6 张 256×256 PNG：`albedo.png`（RGB，sRGB）、`normal.png`（RGB，切线空间）、`roughness.png` / `metallic.png` / `ao.png` / `height.png`（灰度）；全部基于周期噪声/整数周期图形，可无缝平铺。
 - 材质清单（`apps/interior-viewer/public/assets/materials/manifest.json`，`origin: "procedural-original"`，`license: "Apache-2.0"`）：
   - `oak`：暖色橡木纹（年轮 + 纤维 + 毛孔，粗糙度 0.55–0.85）
@@ -32,20 +32,22 @@
   - `grade?: { preset: "neutral"|"warm"|"cool"|"teal-orange"|"noir"|"vivid"; intensity: 0..2 }`
   - `volumetric?: { enabled; intensity: 0..3; decay: 0.5..0.99; threshold: 0..2; samples: 4..48; center: [u,v] }`
   - `fog?: { enabled; density: 0..1; color: [r,g,b] 0..4; heightFalloff: 0..2; baseHeight: -100..100; maxDistance: 1..100; steps: 4..48; sunDirection: 归一化向量; sunColor: 0..4 }`
-  - 解析函数 `readPostSettings` 导出并容错/夹取；`resolvePostSettings` 在 high/medium 保留 grade/volumetric/fog，low 关闭整条链。
+  - `anamorphic?: { enabled; strength: 0..2.5; threshold: 0.4..6; tint: [r,g,b] 0..1; stretch: 0.05..0.8 }`
+  - 解析函数 `readPostSettings` 导出并容错/夹取；`resolvePostSettings` 在 high/medium 保留 grade/volumetric/fog/anamorphic，low 关闭整条链。
 - 新原创 GLSL Pass：
-  - 管线顺序：`RenderPass → VolumetricFog → SSAO → Bokeh → Bloom → ColorGrade → VolumetricLight → Vignette/Grain → SMAA → OutputPass`。
-  - `ColorGradeShader`（Bloom 后）：线性 HDR 空间的饱和度/对比度（0.18 灰点）/色温/阴影与高光分离色调；`GRADE_PRESET_PARAMS` 6 组参数，强度从恒等（1,1,0,0）线性插值。
+  - 管线顺序：`RenderPass → VolumetricFog → SSAO → Bokeh → Bloom → AnamorphicStreak → ColorGrade → VolumetricLight → Vignette/Grain → SMAA → OutputPass`。
+  - `AnamorphicStreakShader`（Bloom 后、ColorGrade 前）：以当前 UV 为中心做 24 组水平对称采样（最大偏移 `stretch` UV，高斯权重），对左右样本按 `smoothstep(threshold, threshold*1.8, luma)` 提取 HDR 高光并加权平均，再乘 `tint * strength * 2.8` 叠加回原图，形成冷色横向镜头拉丝；静态画面下结果确定可复现。
+  - `ColorGradeShader`（AnamorphicStreak 后）：线性 HDR 空间的饱和度/对比度（0.18 灰点）/色温/阴影与高光分离色调；`GRADE_PRESET_PARAMS` 6 组参数，强度从恒等（1,1,0,0）线性插值。
   - `VolumetricLightShader`（ColorGrade 后）：屏幕空间径向散射（沿指向 `center` 的射线采样最多 48 步，亮部阈值 + 逐样本 decay + 画面边缘渐隐），aspect 随 resize 更新。
   - `VolumetricFogShader`（紧接 RenderPass，位于 SSAO/Bokeh/Bloom 之前）：给 composer 两个 render target 挂载 `DepthTexture`，在 RenderPass 写出场景后读取 readBuffer 深度重建世界空间视线；沿视线最多 48 步（4..48）做指数高度衰减 + 3D value-noise 雾絮的 Beer-Lambert 积分，带太阳方向前向散射项，并按场景深度在几何表面截断；`setSize/setPixelRatio` 同步深度纹理尺寸并更新 `cameraNear/Far`、逆投影与相机矩阵。
-- 运行时 API：`Experience.setPostSettings(post | null): boolean`、`Experience.getPostSettings(): PostSettings | null`；WebGL2 动态重建 post 管线，WebGPU 直渲后端返回 false（不做隐式降级）；`CINEMATIC_FX_PRESET_IDS` / `CINEMATIC_FX_PRESETS` / `postSettingsForFxPreset` 提供 7 套 viewer 预设（`filmic`/`warm`/`cool`/`teal-orange`/`noir`/`volumetric`/`atmosphere`），均返回深度拷贝的新对象。
-- 观看器 Director 新增 **Cinematic FX** 区块：`fx-preset` 下拉（Off + 6 预设）与 `fx-status` 读数；切换时即时重建管线；WebGL2 后端生效，WebGPU 提示 `FX NEEDS WEBGL2 BACKEND`；默认 Off，不改变既有 WebGL2/WebGPU 对比基线。
+- 运行时 API：`Experience.setPostSettings(post | null): boolean`、`Experience.getPostSettings(): PostSettings | null`；WebGL2 动态重建 post 管线，WebGPU 直渲后端返回 false（不做隐式降级）；`CINEMATIC_FX_PRESET_IDS` / `CINEMATIC_FX_PRESETS` / `postSettingsForFxPreset` 提供 8 套 viewer 预设（`filmic`/`warm`/`cool`/`teal-orange`/`noir`/`volumetric`/`atmosphere`/`anamorphic`），均返回深度拷贝的新对象。
+- 观看器 Director 新增 **Cinematic FX** 区块：`fx-preset` 下拉（Off + 8 预设）与 `fx-status` 读数；切换时即时重建管线；WebGL2 后端生效，WebGPU 提示 `FX NEEDS WEBGL2 BACKEND`；默认 Off，不改变既有 WebGL2/WebGPU 对比基线。
 - 测试：
-  - `tests/runtime/post-effects.test.ts` 4 项（新增 fog 解析/夹取/方向归一化、质量档解析与颜色/向量深拷贝、`atmosphere` 预设与返回拷贝、GLB `environment.post.fog` 读取）；runtime 测试 **111/111**。
-  - `tests/e2e/viewer.spec.ts` `applies clean-room cinematic post effects through WebGL2`（`?backend=webgl2`）：默认 `getPostSettings()=null`；选择 `volumetric` 后校验 grade/bloom/volumetric/vignette/grain 设置、前后画布截图 `meanPercent > 0.8` 且 `over2PercentRatio > 0.01`；切 `noir` 后 grade 为 noir 且无 volumetric；切 `atmosphere` 后校验 fog(density 0.09/steps 16/maxDistance 14)/grade warm 0.7 且截图相对基线 `meanPercent > 0.5`、`over2PercentRatio > 0.005`；切回 Off 清空；无 console 错误。
+  - `tests/runtime/post-effects.test.ts` 4 项（新增 fog/anamorphic 解析/夹取/方向归一化、质量档解析与颜色/向量深拷贝、`atmosphere`/`anamorphic` 预设与返回拷贝、GLB `environment.post.fog/anamorphic` 读取）；runtime 测试 **111/111**。
+  - `tests/e2e/viewer.spec.ts` `applies clean-room cinematic post effects through WebGL2`（`?backend=webgl2`）：默认 `getPostSettings()=null`；选择 `volumetric` 后校验 grade/bloom/volumetric/vignette/grain 设置、前后画布截图 `meanPercent > 0.8` 且 `over2PercentRatio > 0.01`；切 `noir` 后 grade 为 noir 且无 volumetric；切 `atmosphere` 后校验 fog(density 0.09/steps 16/maxDistance 14)/grade warm 0.7 且截图相对基线 `meanPercent > 0.5`、`over2PercentRatio > 0.005`；切 `anamorphic` 后校验 anamorphic(strength 0.9/threshold 0.95/tint [0.35,0.55,1]/stretch 0.4)/grade cool 0.55、无 fog/volumetric，且截图相对基线 `meanPercent > 0.8`、`over2PercentRatio > 0.008`；切回 Off 清空；无 console 错误。
 
 ## 3. 未完成与后续切片
 
-- 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积云/天空散射层；运动模糊/景深调优；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
-- PBR 素材：更多室内材质（灰泥、织物、石材、陶釉等）与 KTX2/WebP 压缩/资产预算整合；splat 与 PBR 材质混合场景。
+- 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积云/天空散射层；镜头畸变/色散/暗角组合与运动模糊；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
+- PBR 素材：KTX2/WebP 压缩与资产预算整合；更多室内材质（胡桃木、皮革、陶瓷、砖/雪/霜等）；splat 与 PBR 材质混合场景。
 - 持续遵守：不引入任何第三方仓库/贴图/着色器源码；如需直接引入必须单独评审许可证与署名义务。
