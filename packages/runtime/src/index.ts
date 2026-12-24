@@ -215,6 +215,18 @@ export interface AnamorphicSettings {
   stretch: number;
 }
 
+export interface HalationSettings {
+  enabled: boolean;
+  /** Additive warm highlight bleed strength (0..2.5). */
+  strength: number;
+  /** HDR luminance threshold for halation sources (0.4..6). */
+  threshold: number;
+  /** Kernel radius in UV units, vertical reference (0.005..0.1). */
+  radius: number;
+  /** Halation tint in linear RGB (0..1 per channel). */
+  tint: [number, number, number];
+}
+
 export interface LensDistortionSettings {
   enabled: boolean;
   /** Radial distortion: positive magnifies the center (fisheye/barrel look), negative pincushions (-0.8..0.8). */
@@ -232,6 +244,7 @@ export interface PostSettings {
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
+  halation?: HalationSettings;
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
   smaa: boolean;
@@ -257,8 +270,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -338,6 +351,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.38, radius: 0.5 },
     grade: { preset: "warm", intensity: 0.7 },
     lens: { enabled: true, distortion: 0.55, chromatic: 0.012, center: [0.5, 0.5] },
+  },
+  halation: {
+    smaa: true,
+    vignette: 0.3,
+    grain: 0.05,
+    bloom: { threshold: 0.8, strength: 0.32, radius: 0.45 },
+    grade: { preset: "teal-orange", intensity: 0.6 },
+    halation: { enabled: true, strength: 0.85, threshold: 0.9, radius: 0.035, tint: [1.0, 0.36, 0.16] },
   },
 };
 
@@ -510,6 +531,20 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.halation)) {
+    const rawHalation = readRecord(value.halation);
+    const enabled = readBoolean(rawHalation.enabled, true);
+    const strength = clampNumber(readNumber(rawHalation.strength, 0.6), 0, 2.5);
+    if (enabled && strength > 0) {
+      post.halation = {
+        enabled: true,
+        strength,
+        threshold: clampNumber(readNumber(rawHalation.threshold, 1.0), 0.4, 6),
+        radius: clampNumber(readNumber(rawHalation.radius, 0.03), 0.005, 0.1),
+        tint: readTriplet(rawHalation.tint, [1.0, 0.36, 0.16], 0, 1),
+      };
+    }
+  }
   if (isRecord(value.lens)) {
     const rawLens = readRecord(value.lens);
     const enabled = readBoolean(rawLens.enabled, true);
@@ -585,6 +620,7 @@ export interface ResolvedPostSettings {
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
+  halation?: HalationSettings;
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
   smaa: boolean;
@@ -618,6 +654,12 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
       color: [...post.fog.color] as [number, number, number],
       sunDirection: [...post.fog.sunDirection] as [number, number, number],
       sunColor: [...post.fog.sunColor] as [number, number, number],
+    };
+  }
+  if (post.halation?.enabled && post.halation.strength > 0) {
+    resolved.halation = {
+      ...post.halation,
+      tint: [...post.halation.tint] as [number, number, number],
     };
   }
   if (post.anamorphic?.enabled && post.anamorphic.strength > 0) {
@@ -1148,6 +1190,55 @@ const ColorGradeShader = {
   `,
 };
 
+const HalationShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    strength: { value: 0.6 },
+    threshold: { value: 1.0 },
+    radius: { value: 0.03 },
+    tint: { value: new THREE.Vector3(1.0, 0.36, 0.16) },
+    aspect: { value: 1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float strength;
+    uniform float threshold;
+    uniform float radius;
+    uniform vec3 tint;
+    uniform float aspect;
+    varying vec2 vUv;
+    float luma(vec3 c) {
+      return dot(c, vec3(0.2126, 0.7152, 0.0722));
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float safeAspect = max(aspect, 0.001);
+      float safeRadius = max(radius, 0.0001);
+      vec3 halo = vec3(0.0);
+      for (int i = 1; i <= 16; i++) {
+        float fi = float(i);
+        float angle = fi * 2.399963;
+        float dist = sqrt(fi / 16.0) * radius;
+        vec2 offset = vec2(cos(angle) / safeAspect, sin(angle)) * dist;
+        vec3 sampleColor = texture2D(tDiffuse, clamp(vUv + offset, vec2(0.001), vec2(0.999))).rgb;
+        float bright = smoothstep(threshold, threshold * 1.6, luma(sampleColor));
+        float weight = 1.0 - 0.45 * (dist / safeRadius);
+        halo += sampleColor * bright * weight;
+      }
+      halo /= 16.0;
+      vec3 bleed = halo * tint * strength * 1.9;
+      gl_FragColor = vec4(color.rgb + bleed, color.a);
+    }
+  `,
+};
+
 const AnamorphicStreakShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1384,8 +1475,9 @@ const VolumetricFogShader = {
 };
 
 /**
- * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> AnamorphicStreak
- * -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> Halation
+ * -> AnamorphicStreak -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> SMAA -> OutputPass.
+ * Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -1476,6 +1568,24 @@ function createPostPipeline(
   }
   if (settings.bloom && settings.bloom.strength > 0) {
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), settings.bloom.strength, settings.bloom.radius, settings.bloom.threshold));
+  }
+  let halationAspect: { value: number } | null = null;
+  if (settings.halation) {
+    const halationPass = new ShaderPass(HalationShader);
+    const halationUniforms = halationPass.uniforms as {
+      strength: { value: number };
+      threshold: { value: number };
+      radius: { value: number };
+      tint: { value: THREE.Vector3 };
+      aspect: { value: number };
+    };
+    halationUniforms.strength.value = settings.halation.strength;
+    halationUniforms.threshold.value = settings.halation.threshold;
+    halationUniforms.radius.value = settings.halation.radius;
+    halationUniforms.tint.value.set(...settings.halation.tint);
+    halationUniforms.aspect.value = width / Math.max(1, height);
+    halationAspect = halationUniforms.aspect;
+    composer.addPass(halationPass);
   }
   if (settings.anamorphic) {
     const anamorphicPass = new ShaderPass(AnamorphicStreakShader);
@@ -1583,6 +1693,9 @@ function createPostPipeline(
       }
       if (lensAspect) {
         lensAspect.value = logicalWidth / logicalHeight;
+      }
+      if (halationAspect) {
+        halationAspect.value = logicalWidth / logicalHeight;
       }
     },
     setPixelRatio(nextRatio: number) {
