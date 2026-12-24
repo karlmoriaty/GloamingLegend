@@ -389,11 +389,11 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const stats = page.getByTestId("xmas-stats");
   await expect(stats).toContainText("GIFTS 12");
   await expect(stats).toContainText("/14");
-  await expect(stats).toContainText("PBR 7");
+  await expect(stats).toContainText("PBR 11");
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingXmas?: { materials?: string[] } };
     return host.__gloamingXmas?.materials ?? [];
-  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green"]);
+  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen"]);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));
@@ -599,6 +599,23 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   const noir = await readPost() as { grade?: { preset?: string; intensity?: number }; volumetric?: unknown } | null;
   expect(noir?.grade).toEqual({ preset: "noir", intensity: 1 });
   expect(noir?.volumetric).toBeUndefined();
+
+  // Atmosphere preset enables the depth-aware raymarched volumetric fog pass.
+  await page.getByTestId("fx-preset").selectOption("atmosphere");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX ATMOSPHERE");
+  const atmosphere = await readPost() as {
+    fog?: { enabled?: boolean; density?: number; steps?: number; maxDistance?: number };
+    grade?: { preset?: string; intensity?: number };
+    volumetric?: unknown;
+  } | null;
+  expect(atmosphere?.fog).toMatchObject({ enabled: true, density: 0.09, steps: 16, maxDistance: 14 });
+  expect(atmosphere?.grade).toEqual({ preset: "warm", intensity: 0.7 });
+  expect(atmosphere?.volumetric).toBeUndefined();
+  await page.waitForTimeout(450);
+  const atmosphereBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const fogDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(atmosphereBuffer));
+  expect(fogDiff.meanPercent).toBeGreaterThan(0.5);
+  expect(fogDiff.over2PercentRatio).toBeGreaterThan(0.005);
 
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");

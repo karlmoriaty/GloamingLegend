@@ -183,12 +183,33 @@ export interface VolumetricLightSettings {
   center: [number, number];
 }
 
+export interface VolumetricFogSettings {
+  enabled: boolean;
+  /** Extinction density (0..1). */
+  density: number;
+  /** Scattering color in linear RGB (0..4 per channel). */
+  color: [number, number, number];
+  /** Exponential height falloff (0..2). */
+  heightFalloff: number;
+  /** World-space height where falloff starts (-100..100). */
+  baseHeight: number;
+  /** Maximum raymarch distance in world units (1..100). */
+  maxDistance: number;
+  /** Raymarch sample count (integer 4..48). */
+  steps: number;
+  /** Directional in-scattering light direction. */
+  sunDirection: [number, number, number];
+  /** Directional in-scattering tint (0..4 per channel). */
+  sunColor: [number, number, number];
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
   dof?: DepthOfFieldSettings;
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
+  fog?: VolumetricFogSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -212,8 +233,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -259,6 +280,24 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.36, radius: 0.5 },
     grade: { preset: "warm", intensity: 0.75 },
     volumetric: { enabled: true, intensity: 0.55, decay: 0.94, threshold: 0.55, samples: 24, center: [0.5, 0.55] },
+  },
+  atmosphere: {
+    smaa: true,
+    vignette: 0.26,
+    grain: 0.03,
+    bloom: { threshold: 0.84, strength: 0.32, radius: 0.48 },
+    grade: { preset: "warm", intensity: 0.7 },
+    fog: {
+      enabled: true,
+      density: 0.09,
+      color: [0.62, 0.68, 0.8],
+      heightFalloff: 0.18,
+      baseHeight: 0,
+      maxDistance: 14,
+      steps: 16,
+      sunDirection: [0.3, 0.8, 0.4],
+      sunColor: [1.0, 0.72, 0.42],
+    },
   },
 };
 
@@ -322,6 +361,17 @@ function readCenter(value: unknown, fallback: [number, number]): [number, number
   return [clampNumber(value[0] as number, 0, 1), clampNumber(value[1] as number, 0, 1)];
 }
 
+function readTriplet(value: unknown, fallback: [number, number, number], min: number, max: number): [number, number, number] {
+  if (!Array.isArray(value) || value.length !== 3 || !value.every((item) => typeof item === "number" && Number.isFinite(item))) {
+    return fallback;
+  }
+  return [
+    clampNumber(value[0] as number, min, max),
+    clampNumber(value[1] as number, min, max),
+    clampNumber(value[2] as number, min, max),
+  ];
+}
+
 export function readPostSettings(value: unknown): PostSettings | undefined {
   if (!isRecord(value)) return undefined;
   const rawBloom = readRecord(value.bloom);
@@ -374,6 +424,35 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
         threshold: clampNumber(readNumber(rawVolumetric.threshold, 0.6), 0, 2),
         samples: Math.round(clampNumber(readNumber(rawVolumetric.samples, 24), 4, 48)),
         center: readCenter(rawVolumetric.center, [0.5, 0.55]),
+      };
+    }
+  }
+  if (isRecord(value.fog)) {
+    const rawFog = readRecord(value.fog);
+    const enabled = readBoolean(rawFog.enabled, true);
+    const density = clampNumber(readNumber(rawFog.density, 0.06), 0, 1);
+    if (enabled && density > 0) {
+      const rawDirection = readTriplet(rawFog.sunDirection, [0.3, 0.8, 0.4], -1, 1);
+      const directionLength = Math.hypot(...rawDirection);
+      const sunDirection: [number, number, number] = directionLength > 1e-4
+        ? [rawDirection[0] / directionLength, rawDirection[1] / directionLength, rawDirection[2] / directionLength]
+        : [0.3, 0.8, 0.4];
+      if (directionLength <= 1e-4) {
+        const fallbackLength = Math.hypot(0.3, 0.8, 0.4);
+        sunDirection[0] /= fallbackLength;
+        sunDirection[1] /= fallbackLength;
+        sunDirection[2] /= fallbackLength;
+      }
+      post.fog = {
+        enabled: true,
+        density,
+        color: readTriplet(rawFog.color, [0.62, 0.68, 0.8], 0, 4),
+        heightFalloff: clampNumber(readNumber(rawFog.heightFalloff, 0.2), 0, 2),
+        baseHeight: clampNumber(readNumber(rawFog.baseHeight, 0), -100, 100),
+        maxDistance: clampNumber(readNumber(rawFog.maxDistance, 14), 1, 100),
+        steps: Math.round(clampNumber(readNumber(rawFog.steps, 16), 4, 48)),
+        sunDirection,
+        sunColor: readTriplet(rawFog.sunColor, [1, 0.75, 0.5], 0, 4),
       };
     }
   }
@@ -437,6 +516,7 @@ export interface ResolvedPostSettings {
   dof?: DepthOfFieldSettings;
   grade?: ColorGradeSettings;
   volumetric?: VolumetricLightSettings;
+  fog?: VolumetricFogSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -461,6 +541,14 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
   if (post.grade && post.grade.intensity > 0) resolved.grade = { ...post.grade };
   if (post.volumetric?.enabled && post.volumetric.intensity > 0) {
     resolved.volumetric = { ...post.volumetric, center: [post.volumetric.center[0], post.volumetric.center[1]] };
+  }
+  if (post.fog?.enabled && post.fog.density > 0) {
+    resolved.fog = {
+      ...post.fog,
+      color: [...post.fog.color] as [number, number, number],
+      sunDirection: [...post.fog.sunDirection] as [number, number, number],
+      sunColor: [...post.fog.sunColor] as [number, number, number],
+    };
   }
   if (quality !== "medium") {
     if (post.ao?.enabled) resolved.ao = { ...post.ao };
@@ -1027,9 +1115,109 @@ const VolumetricLightShader = {
   `,
 };
 
+const VolumetricFogShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    density: { value: 0.06 },
+    fogColor: { value: new THREE.Vector3(0.62, 0.68, 0.8) },
+    heightFalloff: { value: 0.2 },
+    baseHeight: { value: 0 },
+    maxDistance: { value: 14 },
+    steps: { value: 16 },
+    sunDirection: { value: new THREE.Vector3(0.3, 0.8, 0.4) },
+    sunColor: { value: new THREE.Vector3(1, 0.75, 0.5) },
+    time: { value: 0 },
+    inverseProjection: { value: new THREE.Matrix4() },
+    cameraWorld: { value: new THREE.Matrix4() },
+    fogCameraPosition: { value: new THREE.Vector3() },
+    cameraNear: { value: 0.1 },
+    cameraFar: { value: 100 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform float density;
+    uniform vec3 fogColor;
+    uniform float heightFalloff;
+    uniform float baseHeight;
+    uniform float maxDistance;
+    uniform float steps;
+    uniform vec3 sunDirection;
+    uniform vec3 sunColor;
+    uniform float time;
+    uniform mat4 inverseProjection;
+    uniform mat4 cameraWorld;
+    uniform vec3 fogCameraPosition;
+    uniform float cameraNear;
+    uniform float cameraFar;
+    varying vec2 vUv;
+    float hash31(vec3 p) {
+      p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float valueNoise(vec3 p) {
+      vec3 cell = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float n000 = hash31(cell);
+      float n100 = hash31(cell + vec3(1.0, 0.0, 0.0));
+      float n010 = hash31(cell + vec3(0.0, 1.0, 0.0));
+      float n110 = hash31(cell + vec3(1.0, 1.0, 0.0));
+      float n001 = hash31(cell + vec3(0.0, 0.0, 1.0));
+      float n101 = hash31(cell + vec3(1.0, 0.0, 1.0));
+      float n011 = hash31(cell + vec3(0.0, 1.0, 1.0));
+      float n111 = hash31(cell + vec3(1.0, 1.0, 1.0));
+      return mix(
+        mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+        mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+        f.z
+      );
+    }
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      float depth = texture2D(tDepth, vUv).x;
+      float surfaceDistance = (cameraNear * cameraFar) / (cameraFar + depth * (cameraNear - cameraFar));
+      float endDistance = min(surfaceDistance, maxDistance);
+      vec4 clip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+      vec4 view = inverseProjection * clip;
+      view /= view.w;
+      vec3 dirView = normalize(view.xyz);
+      vec3 dirWorld = normalize((cameraWorld * vec4(dirView, 0.0)).xyz);
+      float stepLength = endDistance / max(steps, 1.0);
+      vec3 sunDir = normalize(sunDirection);
+      float sunPhase = pow(max(dot(dirWorld, sunDir), 0.0), 6.0);
+      vec3 lightColor = fogColor + sunColor * sunPhase * 0.45;
+      float transmittance = 1.0;
+      vec3 scattered = vec3(0.0);
+      for (int i = 0; i < 48; i++) {
+        float sampleOn = step(float(i) + 0.5, steps);
+        float travel = stepLength * (float(i) + 0.5);
+        vec3 pos = fogCameraPosition + dirWorld * travel;
+        float height = max(0.0, pos.y - baseHeight);
+        float wisp = 0.72 + 0.28 * valueNoise(pos * 0.85 + vec3(time * 0.04, 0.0, 0.0));
+        float localDensity = density * exp(-heightFalloff * height) * wisp;
+        float alpha = 1.0 - exp(-localDensity * stepLength * sampleOn);
+        scattered += transmittance * alpha * lightColor;
+        transmittance *= 1.0 - alpha;
+      }
+      base.rgb = base.rgb * transmittance + scattered;
+      gl_FragColor = vec4(base.rgb, base.a);
+    }
+  `,
+};
+
 /**
- * Builds the WebGL2 post chain for a v2 scene: RenderPass -> SSAO -> Bokeh -> Bloom -> ColorGrade -> VolumetricLight
- * -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> ColorGrade
+ * -> VolumetricLight -> Vignette/Grain -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -1043,9 +1231,66 @@ function createPostPipeline(
   if (!settings.enabled) return null;
   const width = Math.max(1, renderer.domElement.width);
   const height = Math.max(1, renderer.domElement.height);
+  let logicalWidth = Math.max(1, renderer.domElement.clientWidth || width);
+  let logicalHeight = Math.max(1, renderer.domElement.clientHeight || height);
+  let pixelRatio = renderer.getPixelRatio();
+  let elapsed = 0;
+  const depthTextures: THREE.DepthTexture[] = [];
   const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
+  if (settings.fog) {
+    const attachDepth = (target: THREE.WebGLRenderTarget) => {
+      const depthTexture = new THREE.DepthTexture(width, height);
+      depthTexture.name = "Gloaming.FogDepth";
+      depthTextures.push(depthTexture);
+      target.depthTexture = depthTexture;
+    };
+    attachDepth(composer.renderTarget1);
+    attachDepth(composer.renderTarget2);
+    const fogPass = new ShaderPass(VolumetricFogShader);
+    const fogUniforms = fogPass.uniforms as {
+      tDepth: { value: THREE.Texture | null };
+      density: { value: number };
+      fogColor: { value: THREE.Vector3 };
+      heightFalloff: { value: number };
+      baseHeight: { value: number };
+      maxDistance: { value: number };
+      steps: { value: number };
+      sunDirection: { value: THREE.Vector3 };
+      sunColor: { value: THREE.Vector3 };
+      time: { value: number };
+      inverseProjection: { value: THREE.Matrix4 };
+      cameraWorld: { value: THREE.Matrix4 };
+      fogCameraPosition: { value: THREE.Vector3 };
+      cameraNear: { value: number };
+      cameraFar: { value: number };
+    };
+    fogUniforms.density.value = settings.fog.density;
+    fogUniforms.fogColor.value.set(...settings.fog.color);
+    fogUniforms.heightFalloff.value = settings.fog.heightFalloff;
+    fogUniforms.baseHeight.value = settings.fog.baseHeight;
+    fogUniforms.maxDistance.value = settings.fog.maxDistance;
+    fogUniforms.steps.value = settings.fog.steps;
+    fogUniforms.sunDirection.value.set(...settings.fog.sunDirection);
+    fogUniforms.sunColor.value.set(...settings.fog.sunColor);
+    const originalRender = fogPass.render.bind(fogPass);
+    fogPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      const depthTexture = (readBuffer as THREE.WebGLRenderTarget).depthTexture;
+      fogUniforms.tDepth.value = depthTexture;
+      fogUniforms.time.value = elapsed;
+      camera.updateMatrixWorld();
+      fogUniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
+      fogUniforms.cameraWorld.value.copy(camera.matrixWorld);
+      fogUniforms.fogCameraPosition.value.setFromMatrixPosition(camera.matrixWorld);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        fogUniforms.cameraNear.value = camera.near;
+        fogUniforms.cameraFar.value = camera.far;
+      }
+      originalRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    };
+    composer.addPass(fogPass);
+  }
   if (settings.ao) {
     const ssao = new SSAOPass(scene, camera, width, height);
     ssao.kernelRadius = Math.max(0.05, settings.ao.radius * 8);
@@ -1114,7 +1359,16 @@ function createPostPipeline(
   if (settings.vignette > 0 || settings.grain > 0) composer.addPass(vignetteGrain);
   if (settings.smaa) composer.addPass(new SMAAPass());
   composer.addPass(new OutputPass());
-  let elapsed = 0;
+  const syncDepthTextures = () => {
+    if (depthTextures.length === 0) return;
+    const effectiveWidth = Math.max(1, Math.round(logicalWidth * pixelRatio));
+    const effectiveHeight = Math.max(1, Math.round(logicalHeight * pixelRatio));
+    for (const depthTexture of depthTextures) {
+      depthTexture.image.width = effectiveWidth;
+      depthTexture.image.height = effectiveHeight;
+      depthTexture.dispose();
+    }
+  };
   return {
     render(deltaSeconds: number) {
       elapsed += deltaSeconds;
@@ -1122,15 +1376,22 @@ function createPostPipeline(
       composer.render();
     },
     setSize(nextWidth: number, nextHeight: number) {
-      composer.setSize(Math.max(1, nextWidth), Math.max(1, nextHeight));
+      logicalWidth = Math.max(1, nextWidth);
+      logicalHeight = Math.max(1, nextHeight);
+      composer.setSize(logicalWidth, logicalHeight);
+      syncDepthTextures();
       if (volumetricPass && volumetricAspect) {
-        volumetricAspect.value = Math.max(1, nextWidth) / Math.max(1, nextHeight);
+        volumetricAspect.value = logicalWidth / logicalHeight;
       }
     },
-    setPixelRatio(pixelRatio: number) {
+    setPixelRatio(nextRatio: number) {
+      pixelRatio = nextRatio;
       composer.setPixelRatio(pixelRatio);
+      syncDepthTextures();
     },
     dispose() {
+      for (const depthTexture of depthTextures) depthTexture.dispose();
+      depthTextures.length = 0;
       composer.dispose();
     },
   };

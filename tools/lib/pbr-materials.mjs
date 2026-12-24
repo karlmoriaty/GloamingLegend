@@ -211,6 +211,88 @@ export const MATERIAL_SPECS = [
       );
     },
   },
+  {
+    id: "plaster",
+    title: "Warm lime plaster",
+    normalStrength: 3,
+    sample(u, v) {
+      const cloud = fbm(u, v, 5, 5, 5, 81);
+      const trowel = fbm(u, v, 12, 12, 3, 82);
+      const pores = tileNoise(u * 72, v * 72, 72, 72, 83);
+      const tone = clamp01(cloud * 0.55 + trowel * 0.45);
+      const base = mix3([0.62, 0.56, 0.47], [0.82, 0.77, 0.67], tone);
+      const speck = pores < 0.08 ? 0.88 : 1;
+      return {
+        color: [base[0] * speck, base[1] * speck, base[2] * speck],
+        roughness: clamp01(0.78 + trowel * 0.16),
+        metallic: 0,
+        height: clamp01(0.5 * cloud + 0.35 * trowel + 0.15 * (1 - pores)),
+        ao: clamp01(0.86 + 0.14 * cloud),
+      };
+    },
+  },
+  {
+    id: "stone",
+    title: "Honed warm limestone",
+    normalStrength: 4,
+    sample(u, v) {
+      const strata = fbm(u, v, 4, 10, 4, 91);
+      const grain = fbm(u, v, 40, 40, 3, 92);
+      const pits = tileNoise(u * 48, v * 48, 48, 48, 93);
+      const tone = clamp01(strata * 0.65 + grain * 0.35);
+      const base = mix3([0.42, 0.38, 0.32], [0.68, 0.63, 0.54], tone);
+      const pitShade = pits < 0.12 ? 0.85 : 1;
+      return {
+        color: [base[0] * pitShade, base[1] * pitShade, base[2] * pitShade],
+        roughness: clamp01(0.55 + grain * 0.22 + strata * 0.12),
+        metallic: 0,
+        height: clamp01(0.45 * strata + 0.35 * grain + 0.2 * (1 - pits)),
+        ao: clamp01(0.84 + 0.16 * tone),
+      };
+    },
+  },
+  {
+    id: "terracotta",
+    title: "Glazed terracotta",
+    normalStrength: 3,
+    sample(u, v) {
+      const clay = fbm(u, v, 6, 6, 4, 101);
+      const glaze = fbm(u, v, 18, 18, 3, 102);
+      const crack = Math.pow(1 - Math.abs(Math.sin((u * 2 + v * 3 + clay * 0.4) * Math.PI)), 12);
+      const tone = clamp01(clay * 0.6 + glaze * 0.4);
+      const base = mix3([0.42, 0.17, 0.09], [0.72, 0.36, 0.19], tone);
+      const glazed = mix3([0.55, 0.26, 0.13], [0.85, 0.55, 0.3], glaze);
+      const surface = mix3(base, glazed, 0.45);
+      const crackShade = 1 - crack * 0.2;
+      return {
+        color: [surface[0] * crackShade, surface[1] * crackShade, surface[2] * crackShade],
+        roughness: clamp01(0.3 + clay * 0.15 + crack * 0.12),
+        metallic: 0,
+        height: clamp01(0.5 + clay * 0.15 - crack * 0.3),
+        ao: clamp01(0.86 + 0.14 * clay),
+      };
+    },
+  },
+  {
+    id: "linen",
+    title: "Oatmeal linen weave",
+    normalStrength: 4.5,
+    sample(u, v) {
+      const weaveU = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 48);
+      const weaveV = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 * 48);
+      const weave = weaveU * 0.5 + weaveV * 0.5;
+      const slub = fbm(u, v, 16, 16, 3, 111);
+      const fleck = tileNoise(u * 24, v * 24, 24, 24, 112);
+      const tone = clamp01(0.45 * weave + 0.35 * slub + 0.2 * fleck);
+      return {
+        color: mix3([0.58, 0.52, 0.42], [0.84, 0.79, 0.68], tone),
+        roughness: clamp01(0.78 + 0.14 * slub),
+        metallic: 0,
+        height: clamp01(0.55 * weave + 0.3 * slub + 0.15 * fleck),
+        ao: clamp01(0.8 + 0.2 * weave),
+      };
+    },
+  },
 ];
 
 export const MATERIAL_IDS = MATERIAL_SPECS.map((spec) => spec.id);
