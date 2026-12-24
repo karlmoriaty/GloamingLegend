@@ -389,11 +389,11 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const stats = page.getByTestId("xmas-stats");
   await expect(stats).toContainText("GIFTS 12");
   await expect(stats).toContainText("/14");
-  await expect(stats).toContainText("PBR 11");
+  await expect(stats).toContainText("PBR 15");
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingXmas?: { materials?: string[] } };
     return host.__gloamingXmas?.materials ?? [];
-  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen"]);
+  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen", "walnut", "leather", "ceramic", "knit"]);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));

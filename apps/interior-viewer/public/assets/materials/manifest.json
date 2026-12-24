@@ -156,6 +156,58 @@
         "height"
       ],
       "pixelHash": "67caf782a94b27ac4ac5a0ae2123f6d388eb8ecf6e2fe7067b02d42fdaf1c546"
+    },
+    {
+      "id": "walnut",
+      "title": "Dark walnut wood",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "991383091d41defeffb0b2c712299005044e5c20a7a87645921404e18bcadf9e"
+    },
+    {
+      "id": "leather",
+      "title": "Caramel pebbled leather",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "83b6e15c611e6506abb1584e17afd7cc6d08eb38b42beb87307645b2e98f1f4c"
+    },
+    {
+      "id": "ceramic",
+      "title": "Speckled indigo ceramic glaze",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "6c754e506e58f8da7cea3fad0f5f30616916f395ed2475e91cc770c9fc888498"
+    },
+    {
+      "id": "knit",
+      "title": "Nordic crimson knit",
+      "maps": [
+        "albedo",
+        "normal",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "6013ee2c23315ae8051e7b907583c9cee184a8bc1f515cfd8241e6a70d1dcd29"
     }
   ]
 }

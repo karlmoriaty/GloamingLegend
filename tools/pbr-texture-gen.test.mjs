@@ -20,8 +20,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const work = join(root, "artifacts/m12/pbr-tests");
 
 test("generates all map types deterministically with expected channel layouts", () => {
-  assert.equal(MATERIAL_IDS.length, 11);
-  assert.deepEqual(MATERIAL_IDS, ["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen"]);
+  assert.equal(MATERIAL_IDS.length, 15);
+  assert.deepEqual(MATERIAL_IDS, [
+    "oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen",
+    "walnut", "leather", "ceramic", "knit",
+  ]);
   assert.deepEqual(MATERIAL_IDS, MATERIAL_SPECS.map((spec) => spec.id));
   const first = generateMaterial("oak", 64);
   const second = generateMaterial("oak", 64);
@@ -133,12 +136,12 @@ test("CLI writes manifest, verifies generated files and reports tampering", () =
   const out = join(work, "cli-out");
   const generated = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--out", out, "--size", "64"], { cwd: root, encoding: "utf8" });
   assert.equal(generated.status, 0, generated.stderr);
-  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=11 maps=66 resolution=64/);
+  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=15 maps=90 resolution=64/);
   const manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.origin, "procedural-original");
   assert.equal(manifest.resolution, 64);
-  assert.equal(manifest.materials.length, 11);
+  assert.equal(manifest.materials.length, 15);
   assert.deepEqual(manifest.maps, MAP_NAMES);
   assert.equal(manifest.materials[0].pixelHash.length, 64);
   const verified = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--out", out, "--size", "64", "--check"], { cwd: root, encoding: "utf8" });
