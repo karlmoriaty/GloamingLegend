@@ -23,6 +23,7 @@ import {
   SphereGeometry,
   Texture,
   TextureLoader,
+  TorusGeometry,
   Vector2,
   type BufferGeometry,
   type Camera,
@@ -95,7 +96,7 @@ interface PbrTextureSet {
   aoMap: Texture;
 }
 
-type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen" | "plaster" | "stone" | "terracotta" | "linen";
+type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen" | "plaster" | "stone" | "terracotta" | "linen" | "walnut" | "leather" | "ceramic" | "knit";
 type PbrLibrary = Partial<Record<PbrKey, PbrTextureSet>>;
 
 const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: number }> = [
@@ -110,6 +111,10 @@ const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: numb
   { key: "stone", id: "stone", repeatX: 2, repeatY: 2 },
   { key: "terracotta", id: "terracotta", repeatX: 1, repeatY: 1 },
   { key: "linen", id: "linen", repeatX: 3, repeatY: 3 },
+  { key: "walnut", id: "walnut", repeatX: 1, repeatY: 2 },
+  { key: "leather", id: "leather", repeatX: 1, repeatY: 1 },
+  { key: "ceramic", id: "ceramic", repeatX: 1, repeatY: 1 },
+  { key: "knit", id: "knit", repeatX: 3, repeatY: 3 },
 ];
 
 async function loadPbrSet(id: string, repeatX: number, repeatY: number): Promise<PbrTextureSet | null> {
@@ -383,6 +388,61 @@ function buildWorld(pbr: PbrLibrary): {
     flame.name = `xmas-candle-flame-${index}`;
     flame.position.set(x, height + 0.075, z);
     addDecor(flame);
+  }
+  // Dark walnut yule logs resting on the hearth edge.
+  for (const [index, x, y, z, rotY] of [[0, -0.86, 0.16, -0.92, 0.3], [1, -0.84, 0.37, -0.95, 0.12], [2, -0.88, 0.15, -0.62, 1.1]] as const) {
+    const log = new Mesh(
+      ensureUv1(new CylinderGeometry(0.11, 0.12, 0.72, 14)),
+      withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.72, metalness: 0 }), pbr.walnut),
+    );
+    log.name = `xmas-walnut-log-${index}`;
+    log.position.set(x, y, z);
+    log.rotation.set(0, rotY, Math.PI / 2);
+    decorGroup.add(log);
+  }
+  // Two leather-bound carol books beside the gift mat.
+  for (const [index, x, y, z, w, h, d, rotY] of [
+    [0, 0.98, 0.048, -0.28, 0.3, 0.055, 0.22, 0.28],
+    [1, 0.96, 0.113, -0.26, 0.26, 0.048, 0.2, -0.2],
+  ] as const) {
+    const book = new Mesh(
+      ensureUv1(new BoxGeometry(w, h, d)),
+      withPbr(new MeshStandardMaterial({ color: 0x7a4527, roughness: 0.6, metalness: 0 }), pbr.leather),
+    );
+    book.name = `xmas-leather-book-${index}`;
+    book.position.set(x, y, z);
+    book.rotation.y = rotY;
+    decorGroup.add(book);
+  }
+  // Speckled indigo ceramic mug with a handle near the hearth.
+  const mug = new Mesh(
+    ensureUv1(new CylinderGeometry(0.075, 0.068, 0.15, 16)),
+    withPbr(new MeshStandardMaterial({ color: 0x2c5b7a, roughness: 0.25, metalness: 0.05 }), pbr.ceramic),
+  );
+  mug.name = "xmas-ceramic-mug";
+  mug.position.set(0.75, 0.095, -0.95);
+  decorGroup.add(mug);
+  const mugHandle = new Mesh(
+    ensureUv1(new TorusGeometry(0.048, 0.013, 8, 16, Math.PI * 1.25)),
+    withPbr(new MeshStandardMaterial({ color: 0x2c5b7a, roughness: 0.25, metalness: 0.05 }), pbr.ceramic),
+  );
+  mugHandle.name = "xmas-ceramic-mug-handle";
+  mugHandle.position.set(0.848, 0.1, -0.95);
+  mugHandle.rotation.z = -Math.PI * 0.55;
+  decorGroup.add(mugHandle);
+  // Folded Nordic knit throw draped over the rug edge.
+  for (const [index, x, y, z, w, h, d, rotY] of [
+    [0, -0.95, 0.083, 0.22, 0.52, 0.055, 0.4, 0.2],
+    [1, -0.95, 0.135, 0.22, 0.48, 0.05, 0.36, -0.1],
+  ] as const) {
+    const throwFold = new Mesh(
+      ensureUv1(new BoxGeometry(w, h, d)),
+      withPbr(new MeshStandardMaterial({ color: 0x8a1f26, roughness: 0.86, metalness: 0 }), pbr.knit),
+    );
+    throwFold.name = `xmas-knit-throw-${index}`;
+    throwFold.position.set(x, y, z);
+    throwFold.rotation.y = rotY;
+    decorGroup.add(throwFold);
   }
   // Warm fairy lights.
   for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {

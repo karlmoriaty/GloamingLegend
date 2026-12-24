@@ -293,6 +293,88 @@ export const MATERIAL_SPECS = [
       };
     },
   },
+  {
+    id: "walnut",
+    title: "Dark walnut wood",
+    normalStrength: 5,
+    sample(u, v) {
+      const warp = fbm(u, v, 3, 3, 4, 121) - 0.5;
+      const swirl = Math.sin((v * 4 + warp * 2.2 + 0.2 * Math.sin(u * Math.PI * 2 * 2)) * Math.PI * 2);
+      const ring = 0.5 + 0.5 * swirl;
+      const fibers = fbm(u, v, 8, 48, 4, 122);
+      const pores = tileNoise(u * 44, v * 104, 44, 104, 123);
+      const tone = clamp01(ring * 0.55 + fibers * 0.45);
+      const base = mix3([0.12, 0.065, 0.035], [0.42, 0.24, 0.12], tone);
+      const poreShade = pores < 0.16 ? 0.7 : 1;
+      return {
+        color: [base[0] * poreShade, base[1] * poreShade, base[2] * poreShade],
+        roughness: clamp01(0.48 + fibers * 0.22 + (1 - ring) * 0.08),
+        metallic: 0,
+        height: clamp01(ring * 0.45 + fibers * 0.35 + pores * 0.2),
+        ao: clamp01(0.82 + 0.18 * ring),
+      };
+    },
+  },
+  {
+    id: "leather",
+    title: "Caramel pebbled leather",
+    normalStrength: 4,
+    sample(u, v) {
+      const pebble = fbm(u, v, 48, 48, 3, 131);
+      const crease = Math.abs(fbm(u, v, 10, 10, 3, 132) - 0.5) * 2;
+      const wear = fbm(u, v, 5, 5, 3, 133);
+      const tone = clamp01(pebble * 0.55 + wear * 0.45);
+      const creaseShade = crease < 0.12 ? 0.78 : 1;
+      const base = mix3([0.22, 0.105, 0.05], [0.56, 0.31, 0.16], tone);
+      return {
+        color: [base[0] * creaseShade, base[1] * creaseShade, base[2] * creaseShade],
+        roughness: clamp01(0.42 + wear * 0.22 + (1 - pebble) * 0.1),
+        metallic: 0,
+        height: clamp01(0.55 * pebble + 0.25 * (1 - crease) + 0.2 * wear),
+        ao: clamp01(0.82 + 0.18 * pebble),
+      };
+    },
+  },
+  {
+    id: "ceramic",
+    title: "Speckled indigo ceramic glaze",
+    normalStrength: 2,
+    sample(u, v) {
+      const glaze = fbm(u, v, 6, 6, 4, 141);
+      const pool = fbm(u, v, 16, 16, 3, 142);
+      const speck = tileNoise(u * 96, v * 96, 96, 96, 143);
+      const fleck = speck < 0.09;
+      const base = mix3([0.07, 0.16, 0.24], [0.18, 0.36, 0.5], clamp01(glaze * 0.65 + pool * 0.35));
+      return {
+        color: fleck ? mix3(base, [0.72, 0.62, 0.46], 0.85) : base,
+        roughness: clamp01(0.16 + pool * 0.12 + (fleck ? 0.35 : 0)),
+        metallic: 0,
+        height: clamp01(0.5 + glaze * 0.2 - (fleck ? 0.2 : 0)),
+        ao: clamp01(0.9 + 0.1 * pool),
+      };
+    },
+  },
+  {
+    id: "knit",
+    title: "Nordic crimson knit",
+    normalStrength: 5,
+    sample(u, v) {
+      const rib = 0.5 + 0.5 * Math.cos(u * Math.PI * 2 * 16);
+      const columnPhase = fract(u * 16) - 0.5;
+      const stitch = 0.5 + 0.5 * Math.sin((v * 24 * 2 + Math.abs(columnPhase) * 1.6) * Math.PI * 2);
+      const fuzz = fbm(u, v, 40, 40, 3, 151);
+      const weave = clamp01(0.55 * rib + 0.3 * stitch + 0.15 * fuzz);
+      const fairIsle = fract(u * 5 + v * 5) < 0.18 || fract(u * 5 - v * 5) < 0.18;
+      const base = mix3([0.42, 0.06, 0.08], [0.62, 0.13, 0.12], weave);
+      return {
+        color: fairIsle ? mix3(base, [0.9, 0.84, 0.72], 0.8) : base,
+        roughness: clamp01(0.78 + fuzz * 0.15),
+        metallic: 0,
+        height: clamp01(0.7 * weave + (fairIsle ? 0.15 : 0) + 0.15 * fuzz),
+        ao: clamp01(0.82 + 0.18 * weave),
+      };
+    },
+  },
 ];
 
 export const MATERIAL_IDS = MATERIAL_SPECS.map((spec) => spec.id);

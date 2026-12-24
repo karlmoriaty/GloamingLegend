@@ -1,11 +1,11 @@
 # PBR 素材与电影化后期自研计划 / 进度 v0.1
 
-> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（11 套材质 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 横向变形镜头拉丝 / 径向镜头畸变与色散 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
+> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（15 套材质 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 横向变形镜头拉丝 / 径向镜头畸变与色散 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
 > 原则：**不引入外部素材/着色器仓库，不复制任何第三方代码或贴图**；本切片所有贴图由项目脚本生成、所有 shader 为项目原创 GLSL。只参考公开图形学思路（PBR 通道、色彩分级、径向散射、Bloom 等通用概念），不携带外部署名或来源依赖。
 
 ## 1. 自研线一：程序化 PBR 贴图 / 材质
 
-- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（11 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
+- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（15 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
 - 每套材质输出 6 张 256×256 PNG：`albedo.png`（RGB，sRGB）、`normal.png`（RGB，切线空间）、`roughness.png` / `metallic.png` / `ao.png` / `height.png`（灰度）；全部基于周期噪声/整数周期图形，可无缝平铺。
 - 材质清单（`apps/interior-viewer/public/assets/materials/manifest.json`，`origin: "procedural-original"`，`license: "Apache-2.0"`）：
   - `oak`：暖色橡木纹（年轮 + 纤维 + 毛孔，粗糙度 0.55–0.85）
@@ -19,12 +19,16 @@
   - `stone`：暖色洞石（层理 + 颗粒 + 孔蚀，粗糙度 0.55–0.89）
   - `terracotta`：釉面陶土（陶胎/釉色混合 + 周期冰裂纹）
   - `linen`：燕麦色亚麻（48 周期经纬织纹 + 竹节/麻点）
-- 生成物总计 **66 张贴图 + manifest，2,780,662 字节**；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
-- 测试 `tools/pbr-texture-gen.test.mjs` **4/4**：确定性/通道布局/11 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义、CLI 生成/manifest/篡改检测；CI 新增 `PBR procedural texture check (M12)` 步骤。
+  - `walnut`：深色胡桃木（旋涡年轮 + 纤维 + 毛孔）
+  - `leather`：焦糖色荔枝纹皮革（细颗粒 + 折痕压暗 + 磨耗噪声）
+  - `ceramic`：靛蓝斑点釉面陶（釉料流动 + 高频斑点）
+  - `knit`：绯红北欧针织（16 列罗纹 + 24 行针脚 + 斜向费尔岛浅色条带）
+- 生成物总计 **90 张贴图 + manifest，3,921,628 字节**；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
+- 测试 `tools/pbr-texture-gen.test.mjs` **4/4**：确定性/通道布局/15 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义、CLI 生成/manifest/篡改检测；CI 新增 `PBR procedural texture check (M12)` 步骤。
 - viewer 接入 `apps/interior-viewer/src/christmasDemo.ts`：
-  - 启动时并行加载 11 套贴图（`TextureLoader`，`RepeatWrapping`，albedo sRGB、数据贴图线性空间），失败自动回退到纯色 `MeshStandardMaterial`。
-  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、新增石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`；为 `aoMap` 补齐 `uv1`。
-  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 11`；`dispose()` 统一释放几何、材质与贴图。
+  - 启动时并行加载 15 套贴图（`TextureLoader`，`RepeatWrapping`，albedo sRGB、数据贴图线性空间），失败自动回退到纯色 `MeshStandardMaterial`。
+  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`，以及新增胡桃木柴 `xmas-walnut-log-*` `walnut`、两本皮革颂歌书 `xmas-leather-book-*` `leather`、靛蓝陶瓷马克杯与把手 `xmas-ceramic-mug`/`xmas-ceramic-mug-handle` `ceramic`、两条折叠针织毯 `xmas-knit-throw-*` `knit`；为 `aoMap` 补齐 `uv1`。
+  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 15`；`dispose()` 统一释放几何、材质与贴图。
 
 ## 2. 自研线二：clean-room 电影化渲染后期
 
