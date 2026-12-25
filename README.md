@@ -3,7 +3,7 @@
 
 # GloamingLegend（暮色传说）
 
-面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF + WebView2 保真视口 + Silk.NET 原生 draft 视口），并通过无头 Blender 服务处理重度几何。
+面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF + WebView2 保真视口 + Silk.NET 原生 draft 视口），并通过无头 Blender 服务处理重度几何。目前已通过GloamingLegend制作的成果有：[3d-map-everywhere](https://github.com/karlmoriaty/3d-map-everywhere)
 
 > 快速开始：[docs/guide/quickstart.md](docs/guide/quickstart.md) · 示例：[examples/hello-cube](examples/hello-cube/README.md)
 
