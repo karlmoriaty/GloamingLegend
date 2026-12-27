@@ -3,8 +3,11 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
+  buildColorLutData,
   CINEMATIC_FX_PRESET_IDS,
   CINEMATIC_FX_PRESETS,
+  COLOR_LUT_PRESET_IDS,
+  COLOR_LUT_SIZE,
   GRADE_PRESET_PARAMS,
   postSettingsForFxPreset,
   readEnvironment,
@@ -171,6 +174,12 @@ describe("clean-room cinematic post settings", () => {
     });
     expect(readPostSettings({ matte: { enabled: false, aspect: 2.39 } })?.matte).toBeUndefined();
     expect(readPostSettings({ matte: { opacity: 0 } })?.matte).toBeUndefined();
+
+    expect(readPostSettings({ lut: { preset: "moonlight", intensity: 1.3 } })?.lut).toEqual({ preset: "moonlight", intensity: 1.3 });
+    expect(readPostSettings({ lut: {} })?.lut).toEqual({ preset: "bleach-bypass", intensity: 1 });
+    expect(readPostSettings({ lut: { preset: "unknown", intensity: 9 } })?.lut).toEqual({ preset: "bleach-bypass", intensity: 2 });
+    expect(readPostSettings({ lut: { preset: "golden-hour", intensity: -1 } })?.lut).toBeUndefined();
+    expect(readPostSettings({ lut: { preset: "golden-hour", intensity: 0 } })?.lut).toBeUndefined();
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -215,6 +224,7 @@ describe("clean-room cinematic post settings", () => {
         tint: [1, 0.4, 0.2] as [number, number, number],
       },
       matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 },
+      lut: { preset: "cross-process" as const, intensity: 0.8 },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -230,6 +240,7 @@ describe("clean-room cinematic post settings", () => {
     expect(high.halation?.strength).toBe(0.7);
     expect(high.halation?.radius).toBe(0.04);
     expect(high.matte).toEqual({ enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 });
+    expect(high.lut).toEqual({ preset: "cross-process", intensity: 0.8 });
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -256,6 +267,9 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.matte?.opacity).toBe(0.9);
     medium.matte!.aspect = 1.85;
     expect(post.matte.aspect).toBe(2.39);
+    expect(medium.lut?.preset).toBe("cross-process");
+    medium.lut!.intensity = 2;
+    expect(post.lut.intensity).toBe(0.8);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -283,7 +297,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -346,6 +360,13 @@ describe("clean-room cinematic post settings", () => {
     widescreen!.matte!.opacity = 0.2;
     expect(postSettingsForFxPreset("widescreen")?.matte?.aspect).toBeCloseTo(2.39, 6);
     expect(postSettingsForFxPreset("widescreen")?.matte?.opacity).toBeCloseTo(1, 6);
+    const bleach = postSettingsForFxPreset("bleach-bypass");
+    expect(bleach?.lut).toEqual({ preset: "bleach-bypass", intensity: 1 });
+    expect(bleach?.grade).toEqual({ preset: "warm", intensity: 0.35 });
+    expect(bleach?.grain).toBeCloseTo(0.045, 6);
+    expect(bleach?.matte).toBeUndefined();
+    bleach!.lut!.intensity = 2;
+    expect(postSettingsForFxPreset("bleach-bypass")?.lut?.intensity).toBeCloseTo(1, 6);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -369,6 +390,7 @@ describe("clean-room cinematic post settings", () => {
             lens: { enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] },
             halation: { enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] },
             matte: { enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 },
+            lut: { preset: "moonlight", intensity: 0.7 },
           },
         },
       },
@@ -387,5 +409,50 @@ describe("clean-room cinematic post settings", () => {
     expect(environment.post?.lens).toEqual({ enabled: true, distortion: -0.2, chromatic: 0.008, center: [0.48, 0.52] });
     expect(environment.post?.halation).toEqual({ enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] });
     expect(environment.post?.matte).toEqual({ enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 });
+    expect(environment.post?.lut).toEqual({ preset: "moonlight", intensity: 0.7 });
+  });
+
+  it("bakes deterministic 17^3 clean-room color LUT atlases", () => {
+    expect(COLOR_LUT_PRESET_IDS).toEqual(["bleach-bypass", "golden-hour", "moonlight", "cross-process"]);
+    expect(COLOR_LUT_SIZE).toBe(17);
+    const size = COLOR_LUT_SIZE;
+    const voxel = (data: Uint8Array, r: number, g: number, b: number) => {
+      const index = ((b * size + g) * size + r) * 4;
+      return [data[index]!, data[index + 1]!, data[index + 2]!, data[index + 3]!] as const;
+    };
+    const luts = COLOR_LUT_PRESET_IDS.map((preset) => buildColorLutData(preset));
+    for (const lut of luts) {
+      expect(lut.size).toBe(size);
+      expect(lut.data).toBeInstanceOf(Uint8Array);
+      expect(lut.data.length).toBe(size * size * size * 4);
+      for (let i = 3; i < lut.data.length; i += 4) expect(lut.data[i]).toBe(255);
+    }
+    expect(new Set(luts.map((lut) => lut.data.join(","))).size).toBe(4);
+    expect(buildColorLutData("bleach-bypass").data).toEqual(buildColorLutData("bleach-bypass").data);
+    expect(buildColorLutData("golden-hour").data).toEqual(buildColorLutData("golden-hour").data);
+
+    const [bleach, golden, moon, cross] = luts as [
+      { data: Uint8Array },
+      { data: Uint8Array },
+      { data: Uint8Array },
+      { data: Uint8Array },
+    ];
+    const mid = size >> 1;
+    const goldenGray = voxel(golden.data, mid, mid, mid);
+    expect(goldenGray[0]).toBeGreaterThan(goldenGray[2] + 20);
+    const moonGray = voxel(moon.data, mid, mid, mid);
+    expect(moonGray[2]).toBeGreaterThan(moonGray[0] + 20);
+    expect(voxel(moon.data, size - 1, size - 1, size - 1)[2]).toBe(255);
+
+    const bleachRed = voxel(bleach.data, size - 1, 0, 0);
+    expect(bleachRed[0]).toBeLessThan(230);
+    expect(bleachRed[1]).toBeGreaterThan(0);
+    const bleachMid = voxel(bleach.data, mid, mid, mid);
+    expect(bleachMid[2]).toBeGreaterThan(bleachMid[0]);
+
+    const crossBlack = voxel(cross.data, 0, 0, 0);
+    expect(crossBlack[2]).toBeGreaterThan(crossBlack[0] + 15);
+    const crossWhite = voxel(cross.data, size - 1, size - 1, size - 1);
+    expect(crossWhite[0]).toBeGreaterThan(crossWhite[2] + 10);
   });
 });
