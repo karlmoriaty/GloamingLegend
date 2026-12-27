@@ -237,6 +237,16 @@ export interface LensDistortionSettings {
   center: [number, number];
 }
 
+export interface WidescreenMatteSettings {
+  enabled: boolean;
+  /** Target content aspect ratio shown inside the frame (1.0..3.0, e.g. 2.39 scope, 1.85 flat). */
+  aspect: number;
+  /** Soft edge feather in UV units (0..0.1). */
+  feather: number;
+  /** Black bar overlay opacity (0..1). */
+  opacity: number;
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
@@ -247,6 +257,7 @@ export interface PostSettings {
   halation?: HalationSettings;
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
+  matte?: WidescreenMatteSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -270,8 +281,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -359,6 +370,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.8, strength: 0.32, radius: 0.45 },
     grade: { preset: "teal-orange", intensity: 0.6 },
     halation: { enabled: true, strength: 0.85, threshold: 0.9, radius: 0.035, tint: [1.0, 0.36, 0.16] },
+  },
+  widescreen: {
+    smaa: true,
+    vignette: 0.26,
+    grain: 0.03,
+    bloom: { threshold: 0.82, strength: 0.36, radius: 0.5 },
+    grade: { preset: "warm", intensity: 0.75 },
+    matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 1 },
   },
 };
 
@@ -559,6 +578,19 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.matte)) {
+    const rawMatte = readRecord(value.matte);
+    const enabled = readBoolean(rawMatte.enabled, true);
+    const opacity = clampNumber(readNumber(rawMatte.opacity, 1), 0, 1);
+    if (enabled && opacity > 0) {
+      post.matte = {
+        enabled: true,
+        aspect: clampNumber(readNumber(rawMatte.aspect, 2.39), 1.0, 3.0),
+        feather: clampNumber(readNumber(rawMatte.feather, 0.004), 0, 0.1),
+        opacity,
+      };
+    }
+  }
   return post;
 }
 
@@ -623,6 +655,7 @@ export interface ResolvedPostSettings {
   halation?: HalationSettings;
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
+  matte?: WidescreenMatteSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -673,6 +706,9 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
       ...post.lens,
       center: [post.lens.center[0], post.lens.center[1]],
     };
+  }
+  if (post.matte?.enabled && post.matte.opacity > 0) {
+    resolved.matte = { ...post.matte };
   }
   if (quality !== "medium") {
     if (post.ao?.enabled) resolved.ao = { ...post.ao };
@@ -1335,6 +1371,51 @@ const VolumetricLightShader = {
   `,
 };
 
+const WidescreenMatteShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    opacity: { value: 1 },
+    aspect: { value: 2.39 },
+    viewAspect: { value: 16 / 9 },
+    feather: { value: 0.004 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float opacity;
+    uniform float aspect;
+    uniform float viewAspect;
+    uniform float feather;
+    varying vec2 vUv;
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float safeView = max(viewAspect, 0.001);
+      float safeTarget = max(aspect, 0.001);
+      float f = max(feather, 0.0001);
+      float inside;
+      if (safeTarget >= safeView) {
+        float halfHeight = 0.5 * safeView / safeTarget;
+        float lo = 0.5 - halfHeight;
+        float hi = 0.5 + halfHeight;
+        inside = smoothstep(lo - f, lo + f, vUv.y) * (1.0 - smoothstep(hi - f, hi + f, vUv.y));
+      } else {
+        float halfWidth = 0.5 * safeTarget / safeView;
+        float lo = 0.5 - halfWidth;
+        float hi = 0.5 + halfWidth;
+        inside = smoothstep(lo - f, lo + f, vUv.x) * (1.0 - smoothstep(hi - f, hi + f, vUv.x));
+      }
+      float barMix = clamp(opacity * (1.0 - inside), 0.0, 1.0);
+      gl_FragColor = vec4(color.rgb * (1.0 - barMix), color.a);
+    }
+  `,
+};
+
 const LensDistortionShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1476,8 +1557,8 @@ const VolumetricFogShader = {
 
 /**
  * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> Halation
- * -> AnamorphicStreak -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> SMAA -> OutputPass.
- * Returns null when post is absent/disabled or quality is low.
+ * -> AnamorphicStreak -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> WidescreenMatte
+ * -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -1665,6 +1746,22 @@ function createPostPipeline(
   uniforms.intensity.value = settings.vignette;
   uniforms.grain.value = settings.grain;
   if (settings.vignette > 0 || settings.grain > 0) composer.addPass(vignetteGrain);
+  let matteViewAspect: { value: number } | null = null;
+  if (settings.matte) {
+    const mattePass = new ShaderPass(WidescreenMatteShader);
+    const matteUniforms = mattePass.uniforms as {
+      opacity: { value: number };
+      aspect: { value: number };
+      viewAspect: { value: number };
+      feather: { value: number };
+    };
+    matteUniforms.opacity.value = settings.matte.opacity;
+    matteUniforms.aspect.value = settings.matte.aspect;
+    matteUniforms.viewAspect.value = logicalWidth / logicalHeight;
+    matteUniforms.feather.value = settings.matte.feather;
+    matteViewAspect = matteUniforms.viewAspect;
+    composer.addPass(mattePass);
+  }
   if (settings.smaa) composer.addPass(new SMAAPass());
   composer.addPass(new OutputPass());
   const syncDepthTextures = () => {
@@ -1696,6 +1793,9 @@ function createPostPipeline(
       }
       if (halationAspect) {
         halationAspect.value = logicalWidth / logicalHeight;
+      }
+      if (matteViewAspect) {
+        matteViewAspect.value = logicalWidth / logicalHeight;
       }
     },
     setPixelRatio(nextRatio: number) {

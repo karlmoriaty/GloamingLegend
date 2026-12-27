@@ -682,6 +682,25 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(halationDiff.meanPercent).toBeGreaterThan(0.8);
   expect(halationDiff.over2PercentRatio).toBeGreaterThan(0.008);
 
+  // Widescreen preset adds 2.39:1 matte bars (view aspect 16:9 -> ~25.6% of the frame is masked).
+  await page.getByTestId("fx-preset").selectOption("widescreen");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX WIDESCREEN");
+  const widescreen = await readPost() as {
+    matte?: { enabled?: boolean; aspect?: number; feather?: number; opacity?: number };
+    grade?: { preset?: string; intensity?: number };
+    halation?: unknown;
+    lens?: unknown;
+  } | null;
+  expect(widescreen?.matte).toEqual({ enabled: true, aspect: 2.39, feather: 0.004, opacity: 1 });
+  expect(widescreen?.grade).toEqual({ preset: "warm", intensity: 0.75 });
+  expect(widescreen?.halation).toBeUndefined();
+  expect(widescreen?.lens).toBeUndefined();
+  await page.waitForTimeout(450);
+  const widescreenBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const widescreenDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(widescreenBuffer));
+  expect(widescreenDiff.meanPercent).toBeGreaterThan(2);
+  expect(widescreenDiff.over2PercentRatio).toBeGreaterThan(0.1);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
