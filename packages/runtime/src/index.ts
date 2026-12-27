@@ -169,6 +169,88 @@ export interface ColorGradeSettings {
   intensity: number;
 }
 
+export type ColorLutPreset = "bleach-bypass" | "golden-hour" | "moonlight" | "cross-process";
+export const COLOR_LUT_PRESET_IDS: ColorLutPreset[] = ["bleach-bypass", "golden-hour", "moonlight", "cross-process"];
+export const COLOR_LUT_SIZE = 17;
+
+export interface LutSettings {
+  preset: ColorLutPreset;
+  /** Mix from the original color (0) to the LUT result (1); clamped to 0..2. */
+  intensity: number;
+}
+
+type LutVector = [number, number, number];
+const lutLuma = (c: LutVector) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+const clampLutVector = (c: LutVector): LutVector => [
+  clampNumber(c[0], 0, 1),
+  clampNumber(c[1], 0, 1),
+  clampNumber(c[2], 0, 1),
+];
+
+/** Project-original clean-room color transforms baked into 17^3 LUT textures. */
+const COLOR_LUT_TRANSFORMS: Record<ColorLutPreset, (c: LutVector) => LutVector> = {
+  "bleach-bypass": (c) => {
+    const l = lutLuma(c);
+    const desat: LutVector = [c[0] + (l - c[0]) * 0.45, c[1] + (l - c[1]) * 0.45, c[2] + (l - c[2]) * 0.45];
+    return clampLutVector([
+      (desat[0] - 0.5) * 1.28 + 0.52 + 0.02 * l + 0.008,
+      (desat[1] - 0.5) * 1.28 + 0.52 + 0.022 * l + 0.01,
+      (desat[2] - 0.5) * 1.28 + 0.52 + 0.03 * l + 0.014,
+    ]);
+  },
+  "golden-hour": (c) => {
+    const lit: LutVector = [Math.pow(clampNumber(c[0], 0, 1), 0.94), Math.pow(clampNumber(c[1], 0, 1), 0.94), Math.pow(clampNumber(c[2], 0, 1), 0.94)];
+    return clampLutVector([lit[0] * 1.1 + 0.025, lit[1] * 1.02 + 0.012, lit[2] * 0.82]);
+  },
+  moonlight: (c) => {
+    let out: LutVector = [c[0] * 0.8 + 0.012, c[1] * 0.94 + 0.018, c[2] * 1.12 + 0.04];
+    const l = lutLuma(out);
+    out = [out[0] + (l - out[0]) * 0.12, out[1] + (l - out[1]) * 0.12, out[2] + (l - out[2]) * 0.12];
+    return clampLutVector([(out[0] - 0.5) * 1.08 + 0.52, (out[1] - 0.5) * 1.08 + 0.52, (out[2] - 0.5) * 1.08 + 0.52]);
+  },
+  "cross-process": (c) => {
+    const sCurve = (v: number) => {
+      const x = clampNumber(v, 0, 1);
+      return x * x * (3 - 2 * x);
+    };
+    const mapped: LutVector = [sCurve(c[0]), sCurve(c[1]), sCurve(c[2])];
+    const l = lutLuma(mapped);
+    const sat: LutVector = [l + (mapped[0] - l) * 1.12, l + (mapped[1] - l) * 1.12, l + (mapped[2] - l) * 1.12];
+    const shadows = 1 - l;
+    return clampLutVector([
+      sat[0] + 0.04 * shadows - 0.01 * l,
+      sat[1] + 0.06 * shadows + 0.01 * l,
+      sat[2] + 0.12 * shadows - 0.06 * l,
+    ]);
+  },
+};
+
+const COLOR_LUT_PRESET_SET = new Set<string>(COLOR_LUT_PRESET_IDS);
+
+/**
+ * Builds a deterministic 17^3 color lookup table stored as a 2D atlas: width = size (R),
+ * height = size * size (B slice, then G). Each voxel is RGBA8.
+ */
+export function buildColorLutData(preset: ColorLutPreset): { size: number; data: Uint8Array } {
+  const size = COLOR_LUT_SIZE;
+  const transform = COLOR_LUT_TRANSFORMS[preset];
+  const data = new Uint8Array(size * size * size * 4);
+  const scale = size - 1;
+  for (let b = 0; b < size; b += 1) {
+    for (let g = 0; g < size; g += 1) {
+      for (let r = 0; r < size; r += 1) {
+        const mapped = transform([r / scale, g / scale, b / scale]);
+        const index = ((b * size + g) * size + r) * 4;
+        data[index] = Math.round(mapped[0] * 255);
+        data[index + 1] = Math.round(mapped[1] * 255);
+        data[index + 2] = Math.round(mapped[2] * 255);
+        data[index + 3] = 255;
+      }
+    }
+  }
+  return { size, data };
+}
+
 export interface VolumetricLightSettings {
   enabled: boolean;
   /** Additive screen-space scattering strength (0..3). */
@@ -252,6 +334,7 @@ export interface PostSettings {
   ao?: AmbientOcclusionSettings;
   dof?: DepthOfFieldSettings;
   grade?: ColorGradeSettings;
+  lut?: LutSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
   halation?: HalationSettings;
@@ -281,8 +364,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen" | "bleach-bypass";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -378,6 +461,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.36, radius: 0.5 },
     grade: { preset: "warm", intensity: 0.75 },
     matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 1 },
+  },
+  "bleach-bypass": {
+    smaa: true,
+    vignette: 0.32,
+    grain: 0.045,
+    bloom: { threshold: 0.82, strength: 0.28, radius: 0.46 },
+    grade: { preset: "warm", intensity: 0.35 },
+    lut: { preset: "bleach-bypass", intensity: 1 },
   },
 };
 
@@ -491,6 +582,14 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       : "warm";
     const intensity = clampNumber(readNumber(rawGrade.intensity, 1), 0, 2);
     if (intensity > 0) post.grade = { preset, intensity };
+  }
+  if (isRecord(value.lut)) {
+    const rawLut = readRecord(value.lut);
+    const preset = typeof rawLut.preset === "string" && COLOR_LUT_PRESET_SET.has(rawLut.preset)
+      ? (rawLut.preset as ColorLutPreset)
+      : "bleach-bypass";
+    const intensity = clampNumber(readNumber(rawLut.intensity, 1), 0, 2);
+    if (intensity > 0) post.lut = { preset, intensity };
   }
   if (isRecord(value.volumetric)) {
     const rawVolumetric = readRecord(value.volumetric);
@@ -650,6 +749,7 @@ export interface ResolvedPostSettings {
   ao?: AmbientOcclusionSettings;
   dof?: DepthOfFieldSettings;
   grade?: ColorGradeSettings;
+  lut?: LutSettings;
   volumetric?: VolumetricLightSettings;
   fog?: VolumetricFogSettings;
   halation?: HalationSettings;
@@ -678,6 +778,7 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
   };
   if (post.bloom) resolved.bloom = { ...post.bloom };
   if (post.grade && post.grade.intensity > 0) resolved.grade = { ...post.grade };
+  if (post.lut && post.lut.intensity > 0) resolved.lut = { ...post.lut };
   if (post.volumetric?.enabled && post.volumetric.intensity > 0) {
     resolved.volumetric = { ...post.volumetric, center: [post.volumetric.center[0], post.volumetric.center[1]] };
   }
@@ -1371,6 +1472,54 @@ const VolumetricLightShader = {
   `,
 };
 
+const LutShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tLut: { value: null as THREE.Texture | null },
+    lutSize: { value: COLOR_LUT_SIZE },
+    intensity: { value: 1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tLut;
+    uniform float lutSize;
+    uniform float intensity;
+    varying vec2 vUv;
+    vec3 lookup(vec3 color) {
+      float scale = lutSize - 1.0;
+      float height = lutSize * lutSize;
+      float blue = color.b * scale;
+      float slice0 = floor(blue);
+      float slice1 = min(slice0 + 1.0, scale);
+      float blend = blue - slice0;
+      float r = color.r * scale;
+      float g = color.g * scale;
+      float u = (r + 0.5) / lutSize;
+      float v0 = (slice0 * lutSize + g + 0.5) / height;
+      float v1 = (slice1 * lutSize + g + 0.5) / height;
+      vec3 a = texture2D(tLut, vec2(u, v0)).rgb;
+      vec3 b = texture2D(tLut, vec2(u, v1)).rgb;
+      return mix(a, b, blend);
+    }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      vec3 c = max(color.rgb, vec3(0.0));
+      float peak = max(max(c.r, c.g), c.b);
+      vec3 normalized = peak > 1.0 ? c / peak : c;
+      vec3 mapped = lookup(clamp(normalized, vec3(0.0), vec3(1.0))) * max(peak, 1.0);
+      vec3 result = mix(c, mapped, clamp(intensity, 0.0, 2.0));
+      gl_FragColor = vec4(result, color.a);
+    }
+  `,
+};
+
 const WidescreenMatteShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1557,7 +1706,7 @@ const VolumetricFogShader = {
 
 /**
  * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> Halation
- * -> AnamorphicStreak -> ColorGrade -> VolumetricLight -> LensDistortion -> Vignette/Grain -> WidescreenMatte
+ * -> AnamorphicStreak -> ColorGrade -> Lut -> VolumetricLight -> LensDistortion -> Vignette/Grain -> WidescreenMatte
  * -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
@@ -1700,6 +1849,30 @@ function createPostPipeline(
     gradeUniforms.highlightTint.value.set(...params.highlightTint).multiplyScalar(mix);
     composer.addPass(gradePass);
   }
+  const ownedTextures: THREE.Texture[] = [];
+  if (settings.lut) {
+    const lutData = buildColorLutData(settings.lut.preset);
+    const lutTexture = new THREE.DataTexture(lutData.data, lutData.size, lutData.size * lutData.size, THREE.RGBAFormat, THREE.UnsignedByteType);
+    lutTexture.name = `Gloaming.Lut.${settings.lut.preset}`;
+    lutTexture.minFilter = THREE.LinearFilter;
+    lutTexture.magFilter = THREE.LinearFilter;
+    lutTexture.wrapS = THREE.ClampToEdgeWrapping;
+    lutTexture.wrapT = THREE.ClampToEdgeWrapping;
+    lutTexture.generateMipmaps = false;
+    lutTexture.flipY = false;
+    lutTexture.needsUpdate = true;
+    const lutPass = new ShaderPass(LutShader);
+    const lutUniforms = lutPass.uniforms as {
+      tLut: { value: THREE.Texture | null };
+      lutSize: { value: number };
+      intensity: { value: number };
+    };
+    lutUniforms.tLut.value = lutTexture;
+    lutUniforms.lutSize.value = lutData.size;
+    lutUniforms.intensity.value = settings.lut.intensity;
+    ownedTextures.push(lutTexture);
+    composer.addPass(lutPass);
+  }
   let volumetricPass: ShaderPass | null = null;
   let volumetricAspect: { value: number } | null = null;
   if (settings.volumetric) {
@@ -1806,6 +1979,8 @@ function createPostPipeline(
     dispose() {
       for (const depthTexture of depthTextures) depthTexture.dispose();
       depthTextures.length = 0;
+      for (const texture of ownedTextures) texture.dispose();
+      ownedTextures.length = 0;
       composer.dispose();
     },
   };

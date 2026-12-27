@@ -701,6 +701,27 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(widescreenDiff.meanPercent).toBeGreaterThan(2);
   expect(widescreenDiff.over2PercentRatio).toBeGreaterThan(0.1);
 
+  // Bleach-bypass preset runs the baked 17^3 color LUT pass after ColorGrade.
+  await page.getByTestId("fx-preset").selectOption("bleach-bypass");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX BLEACH-BYPASS");
+  const bleach = await readPost() as {
+    lut?: { preset?: string; intensity?: number };
+    grade?: { preset?: string; intensity?: number };
+    grain?: number;
+    matte?: unknown;
+    lens?: unknown;
+  } | null;
+  expect(bleach?.lut).toEqual({ preset: "bleach-bypass", intensity: 1 });
+  expect(bleach?.grade).toEqual({ preset: "warm", intensity: 0.35 });
+  expect(bleach?.grain).toBeCloseTo(0.045, 5);
+  expect(bleach?.matte).toBeUndefined();
+  expect(bleach?.lens).toBeUndefined();
+  await page.waitForTimeout(450);
+  const bleachBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const bleachDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(bleachBuffer));
+  expect(bleachDiff.meanPercent).toBeGreaterThan(0.8);
+  expect(bleachDiff.over2PercentRatio).toBeGreaterThan(0.008);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
