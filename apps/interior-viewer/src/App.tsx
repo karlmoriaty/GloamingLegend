@@ -122,6 +122,15 @@ interface SplatStatus {
   source?: "query" | "registry";
 }
 
+interface WebmRecording {
+  recorder: MediaRecorder;
+  stream: MediaStream;
+  chunks: Blob[];
+  mimeType: string;
+  discard: boolean;
+  elapsed: number;
+}
+
 interface PieStatus {
   status: "idle" | "starting" | "running" | "error";
   bodyCount?: number;
@@ -227,6 +236,9 @@ export function App() {
   const [fxPreset, setFxPreset] = useState<"off" | "custom" | CinematicFxPreset>("off");
   const [fxNote, setFxNote] = useState("FX OFF");
   const [fxLutNote, setFxLutNote] = useState("CUBE LUT");
+  const [webmRecording, setWebmRecording] = useState(false);
+  const [webmNote, setWebmNote] = useState("WEBM CAPTURE");
+  const recordingRef = useRef<WebmRecording | null>(null);
   const xmasRef = useRef<ChristmasDemoHandle | null>(null);
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
@@ -260,6 +272,8 @@ export function App() {
     timelinePresetRef.current = "orbit-cw";
     setTimelineTime(0);
     setTimelinePlaying(false);
+    cancelWebmRecording();
+    setWebmNote("WEBM CAPTURE");
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
     setTimelinePreset("orbit-cw");
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
@@ -733,11 +747,24 @@ export function App() {
       const sample = active.advance(delta);
       applyTimelineSample(sample);
       setTimelineTime(active.time);
-      if (active.isPlaying) {
+      const recording = recordingRef.current;
+      if (recording) recording.elapsed += delta;
+      const recordingFinished = recording !== null && recording.elapsed >= active.duration - 0.001;
+      if (active.isPlaying && !recordingFinished) {
         timelineRaf.current = window.requestAnimationFrame(tick);
       } else {
         timelineRaf.current = null;
         setTimelinePlaying(false);
+        if (recordingFinished && recording) {
+          active.pause();
+          const endSample = active.seek(active.duration);
+          applyTimelineSample(endSample);
+          setTimelineTime(active.time);
+        }
+        if (recording && recording.recorder.state !== "inactive") {
+          setWebmNote("FINALIZING WEBM…");
+          recording.recorder.stop();
+        }
       }
     };
     timelineRaf.current = window.requestAnimationFrame(tick);
@@ -755,6 +782,94 @@ export function App() {
     timeline.stop();
     applyTimelineSample(timeline.sample());
     setTimelineTime(0);
+  };
+  const cancelWebmRecording = () => {
+    const active = recordingRef.current;
+    if (!active) return;
+    active.discard = true;
+    recordingRef.current = null;
+    setWebmRecording(false);
+    try {
+      if (active.recorder.state !== "inactive") active.recorder.stop();
+    } catch {
+      // Recorder already stopped.
+    }
+    active.stream.getTracks().forEach((track) => track.stop());
+  };
+  const stopWebmRecording = () => {
+    const active = recordingRef.current;
+    if (!active) return;
+    if (active.recorder.state === "inactive") {
+      recordingRef.current = null;
+      setWebmRecording(false);
+      return;
+    }
+    setWebmNote("FINALIZING WEBM…");
+    active.recorder.stop();
+  };
+  const startWebmRecording = () => {
+    const instance = experience.current;
+    const timeline = timelineRef.current;
+    if (!instance || !timeline || recordingRef.current) return;
+    const canvas = instance.renderer.domElement as HTMLCanvasElement | undefined;
+    if (!canvas || typeof canvas.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+      setWebmNote("WEBM UNSUPPORTED");
+      return;
+    }
+    const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) {
+      setWebmNote("WEBM UNSUPPORTED");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = canvas.captureStream(30);
+    } catch {
+      setWebmNote("WEBM UNSUPPORTED");
+      return;
+    }
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+    } catch {
+      stream.getTracks().forEach((track) => track.stop());
+      setWebmNote("WEBM UNSUPPORTED");
+      return;
+    }
+    const chunks: Blob[] = [];
+    const active: WebmRecording = { recorder, stream, chunks, mimeType, discard: false, elapsed: 0 };
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) chunks.push(event.data);
+    };
+    recorder.onstop = () => {
+      active.stream.getTracks().forEach((track) => track.stop());
+      if (recordingRef.current === active) recordingRef.current = null;
+      setWebmRecording(false);
+      if (active.discard) return;
+      const blob = new Blob(active.chunks, { type: active.mimeType });
+      if (blob.size === 0) {
+        setWebmNote("WEBM EMPTY");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `gloaming-move-${Date.now()}.webm`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const codec = active.mimeType.includes("vp9") ? "VP9" : active.mimeType.includes("vp8") ? "VP8" : "WEBM";
+      setWebmNote(`WEBM SAVED · ${codec} · ${Math.max(1, Math.round(blob.size / 1024))} KB`);
+    };
+    recordingRef.current = active;
+    recorder.start(200);
+    setWebmRecording(true);
+    const codec = mimeType.includes("vp9") ? "VP9" : mimeType.includes("vp8") ? "VP8" : "WEBM";
+    setWebmNote(`RECORDING · ${codec} · 30 FPS`);
+    stopTimeline();
+    playTimeline();
   };
   const seekTimeline = (time: number) => {
     const timeline = timelineRef.current;
@@ -1538,6 +1653,18 @@ export function App() {
             </button>
             <button type="button" className="tool-button" data-testid="timeline-stop" disabled={!ready} onClick={stopTimeline}>STOP</button>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-record"
+              disabled={!ready}
+              onClick={() => (recordingRef.current ? stopWebmRecording() : startWebmRecording())}
+            >
+              {webmRecording ? "STOP REC" : "REC WEBM"}
+            </button>
+            <span className="tool-readout" data-testid="timeline-record-note">{webmNote}</span>
           </div>
           <input
             className="tool-range"

@@ -909,3 +909,46 @@ test("loads a splat through the scene asset registry via ?splatAsset=<id>", asyn
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("records the camera move timeline as downloadable WebM clips", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const record = page.getByTestId("timeline-record");
+  const note = page.getByTestId("timeline-record-note");
+
+  // Full timeline playback auto-stops at the end of the move and downloads a VP9/VP8 WebM (EBML magic).
+  const autoDownload = page.waitForEvent("download", { timeout: 30_000 });
+  await record.click();
+  await expect(note).toContainText("RECORDING");
+  await expect(record).toContainText("STOP REC");
+  const first = await autoDownload;
+  expect(first.suggestedFilename()).toMatch(/^gloaming-move-.*\.webm$/);
+  const firstBytes = readFileSync((await first.path())!);
+  expect(firstBytes.length).toBeGreaterThan(1000);
+  expect([...firstBytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+  await expect(note).toContainText("WEBM SAVED");
+  await expect(record).toContainText("REC WEBM");
+  await expect(page.getByTestId("timeline-toggle")).toContainText("PLAY MOVE");
+
+  // Manual stop finalizes the current clip without waiting for the timeline to finish.
+  const manualDownload = page.waitForEvent("download", { timeout: 15_000 });
+  await record.click();
+  await expect(note).toContainText("RECORDING");
+  await page.waitForTimeout(700);
+  await record.click();
+  const second = await manualDownload;
+  expect(second.suggestedFilename()).toMatch(/^gloaming-move-.*\.webm$/);
+  const secondBytes = readFileSync((await second.path())!);
+  expect(secondBytes.length).toBeGreaterThan(500);
+  expect([...secondBytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+  await expect(note).toContainText("WEBM SAVED");
+  expect(consoleErrors).toEqual([]);
+  await page.getByTestId("timeline-stop").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
