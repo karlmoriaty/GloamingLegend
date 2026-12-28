@@ -481,6 +481,16 @@ export interface WidescreenMatteSettings {
   opacity: number;
 }
 
+export interface CameraMotionBlurSettings {
+  enabled: boolean;
+  /** Shutter gain multiplier (0..2). */
+  strength: number;
+  /** Temporal sample count (integer 2..24). */
+  samples: number;
+  /** Maximum screen-space motion vector component in UV units (0.002..0.08). */
+  maxBlur: number;
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
@@ -493,6 +503,7 @@ export interface PostSettings {
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
   matte?: WidescreenMatteSettings;
+  motionBlur?: CameraMotionBlurSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -516,8 +527,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen" | "bleach-bypass";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen" | "bleach-bypass" | "motion-blur";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -621,6 +632,14 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.28, radius: 0.46 },
     grade: { preset: "warm", intensity: 0.35 },
     lut: { preset: "bleach-bypass", intensity: 1 },
+  },
+  "motion-blur": {
+    smaa: true,
+    vignette: 0.26,
+    grain: 0.03,
+    bloom: { threshold: 0.82, strength: 0.34, radius: 0.48 },
+    grade: { preset: "warm", intensity: 0.7 },
+    motionBlur: { enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 },
   },
 };
 
@@ -869,6 +888,19 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.motionBlur)) {
+    const rawMotionBlur = readRecord(value.motionBlur);
+    const enabled = readBoolean(rawMotionBlur.enabled, true);
+    const strength = clampNumber(readNumber(rawMotionBlur.strength, 1), 0, 2);
+    if (enabled && strength > 0) {
+      post.motionBlur = {
+        enabled: true,
+        strength,
+        samples: Math.round(clampNumber(readNumber(rawMotionBlur.samples, 10), 2, 24)),
+        maxBlur: clampNumber(readNumber(rawMotionBlur.maxBlur, 0.03), 0.002, 0.08),
+      };
+    }
+  }
   return post;
 }
 
@@ -935,9 +967,67 @@ export interface ResolvedPostSettings {
   anamorphic?: AnamorphicSettings;
   lens?: LensDistortionSettings;
   matte?: WidescreenMatteSettings;
+  motionBlur?: CameraMotionBlurSettings;
   smaa: boolean;
   vignette: number;
   grain: number;
+}
+
+export interface CameraMotionSample {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+  fov: number;
+  aspect: number;
+}
+
+export interface CameraMotionVector {
+  /** Uniform screen-space UV displacement across the frame. */
+  velocity: [number, number];
+  /** Radial zoom displacement scaled by distance from screen center. */
+  zoom: number;
+  /** Screen-space roll in radians around screen center. */
+  rotation: number;
+}
+
+const MOTION_ANGLE_GAIN = 6;
+const MOTION_TRANSLATION_GAIN = 0.22;
+const MOTION_ZOOM_GAIN = 0.6;
+const motionVector = new THREE.Vector3();
+const motionQuaternion = new THREE.Quaternion();
+const motionEuler = new THREE.Euler(0, 0, 0, "YXZ");
+
+/**
+ * Estimates camera-induced screen-space motion between two frames (UV shift, radial zoom, screen roll).
+ * Pure function: symmetric shutter sampling makes sign conventions irrelevant; every component is bounded by maxBlur.
+ */
+export function computeCameraMotionVector(previous: CameraMotionSample, current: CameraMotionSample, maxBlur: number): CameraMotionVector {
+  const limit = clampNumber(maxBlur, 0.002, 0.08);
+  const fov = clampNumber(current.fov, 1, 170);
+  const aspect = Math.max(0.1, current.aspect);
+  const focalUv = 0.5 / Math.tan((fov * Math.PI) / 360);
+  const currentQuat = new THREE.Quaternion(current.quaternion[0], current.quaternion[1], current.quaternion[2], current.quaternion[3]);
+  const previousQuat = new THREE.Quaternion(previous.quaternion[0], previous.quaternion[1], previous.quaternion[2], previous.quaternion[3]);
+  motionQuaternion.copy(currentQuat).invert().multiply(previousQuat);
+  motionEuler.setFromQuaternion(motionQuaternion, "YXZ");
+  motionVector.set(
+    current.position[0] - previous.position[0],
+    current.position[1] - previous.position[1],
+    current.position[2] - previous.position[2],
+  );
+  motionVector.applyQuaternion(motionQuaternion.copy(currentQuat).invert());
+  let vx = -motionEuler.y * (focalUv / aspect) * MOTION_ANGLE_GAIN - motionVector.x * (focalUv / aspect) * MOTION_TRANSLATION_GAIN;
+  let vy = motionEuler.x * focalUv * MOTION_ANGLE_GAIN - motionVector.y * focalUv * MOTION_TRANSLATION_GAIN;
+  let rotation = motionEuler.z * MOTION_ANGLE_GAIN;
+  let zoom = -motionVector.z * MOTION_ZOOM_GAIN;
+  const peak = Math.max(Math.abs(vx), Math.abs(vy), Math.abs(zoom), Math.abs(rotation));
+  if (peak > limit && peak > 1e-9) {
+    const scale = limit / peak;
+    vx *= scale;
+    vy *= scale;
+    rotation *= scale;
+    zoom *= scale;
+  }
+  return { velocity: [vx || 0, vy || 0], zoom: zoom || 0, rotation: rotation || 0 };
 }
 
 /**
@@ -998,6 +1088,9 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
   }
   if (post.matte?.enabled && post.matte.opacity > 0) {
     resolved.matte = { ...post.matte };
+  }
+  if (post.motionBlur?.enabled && post.motionBlur.strength > 0) {
+    resolved.motionBlur = { ...post.motionBlur };
   }
   if (quality !== "medium") {
     if (post.ao?.enabled) resolved.ao = { ...post.ao };
@@ -1660,6 +1753,47 @@ const VolumetricLightShader = {
   `,
 };
 
+const CameraMotionBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    velocity: { value: new THREE.Vector2(0, 0) },
+    zoom: { value: 0 },
+    rotation: { value: 0 },
+    samples: { value: 10 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 velocity;
+    uniform float zoom;
+    uniform float rotation;
+    uniform float samples;
+    varying vec2 vUv;
+    void main() {
+      vec4 baseColor = texture2D(tDiffuse, vUv);
+      vec2 centered = vUv - 0.5;
+      vec2 swirl = vec2(-centered.y, centered.x) * rotation;
+      vec2 offset = velocity + swirl + centered * zoom;
+      vec3 accum = vec3(0.0);
+      float weight = 0.0;
+      for (int i = 0; i < 24; i++) {
+        float on = step(float(i) + 0.5, samples);
+        float t = ((float(i) + 0.5) / max(samples, 1.0)) - 0.5;
+        vec2 sampleUv = clamp(vUv + offset * t * on, vec2(0.001), vec2(0.999));
+        accum += texture2D(tDiffuse, sampleUv).rgb * on;
+        weight += on;
+      }
+      gl_FragColor = vec4(accum / max(weight, 1.0), baseColor.a);
+    }
+  `,
+};
+
 const LutShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1894,8 +2028,8 @@ const VolumetricFogShader = {
 
 /**
  * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> Halation
- * -> AnamorphicStreak -> ColorGrade -> Lut -> VolumetricLight -> LensDistortion -> Vignette/Grain -> WidescreenMatte
- * -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
+ * -> AnamorphicStreak -> ColorGrade -> Lut -> VolumetricLight -> LensDistortion -> CameraMotionBlur -> Vignette/Grain
+ * -> WidescreenMatte -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
  * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
@@ -2101,6 +2235,49 @@ function createPostPipeline(
     lensUniforms.aspect.value = width / Math.max(1, height);
     lensAspect = lensUniforms.aspect;
     composer.addPass(lensPass);
+  }
+  if (settings.motionBlur) {
+    const motionBlur = settings.motionBlur;
+    const motionBlurPass = new ShaderPass(CameraMotionBlurShader);
+    const motionUniforms = motionBlurPass.uniforms as {
+      velocity: { value: THREE.Vector2 };
+      zoom: { value: number };
+      rotation: { value: number };
+      samples: { value: number };
+    };
+    motionUniforms.samples.value = motionBlur.samples;
+    let previousSample: CameraMotionSample | null = null;
+    const originalMotionRender = motionBlurPass.render.bind(motionBlurPass);
+    motionBlurPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      let vx = 0;
+      let vy = 0;
+      let zoom = 0;
+      let rotation = 0;
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.updateMatrixWorld();
+        motionVector.setFromMatrixPosition(camera.matrixWorld);
+        camera.getWorldQuaternion(motionQuaternion);
+        const sample: CameraMotionSample = {
+          position: [motionVector.x, motionVector.y, motionVector.z],
+          quaternion: [motionQuaternion.x, motionQuaternion.y, motionQuaternion.z, motionQuaternion.w],
+          fov: camera.fov,
+          aspect: camera.aspect > 0 ? camera.aspect : logicalWidth / Math.max(1, logicalHeight),
+        };
+        if (previousSample) {
+          const motion = computeCameraMotionVector(previousSample, sample, motionBlur.maxBlur);
+          vx = motion.velocity[0] * motionBlur.strength;
+          vy = motion.velocity[1] * motionBlur.strength;
+          zoom = motion.zoom * motionBlur.strength;
+          rotation = motion.rotation * motionBlur.strength;
+        }
+        previousSample = sample;
+      }
+      motionUniforms.velocity.value.set(vx, vy);
+      motionUniforms.zoom.value = zoom;
+      motionUniforms.rotation.value = rotation;
+      originalMotionRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    };
+    composer.addPass(motionBlurPass);
   }
   const vignetteGrain = new ShaderPass(VignetteGrainShader);
   const uniforms = vignetteGrain.uniforms as {

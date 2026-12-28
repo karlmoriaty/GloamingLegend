@@ -9,6 +9,7 @@ import {
   CINEMATIC_FX_PRESETS,
   COLOR_LUT_PRESET_IDS,
   COLOR_LUT_SIZE,
+  computeCameraMotionVector,
   GRADE_PRESET_PARAMS,
   parseCubeLut,
   postSettingsForFxPreset,
@@ -178,6 +179,18 @@ describe("clean-room cinematic post settings", () => {
     expect(readPostSettings({ matte: { enabled: false, aspect: 2.39 } })?.matte).toBeUndefined();
     expect(readPostSettings({ matte: { opacity: 0 } })?.matte).toBeUndefined();
 
+    expect(readPostSettings({ motionBlur: { enabled: true, strength: 1.4, samples: 15.6, maxBlur: 0.04 } })?.motionBlur).toEqual({
+      enabled: true,
+      strength: 1.4,
+      samples: 16,
+      maxBlur: 0.04,
+    });
+    expect(readPostSettings({ motionBlur: {} })?.motionBlur).toEqual({ enabled: true, strength: 1, samples: 10, maxBlur: 0.03 });
+    expect(readPostSettings({ motionBlur: { strength: 9, samples: 99, maxBlur: 1 } })?.motionBlur).toMatchObject({ strength: 2, samples: 24, maxBlur: 0.08 });
+    expect(readPostSettings({ motionBlur: { strength: 5, samples: 1, maxBlur: 0 } })?.motionBlur).toMatchObject({ strength: 2, samples: 2, maxBlur: 0.002 });
+    expect(readPostSettings({ motionBlur: { enabled: false, strength: 1 } })?.motionBlur).toBeUndefined();
+    expect(readPostSettings({ motionBlur: { strength: 0 } })?.motionBlur).toBeUndefined();
+
     expect(readPostSettings({ lut: { preset: "moonlight", intensity: 1.3 } })?.lut).toEqual({ preset: "moonlight", intensity: 1.3 });
     expect(readPostSettings({ lut: {} })?.lut).toEqual({ preset: "bleach-bypass", intensity: 1 });
     expect(readPostSettings({ lut: { preset: "unknown", intensity: 9 } })?.lut).toEqual({ preset: "bleach-bypass", intensity: 2 });
@@ -245,6 +258,7 @@ describe("clean-room cinematic post settings", () => {
       },
       matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 },
       lut: { preset: "cross-process" as const, intensity: 0.8 },
+      motionBlur: { enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025 },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -261,6 +275,7 @@ describe("clean-room cinematic post settings", () => {
     expect(high.halation?.radius).toBe(0.04);
     expect(high.matte).toEqual({ enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 });
     expect(high.lut).toEqual({ preset: "cross-process", intensity: 0.8 });
+    expect(high.motionBlur).toEqual({ enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025 });
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -290,6 +305,9 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.lut?.preset).toBe("cross-process");
     medium.lut!.intensity = 2;
     expect(post.lut.intensity).toBe(0.8);
+    expect(medium.motionBlur?.samples).toBe(8);
+    medium.motionBlur!.samples = 2;
+    expect(post.motionBlur.samples).toBe(8);
 
     const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
     const customPost = { ...post, lut: { custom: { size: 2, title: "Swap", values: swapValues }, intensity: 1 } };
@@ -325,7 +343,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -395,6 +413,12 @@ describe("clean-room cinematic post settings", () => {
     expect(bleach?.matte).toBeUndefined();
     bleach!.lut!.intensity = 2;
     expect(postSettingsForFxPreset("bleach-bypass")?.lut?.intensity).toBeCloseTo(1, 6);
+    const motionPreset = postSettingsForFxPreset("motion-blur");
+    expect(motionPreset?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 });
+    expect(motionPreset?.grade).toEqual({ preset: "warm", intensity: 0.7 });
+    expect(motionPreset?.lut).toBeUndefined();
+    motionPreset!.motionBlur!.samples = 2;
+    expect(postSettingsForFxPreset("motion-blur")?.motionBlur?.samples).toBe(12);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -419,6 +443,7 @@ describe("clean-room cinematic post settings", () => {
             halation: { enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] },
             matte: { enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 },
             lut: { preset: "moonlight", intensity: 0.7 },
+            motionBlur: { enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02 },
           },
         },
       },
@@ -438,6 +463,7 @@ describe("clean-room cinematic post settings", () => {
     expect(environment.post?.halation).toEqual({ enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] });
     expect(environment.post?.matte).toEqual({ enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 });
     expect(environment.post?.lut).toEqual({ preset: "moonlight", intensity: 0.7 });
+    expect(environment.post?.motionBlur).toEqual({ enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02 });
   });
 
   it("bakes deterministic 17^3 clean-room color LUT atlases", () => {
@@ -537,5 +563,56 @@ describe("clean-room cinematic post settings", () => {
     expect(() => serializeCubeLut({ size: 2, values: [0, 0, 0] })).toThrow();
     expect(() => serializeCubeLut({ size: 1, values: [] })).toThrow();
     expect(() => serializeCubeLut({ size: 2, values: [...swapValues.slice(0, 23), Number.NaN] })).toThrow();
+  });
+
+  it("computes bounded camera motion blur vectors from camera transforms", () => {
+    const sample = (
+      position: [number, number, number] = [0, 0, 0],
+      quaternion: [number, number, number, number] = [0, 0, 0, 1],
+      fov = 50,
+      aspect = 16 / 9,
+    ) => ({ position, quaternion, fov, aspect });
+    const axisQuat = (x: number, y: number, z: number, angle: number): [number, number, number, number] => {
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z), angle);
+      return [q.x, q.y, q.z, q.w];
+    };
+
+    expect(computeCameraMotionVector(sample(), sample(), 0.035)).toEqual({ velocity: [0, 0], zoom: 0, rotation: 0 });
+
+    const yaw = computeCameraMotionVector(sample(), sample([0, 0, 0], axisQuat(0, 1, 0, 0.01)), 0.08);
+    expect(Math.abs(yaw.velocity[0])).toBeGreaterThan(0.02);
+    expect(Math.abs(yaw.velocity[1])).toBeLessThan(1e-6);
+    expect(Math.abs(yaw.zoom)).toBeLessThan(1e-6);
+
+    const pitch = computeCameraMotionVector(sample(), sample([0, 0, 0], axisQuat(1, 0, 0, 0.01)), 0.08);
+    expect(Math.abs(pitch.velocity[1])).toBeGreaterThan(0.02);
+    expect(Math.abs(pitch.velocity[0])).toBeLessThan(1e-6);
+
+    const roll = computeCameraMotionVector(sample(), sample([0, 0, 0], axisQuat(0, 0, 1, 0.01)), 0.08);
+    expect(Math.abs(roll.rotation)).toBeGreaterThan(0.02);
+
+    const dolly = computeCameraMotionVector(sample(), sample([0, 0, -0.1]), 0.08);
+    expect(dolly.zoom).toBeCloseTo(0.06, 6);
+    expect(Math.abs(dolly.velocity[0])).toBeLessThan(1e-6);
+    expect(Math.abs(dolly.velocity[1])).toBeLessThan(1e-6);
+
+    const strafe = computeCameraMotionVector(sample(), sample([0.2, 0, 0]), 0.08);
+    expect(Math.abs(strafe.velocity[0])).toBeGreaterThan(0.02);
+    expect(Math.abs(strafe.velocity[1])).toBeLessThan(1e-6);
+    expect(Math.abs(strafe.zoom)).toBeLessThan(1e-6);
+
+    const narrow = computeCameraMotionVector(sample([0, 0, 0], [0, 0, 0, 1], 25), sample([0, 0, 0], axisQuat(0, 1, 0, 0.004), 25), 0.08);
+    const wide = computeCameraMotionVector(sample([0, 0, 0], [0, 0, 0, 1], 50), sample([0, 0, 0], axisQuat(0, 1, 0, 0.004), 50), 0.08);
+    expect(Math.abs(narrow.velocity[0])).toBeGreaterThan(Math.abs(wide.velocity[0]) * 1.5);
+    const square = computeCameraMotionVector(sample([0, 0, 0], [0, 0, 0, 1], 50, 1), sample([0.2, 0, 0], [0, 0, 0, 1], 50, 1), 0.08);
+    const wideAspect = computeCameraMotionVector(sample([0, 0, 0], [0, 0, 0, 1], 50, 2), sample([0.2, 0, 0], [0, 0, 0, 1], 50, 2), 0.08);
+    expect(Math.abs(square.velocity[0])).toBeGreaterThan(Math.abs(wideAspect.velocity[0]) * 1.5);
+
+    const clamped = computeCameraMotionVector(sample(), sample([10, 5, -10]), 0.03);
+    expect(Math.max(Math.abs(clamped.velocity[0]), Math.abs(clamped.velocity[1]), Math.abs(clamped.zoom), Math.abs(clamped.rotation))).toBeLessThanOrEqual(0.03 + 1e-9);
+    expect(Math.abs(clamped.zoom)).toBeCloseTo(0.03, 6);
+    const floorClamped = computeCameraMotionVector(sample(), sample([10, 0, 0]), 0.0001);
+    expect(Math.abs(floorClamped.velocity[0])).toBeLessThanOrEqual(0.002 + 1e-9);
+    expect(Math.abs(floorClamped.velocity[0])).toBeCloseTo(0.002, 6);
   });
 });
