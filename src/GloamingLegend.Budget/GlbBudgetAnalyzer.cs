@@ -13,7 +13,7 @@ public static class GlbBudgetAnalyzer
     private const uint BinChunk = 0x004E4942;
 
     public static BudgetReport Analyze(byte[] glb, BudgetThresholds thresholds,
-        BudgetMeasurements? measured = null, string? sourceName = null)
+        BudgetMeasurements? measured = null, string? sourceName = null, SplatBudgetReport? splat = null)
     {
         var document = ParseGlb(glb);
         var root = document.Json;
@@ -80,6 +80,20 @@ public static class GlbBudgetAnalyzer
             Compare("textureBytes", allTextureBytes, measured.TextureBytes, comparison, warnings);
         }
 
+        if (splat is not null)
+        {
+            if (splat.GaussiansExceeded)
+            {
+                warnings.Add(new BudgetWarning("SPLAT2001",
+                    $"Splat Gaussians {splat.GaussianCount} exceed budget {splat.Checks[0].Max:F0}."));
+            }
+            if (splat.RuntimeExceeded)
+            {
+                warnings.Add(new BudgetWarning("SPLAT2002",
+                    $"Splat runtime memory {splat.RuntimeBytes / 1024 / 1024:F3} MiB exceeds budget {splat.Checks[1].Max:F2} MiB."));
+            }
+        }
+
         var sceneId = sceneNode?["extras"]?["gloamingLegend"]?["sceneId"]?.GetValue<string>();
         return new BudgetReport
         {
@@ -101,6 +115,7 @@ public static class GlbBudgetAnalyzer
             Checks = checks,
             Warnings = warnings,
             MeasuredComparison = comparison,
+            Splat = splat,
         };
 
         void Traverse(int nodeIndex, HashSet<int> path)

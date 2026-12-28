@@ -60,6 +60,29 @@ public static class BudgetJsonWriter
             }
             writer.WriteEndObject();
             writer.WriteEndObject();
+            if (report.Splat is { } splat)
+            {
+                writer.WritePropertyName("splat");
+                writer.WriteStartObject();
+                writer.WriteString("profile", splat.Profile);
+                writer.WriteString("status", splat.Status);
+                writer.WriteNumber("gaussianCount", splat.GaussianCount);
+                writer.WriteNumber("runtimeBytes", Normalize(splat.RuntimeBytes));
+                writer.WriteNumber("runtimeMib", Normalize(Math.Round(splat.RuntimeBytes / 1024 / 1024, 3, MidpointRounding.AwayFromZero)));
+                writer.WritePropertyName("checks");
+                writer.WriteStartArray();
+                foreach (var check in splat.Checks)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("metric", check.Metric);
+                    writer.WriteNumber("actual", Normalize(check.Actual));
+                    writer.WriteNumber("max", Normalize(check.Max));
+                    writer.WriteString("status", check.Status);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
             writer.WritePropertyName("warnings");
             writer.WriteStartArray();
             foreach (var warning in report.Warnings)
