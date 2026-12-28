@@ -1,6 +1,13 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   buildColorLutCube,
   CameraTimeline,
@@ -100,6 +107,10 @@ function buildTimelineKeyframes(pose: CameraPose, preset: TimelinePresetId) {
     default:
       return orbitCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, sweepDegrees: TIMELINE_SWEEP_DEGREES, keyframes: TIMELINE_KEYFRAMES });
   }
+}
+
+function timelineMarksFrom(timeline: CameraTimeline): Array<{ time: number; easing: CameraEasing }> {
+  return timeline.keyframes.map((frame) => ({ time: frame.time, easing: frame.easing ?? "ease-in-out" }));
 }
 
 function readBackendPreference(): BackendPreference | undefined {
@@ -222,6 +233,7 @@ export function App() {
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
+  const [timelineMarks, setTimelineMarks] = useState<Array<{ time: number; easing: CameraEasing }>>([]);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const [newKeyTime, setNewKeyTime] = useState("0");
@@ -230,6 +242,8 @@ export function App() {
   const timelineAnchorRef = useRef<CameraPose | null>(null);
   const timelinePresetRef = useRef<TimelinePresetValue>("orbit-cw");
   const timelineRaf = useRef<number | null>(null);
+  const timelineTrackRef = useRef<HTMLDivElement | null>(null);
+  const keyDragRef = useRef<{ pointerId: number; time: number; moved: boolean } | null>(null);
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
@@ -277,6 +291,8 @@ export function App() {
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
     setTimelinePreset("orbit-cw");
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
+    setTimelineMarks([]);
+    keyDragRef.current = null;
     setTimelineNote(null);
     setTimelineEasing("ease-in-out");
     setNewKeyTime("0");
@@ -353,6 +369,7 @@ export function App() {
         timelineRef.current = cameraMove;
         setTimelineDuration(cameraMove.duration);
         setTimelineKeyCount(cameraMove.keyframes.length);
+        setTimelineMarks(timelineMarksFrom(cameraMove));
         setTimelineTime(0);
         setTimelinePlaying(false);
         postToHost({
@@ -890,6 +907,7 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelineTime(0);
     setTimelineNote(null);
     applyTimelineSample(nextTimeline.sample());
@@ -948,6 +966,7 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     setTimelineNote(`KEY ${timelineEasing} · ${cursor.toFixed(2)}s`);
@@ -969,6 +988,7 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     setTimelineNote(`EASE ${timelineEasing} · ${cursor.toFixed(2)}s`);
@@ -995,6 +1015,7 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
@@ -1025,6 +1046,7 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
@@ -1047,9 +1069,100 @@ export function App() {
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
+  };
+  const applyDraggedKeyframe = (fromTime: number, rawTarget: number, notePrefix: string): number | null => {
+    const timeline = timelineRef.current;
+    if (!timeline) return null;
+    const limit = Math.max(0, timeline.duration);
+    const target = Math.round(Math.max(0, Math.min(limit, rawTarget)) * 50) / 50;
+    if (Math.abs(target - fromTime) < 0.005) return fromTime;
+    let frames;
+    try {
+      frames = moveCameraKeyframeTime(timeline.keyframes, fromTime, target);
+    } catch {
+      return null;
+    }
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(target);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+    setNewKeyTime(target.toFixed(2));
+    setTimelineNote(`${notePrefix} → ${target.toFixed(2)}s`);
+    return target;
+  };
+  const beginKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
+    if (!ready || keyDragRef.current) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events may not support pointer capture.
+    }
+    keyDragRef.current = { pointerId: event.pointerId, time: mark.time, moved: false };
+    cancelTimelineFrame();
+    timeline.pause();
+    setTimelinePlaying(false);
+    const sample = timeline.seek(mark.time);
+    applyTimelineSample(sample);
+    setTimelineTime(timeline.time);
+    setNewKeyTime(mark.time.toFixed(2));
+    setTimelineNote(`KEY SELECTED · ${mark.time.toFixed(2)}s`);
+  };
+  const moveKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = keyDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const track = timelineTrackRef.current;
+    const timeline = timelineRef.current;
+    if (!track || !timeline) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const target = applyDraggedKeyframe(drag.time, ratio * timeline.duration, "KEY DRAGGED");
+    if (target !== null && Math.abs(target - drag.time) >= 0.005) {
+      drag.time = target;
+      drag.moved = true;
+    }
+  };
+  const endKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = keyDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    keyDragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture may already be released.
+    }
+    setNewKeyTime(drag.time.toFixed(2));
+    setTimelineNote(drag.moved ? `KEY DRAGGED → ${drag.time.toFixed(2)}s` : `KEY SELECTED · ${drag.time.toFixed(2)}s`);
+  };
+  const cancelKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = keyDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    keyDragRef.current = null;
+    setTimelineNote(`KEY SELECTED · ${drag.time.toFixed(2)}s`);
+  };
+  const nudgeKeyframe = (event: ReactKeyboardEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 0.1 : -0.1;
+    const target = applyDraggedKeyframe(mark.time, mark.time + delta, "KEY NUDGED");
+    if (target === null) {
+      setTimelineNote(`KEY NUDGE BLOCKED · ${mark.time.toFixed(2)}s`);
+    }
   };
 
   const captureFrame = () => {
@@ -1678,6 +1791,34 @@ export function App() {
             onChange={(event) => seekTimeline(Number(event.target.value))}
             aria-label="Camera move time"
           />
+          <div className="timeline-track" data-testid="timeline-track" ref={timelineTrackRef} role="group" aria-label="Camera keyframe track">
+            <span
+              className="timeline-playhead"
+              style={{ left: `${timelineDuration > 0 ? Math.min(100, Math.max(0, (timelineTime / timelineDuration) * 100)) : 0}%` }}
+              aria-hidden="true"
+            />
+            {timelineMarks.map((mark, index) => (
+              <button
+                key={index}
+                type="button"
+                className="timeline-key"
+                data-testid={`timeline-key-${index}`}
+                data-time={mark.time.toFixed(2)}
+                data-easing={mark.easing}
+                data-active={Math.abs(mark.time - timelineTime) < 0.02 ? "true" : "false"}
+                style={{ left: `${timelineDuration > 0 ? Math.min(100, Math.max(0, (mark.time / timelineDuration) * 100)) : 0}%` }}
+                disabled={!ready}
+                aria-label={`Keyframe ${index + 1} at ${mark.time.toFixed(2)} seconds`}
+                onPointerDown={(event) => beginKeyDrag(event, mark)}
+                onPointerMove={moveKeyDrag}
+                onPointerUp={endKeyDrag}
+                onPointerCancel={cancelKeyDrag}
+                onKeyDown={(event) => nudgeKeyframe(event, mark)}
+              >
+                <span aria-hidden="true">{"\u25c6"}</span>
+              </button>
+            ))}
+          </div>
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="timeline-add-key" disabled={!ready} onClick={setTimelineKeyAtCursor}>SET KEY</button>
             <button

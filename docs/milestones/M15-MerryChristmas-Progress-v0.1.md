@@ -22,6 +22,6 @@
 - 无参考基准仓库（`karlmoriaty/3d-map-everywhere`）资产/场景的 1:1 复刻与固定机位视觉对照；无 5 个潮玩 GLB + `.spz` 经资产库导入与预算签收。
 - 交互式游戏外壳仅部分完成：`?demo=christmas` 已交付程序化圣诞 diorama、`B`/`Space` 全体爆发、鼠标点击指定礼盒/糖果单体爆发、`W/A/S/D` 水平平移 + `Shift` 加速（配合鼠标拖拽环绕观察）、`C` 蹲伏、`F` 灯光开关、`T` 摇树落铃/轻推道具、`M` 程序化 Jingle Bells 循环与单次铃和弦、`Esc` 暂停/恢复物理步进、`G` 零重力、`E` 工程线框、`R` 复位、`H` HUD、触发器糖果碗计数；仍缺右键上下文交互、指针锁定第一人称自由飞行、碰撞体阻挡与穿墙限制、床铺褶皱/明信片、三层阻尼抽屉、黑胶唱片机/气闸门、穿窗飞行、两套导演运镜、多轨完整背景音乐与 60 FPS@1080p 实测。
 - 物理引擎已可在 viewer 内实时运行：WASM 约束命令已接入回放，且新增 `createPhysicsSession` 实时会话与 Director `Physics PIE`（19 刚体独立演示堆 + BURST/零重力/停止清理）；但尚未把场景 `physicsBody`/`joints` 或 Merry Christmas 专属道具映射进 PIE/`createExperience`；无外部 CUDA 训练器，无法完成 Blender→数据集→训练→`.spz` 渲染端到端样例。
-- M12-E：Scene JSON `assets` 注册表与 `splat` 资产类型、viewer `?splatAsset=<id>` 按 registry 加载（含未知 id 本地错误徽标）、C# splat 预算与 `gloaming budget --splat-report` 均已完成（见 `M12-Acceptance-Report-v0.1.md`）；仍未完成 WebGPU 后端 splat 与外部 CUDA 训练端到端样例；M14 相机轨道预设时间线已完成（6s/60° 播放/暂停/拖动/停止与时间线步进 ZIP 录制），但自定义关键帧轨迹编辑器与两套成品导演运镜未完成；`_col_*` 碰撞代理自动装配未完成。
+- M12-E：Scene JSON `assets` 注册表与 `splat` 资产类型、viewer `?splatAsset=<id>` 按 registry 加载（含未知 id 本地错误徽标）、C# splat 预算与 `gloaming budget --splat-report` 均已完成（见 `M12-Acceptance-Report-v0.1.md`）；仍未完成 WebGPU 后端 splat 与外部 CUDA 训练端到端样例；M14 相机轨道预设时间线已完成（6s/60° 播放/暂停/拖动/停止、时间线步进 ZIP 录制、WebM 录制与可拖拽/键盘微调关键帧轨道），但完整轨迹编辑器（批量选择/速度曲线/视口轨迹线等）与两套成品导演运镜未完成；`_col_*` 碰撞代理自动装配未完成。
 
 结论：本报告不将 M15 标记为通过；已交付可复现的物理演示数据、回放与测试，为后续补齐 1:1 视觉/交互资产提供可执行基线。

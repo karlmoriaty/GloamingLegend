@@ -952,3 +952,61 @@ test("records the camera move timeline as downloadable WebM clips", async ({ pag
   await page.getByTestId("timeline-stop").click();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("drags and nudges camera keyframes on the editable timeline track", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const track = page.getByTestId("timeline-track");
+  const middleKey = page.getByTestId("timeline-key-1");
+  await expect(track).toBeVisible();
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-time", "0.00");
+  await expect(middleKey).toHaveAttribute("data-time", "3.00");
+  await expect(page.getByTestId("timeline-key-2")).toHaveAttribute("data-time", "6.00");
+
+  // Drag the middle key from 3.00s to 75% of the 6s track -> 4.50s.
+  await track.scrollIntoViewIfNeeded();
+  const trackBox = await track.boundingBox();
+  const keyBox = await middleKey.boundingBox();
+  if (!trackBox || !keyBox) throw new Error("timeline track or key is not visible");
+  const y = keyBox.y + keyBox.height / 2;
+  await page.mouse.move(keyBox.x + keyBox.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + trackBox.width * 0.75, y, { steps: 10 });
+  await page.mouse.up();
+  await expect(middleKey).toHaveAttribute("data-time", "4.50");
+  await expect(middleKey).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY DRAGGED → 4.50s");
+  await expect(page.getByTestId("timeline-new-time")).toHaveValue("4.50");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("3");
+
+  const exportedPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const exportedDoc = JSON.parse(readFileSync((await (await exportedPromise).path())!, "utf8")) as {
+    duration: number;
+    keyframes: Array<{ time: number }>;
+  };
+  expect(exportedDoc.duration).toBeCloseTo(6, 5);
+  expect(exportedDoc.keyframes.map((frame) => frame.time)).toEqual([0, 4.5, 6]);
+
+  // Keyboard nudge moves the focused key by +0.1s.
+  await middleKey.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(middleKey).toHaveAttribute("data-time", "4.60");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.60s");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY NUDGED → 4.60s");
+
+  // A plain click selects the first key and seeks the timeline to its time.
+  await page.getByTestId("timeline-key-0").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY SELECTED · 0.00s");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
