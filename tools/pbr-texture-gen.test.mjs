@@ -9,11 +9,14 @@ import { fileURLToPath } from "node:url";
 import { decodePng } from "./lib/png-compare.mjs";
 import {
   encodePng,
+  evaluatePbrBudget,
   generateMaterial,
   MAP_CHANNELS,
   MAP_NAMES,
   MATERIAL_IDS,
   MATERIAL_SPECS,
+  PBR_BUDGET_PROFILES,
+  RUNTIME_MAPS_PER_MATERIAL,
 } from "./pbr-texture-gen.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -129,6 +132,18 @@ test("generated maps tile seamlessly and data maps satisfy material semantics", 
   assert.ok(mean(generateMaterial("velvet", size).maps.roughness.data) > 0.65, "velvet should be rough");
   const giftMetallic = mean(generateMaterial("gift-red", size).maps.metallic.data);
   assert.ok(giftMetallic > 0.03 && giftMetallic < 0.3, `gift metallic mean ${giftMetallic}`);
+
+  // ORM packing: R = AO, G = roughness, B = metallic, byte-identical to the standalone maps.
+  assert.equal(MAP_CHANNELS.orm, 3);
+  assert.equal(RUNTIME_MAPS_PER_MATERIAL, 3);
+  for (const id of ["oak", "brass", "linen"]) {
+    const material = generateMaterial(id, size);
+    for (let index = 0; index < size * size; index += 1) {
+      assert.equal(material.maps.orm.data[index * 3], material.maps.ao.data[index], `${id} orm.R`);
+      assert.equal(material.maps.orm.data[index * 3 + 1], material.maps.roughness.data[index], `${id} orm.G`);
+      assert.equal(material.maps.orm.data[index * 3 + 2], material.maps.metallic.data[index], `${id} orm.B`);
+    }
+  }
 });
 
 test("CLI writes manifest, verifies generated files and reports tampering", () => {
@@ -136,7 +151,7 @@ test("CLI writes manifest, verifies generated files and reports tampering", () =
   const out = join(work, "cli-out");
   const generated = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--out", out, "--size", "64"], { cwd: root, encoding: "utf8" });
   assert.equal(generated.status, 0, generated.stderr);
-  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=15 maps=90 resolution=64/);
+  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=15 maps=105 resolution=64/);
   const manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.origin, "procedural-original");
@@ -154,4 +169,34 @@ test("CLI writes manifest, verifies generated files and reports tampering", () =
   const unknown = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--bogus"], { cwd: root, encoding: "utf8" });
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown option/);
+});
+
+test("PBR budget profiles accept desktop/cinematic and reject oversized or mobile libraries", () => {
+  assert.deepEqual(Object.keys(PBR_BUDGET_PROFILES), ["mobile", "desktop", "cinematic"]);
+  const ok = evaluatePbrBudget({ resolution: 256, materials: 15, bytes: 4_774_323, gpuBytes: 11_796_480 }, "desktop");
+  assert.equal(ok.profile, "desktop");
+  assert.equal(ok.status, "ok");
+  assert.deepEqual(ok.checks.map((check) => check.name), ["resolution", "materials", "fileBytes", "gpuBytes"]);
+  assert.ok(ok.checks.every((check) => check.ok));
+  const fail = evaluatePbrBudget({ resolution: 512, materials: 20, bytes: 9_000_000, gpuBytes: 30_000_000 }, "desktop");
+  assert.equal(fail.status, "fail");
+  assert.ok(fail.checks.every((check) => !check.ok));
+  assert.throws(() => evaluatePbrBudget({ resolution: 64, materials: 1, bytes: 1, gpuBytes: 1 }, "bogus"), /Unknown PBR budget profile/);
+
+  const desktop = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "desktop"], { cwd: root, encoding: "utf8" });
+  assert.equal(desktop.status, 0, desktop.stderr);
+  assert.match(desktop.stdout, /mode=check materials=15 maps=105 resolution=256 .*budget=desktop:ok/);
+  const mobile = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "mobile"], { cwd: root, encoding: "utf8" });
+  assert.equal(mobile.status, 1);
+  assert.match(mobile.stderr, /PBRT1002: PBR budget 'mobile' exceeded/);
+  assert.match(mobile.stderr, /resolution|materials|fileBytes|gpuBytes/);
+  const cinematic = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "cinematic"], { cwd: root, encoding: "utf8" });
+  assert.equal(cinematic.status, 0, cinematic.stderr);
+  assert.match(cinematic.stdout, /budget=cinematic:ok/);
+  const bogus = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "bogus"], { cwd: root, encoding: "utf8" });
+  assert.equal(bogus.status, 1);
+  assert.match(bogus.stderr, /Unknown PBR budget profile/);
+  const missing = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--budget-profile"], { cwd: root, encoding: "utf8" });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /--budget-profile requires/);
 });

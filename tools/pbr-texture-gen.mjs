@@ -14,8 +14,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const DEFAULT_OUT = join(ROOT, "apps/interior-viewer/public/assets/materials");
 export const DEFAULT_SIZE = 256;
-export const MAP_NAMES = ["albedo", "normal", "roughness", "metallic", "ao", "height"];
-export const MAP_CHANNELS = { albedo: 3, normal: 3, roughness: 1, metallic: 1, ao: 1, height: 1 };
+export const MAP_NAMES = ["albedo", "normal", "orm", "roughness", "metallic", "ao", "height"];
+export const MAP_CHANNELS = { albedo: 3, normal: 3, orm: 3, roughness: 1, metallic: 1, ao: 1, height: 1 };
+export const RUNTIME_MAPS_PER_MATERIAL = 3;
+export const PBR_BUDGET_PROFILES = {
+  mobile: { maxResolution: 128, maxMaterials: 8, maxFileBytes: 2_500_000, maxGpuBytes: 6_000_000 },
+  desktop: { maxResolution: 256, maxMaterials: 16, maxFileBytes: 6_000_000, maxGpuBytes: 16_000_000 },
+  cinematic: { maxResolution: 512, maxMaterials: 32, maxFileBytes: 16_000_000, maxGpuBytes: 64_000_000 },
+};
 export { MATERIAL_IDS, MATERIAL_SPECS };
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -127,6 +133,14 @@ export function generateMaterial(id, size = DEFAULT_SIZE) {
       normal[index * 3 + 2] = Math.round(clamp01(inv * 0.5 + 0.5) * 255);
     }
   }
+  // ORM packing for runtime efficiency: R = AO, G = roughness, B = metallic (glTF convention;
+  // three.js aoMap/roughnessMap/metalnessMap read R/G/B respectively, so one texture serves all three).
+  const orm = Buffer.alloc(count * 3);
+  for (let index = 0; index < count; index += 1) {
+    orm[index * 3] = ao[index];
+    orm[index * 3 + 1] = roughness[index];
+    orm[index * 3 + 2] = metallic[index];
+  }
   const map = (channels, data) => ({ width: size, height: size, channels, data });
   return {
     id,
@@ -134,6 +148,7 @@ export function generateMaterial(id, size = DEFAULT_SIZE) {
     maps: {
       albedo: map(3, albedo),
       normal: map(3, normal),
+      orm: map(3, orm),
       roughness: map(1, roughness),
       metallic: map(1, metallic),
       ao: map(1, ao),
@@ -213,7 +228,21 @@ export function generateToDirectory(outDir, options = {}) {
     maps: MATERIAL_IDS.length * MAP_NAMES.length,
     resolution: size,
     bytes: totalBytes,
+    gpuBytes: MATERIAL_IDS.length * RUNTIME_MAPS_PER_MATERIAL * size * size * 4,
   };
+}
+
+/** Evaluates generated PBR library size against a named budget profile. */
+export function evaluatePbrBudget(summary, profileId) {
+  const profile = PBR_BUDGET_PROFILES[profileId];
+  if (!profile) throw new Error(`Unknown PBR budget profile '${profileId}'.`);
+  const checks = [
+    { name: "resolution", actual: summary.resolution, limit: profile.maxResolution, ok: summary.resolution <= profile.maxResolution },
+    { name: "materials", actual: summary.materials, limit: profile.maxMaterials, ok: summary.materials <= profile.maxMaterials },
+    { name: "fileBytes", actual: summary.bytes, limit: profile.maxFileBytes, ok: summary.bytes <= profile.maxFileBytes },
+    { name: "gpuBytes", actual: summary.gpuBytes, limit: profile.maxGpuBytes, ok: summary.gpuBytes <= profile.maxGpuBytes },
+  ];
+  return { profile: profileId, status: checks.every((check) => check.ok) ? "ok" : "fail", checks };
 }
 
 function main(argv) {
@@ -221,6 +250,7 @@ function main(argv) {
   let outDir = DEFAULT_OUT;
   let size = DEFAULT_SIZE;
   let check = false;
+  let budgetProfile = null;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--check") check = true;
@@ -231,12 +261,27 @@ function main(argv) {
       if (index + 1 >= args.length) throw new Error("--size requires an integer resolution.");
       size = Number(args[++index]);
       if (!Number.isInteger(size)) throw new Error("--size must be an integer.");
+    } else if (arg === "--budget-profile") {
+      if (index + 1 >= args.length) throw new Error("--budget-profile requires mobile|desktop|cinematic.");
+      budgetProfile = args[++index];
     } else {
       throw new Error(`Unknown option '${arg}'.`);
     }
   }
   const summary = generateToDirectory(outDir, { size, check });
-  process.stdout.write(`pbr-textures: ok mode=${summary.mode} materials=${summary.materials} maps=${summary.maps} resolution=${summary.resolution} bytes=${summary.bytes}\n`);
+  let budget = null;
+  if (budgetProfile) {
+    budget = evaluatePbrBudget(summary, budgetProfile);
+    if (budget.status !== "ok") {
+      const failures = budget.checks.filter((item) => !item.ok).map((item) => `${item.name} ${item.actual}>${item.limit}`).join(", ");
+      process.stderr.write(`PBRT1002: PBR budget '${budgetProfile}' exceeded: ${failures}\n`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+  process.stdout.write(
+    `pbr-textures: ok mode=${summary.mode} materials=${summary.materials} maps=${summary.maps} resolution=${summary.resolution} bytes=${summary.bytes} gpuBytes=${summary.gpuBytes}${budget ? ` budget=${budget.profile}:ok` : ""}\n`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

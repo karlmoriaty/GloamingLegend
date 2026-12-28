@@ -121,23 +121,23 @@ async function loadPbrSet(id: string, repeatX: number, repeatY: number): Promise
   try {
     const loader = new TextureLoader();
     const base = new URL(`assets/materials/${id}/`, document.baseURI).href;
-    const [map, normalMap, roughnessMap, metalnessMap, aoMap] = await Promise.all([
+    // ORM packing (R = AO, G = roughness, B = metallic) lets one texture feed aoMap/roughnessMap/metalnessMap,
+    // cutting uploaded textures per material from five to three (albedo, normal, orm).
+    const [map, normalMap, ormMap] = await Promise.all([
       loader.loadAsync(`${base}albedo.png`),
       loader.loadAsync(`${base}normal.png`),
-      loader.loadAsync(`${base}roughness.png`),
-      loader.loadAsync(`${base}metallic.png`),
-      loader.loadAsync(`${base}ao.png`),
+      loader.loadAsync(`${base}orm.png`),
     ]);
     map.colorSpace = SRGBColorSpace;
-    for (const texture of [normalMap, roughnessMap, metalnessMap, aoMap]) texture.colorSpace = NoColorSpace;
-    for (const texture of [map, normalMap, roughnessMap, metalnessMap, aoMap]) {
+    for (const texture of [normalMap, ormMap]) texture.colorSpace = NoColorSpace;
+    for (const texture of [map, normalMap, ormMap]) {
       texture.wrapS = RepeatWrapping;
       texture.wrapT = RepeatWrapping;
       texture.repeat.set(repeatX, repeatY);
       texture.anisotropy = 4;
       texture.needsUpdate = true;
     }
-    return { map, normalMap, roughnessMap, metalnessMap, aoMap };
+    return { map, normalMap, roughnessMap: ormMap, metalnessMap: ormMap, aoMap: ormMap };
   } catch {
     return null;
   }

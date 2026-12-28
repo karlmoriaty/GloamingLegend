@@ -325,7 +325,7 @@ jobs:
         run: |
           node --test tools/pbr-texture-gen.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tools/pbr-texture-gen.mjs --check
+          node tools/pbr-texture-gen.mjs --check --budget-profile desktop
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: LOD L0 screenshot regression
