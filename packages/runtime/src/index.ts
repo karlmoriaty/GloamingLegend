@@ -173,8 +173,17 @@ export type ColorLutPreset = "bleach-bypass" | "golden-hour" | "moonlight" | "cr
 export const COLOR_LUT_PRESET_IDS: ColorLutPreset[] = ["bleach-bypass", "golden-hour", "moonlight", "cross-process"];
 export const COLOR_LUT_SIZE = 17;
 
+export interface CustomLutData {
+  /** Cube edge size (2..65). */
+  size: number;
+  title: string;
+  /** RGB triples in .cube row order (red varies fastest, then green, then blue), values in 0..1. */
+  values: number[];
+}
+
 export interface LutSettings {
-  preset: ColorLutPreset;
+  preset?: ColorLutPreset;
+  custom?: CustomLutData;
   /** Mix from the original color (0) to the LUT result (1); clamped to 0..2. */
   intensity: number;
 }
@@ -249,6 +258,149 @@ export function buildColorLutData(preset: ColorLutPreset): { size: number; data:
     }
   }
   return { size, data };
+}
+
+/** Converts .cube RGB rows (R fastest) into the RGBA8 2D atlas layout consumed by LutShader. */
+function buildColorLutAtlasFromValues(size: number, values: ArrayLike<number>): Uint8Array {
+  const count = size * size * size;
+  const data = new Uint8Array(count * 4);
+  for (let index = 0; index < count; index += 1) {
+    data[index * 4] = Math.round(clampNumber(values[index * 3] ?? 0, 0, 1) * 255);
+    data[index * 4 + 1] = Math.round(clampNumber(values[index * 3 + 1] ?? 0, 0, 1) * 255);
+    data[index * 4 + 2] = Math.round(clampNumber(values[index * 3 + 2] ?? 0, 0, 1) * 255);
+    data[index * 4 + 3] = 255;
+  }
+  return data;
+}
+
+export interface ParsedCubeLut {
+  size: number;
+  title: string;
+  /** RGB triples in .cube row order (red varies fastest, then green, then blue). */
+  values: number[];
+}
+
+const CUBE_LUT_MIN_SIZE = 2;
+const CUBE_LUT_MAX_SIZE = 65;
+
+function parseCubeTriple(line: string, keyword: string): [number, number, number] {
+  const parts = line.split(/\s+/);
+  const values = parts.slice(1).map(Number);
+  if (parts.length !== 4 || !values.every(Number.isFinite)) throw new Error(`Invalid ${keyword} line.`);
+  return [values[0]!, values[1]!, values[2]!];
+}
+
+/**
+ * Parses an Adobe CUBE 3D LUT text (LUT_3D_SIZE 2..65, DOMAIN_MIN/MAX 0..1, TITLE, '#' comments).
+ * Rows are stored in standard .cube order (red fastest). Throws with a descriptive message on invalid input.
+ */
+export function parseCubeLut(text: string): ParsedCubeLut {
+  if (typeof text !== "string") throw new Error("CUBE LUT text must be a string.");
+  let size = 0;
+  let title = "";
+  let domainMin: [number, number, number] | null = null;
+  let domainMax: [number, number, number] | null = null;
+  let dataRows = 0;
+  const values: number[] = [];
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const upper = line.toUpperCase();
+    if (upper === "TITLE" || upper.startsWith("TITLE ") || upper.startsWith("TITLE\t")) {
+      const rest = line.slice(5).trim();
+      if (!rest) throw new Error("Invalid TITLE line.");
+      let parsedTitle = rest;
+      const quote = rest[0];
+      if (quote === '"' || quote === "'") {
+        const closing = rest.indexOf(quote, 1);
+        if (closing < 0 || rest.slice(closing + 1).trim().length > 0) throw new Error("Invalid TITLE line.");
+        parsedTitle = rest.slice(1, closing);
+      }
+      title = parsedTitle.trim();
+      continue;
+    }
+    if (upper.startsWith("LUT_3D_SIZE")) {
+      const parts = line.split(/\s+/);
+      const parsedSize = Number(parts[1]);
+      if (parts.length !== 2 || !Number.isInteger(parsedSize) || parsedSize < CUBE_LUT_MIN_SIZE || parsedSize > CUBE_LUT_MAX_SIZE) {
+        throw new Error(`Invalid LUT_3D_SIZE (expected integer ${CUBE_LUT_MIN_SIZE}..${CUBE_LUT_MAX_SIZE}).`);
+      }
+      if (size !== 0) throw new Error("Duplicate LUT_3D_SIZE.");
+      size = parsedSize;
+      continue;
+    }
+    if (upper.startsWith("LUT_1D_SIZE")) throw new Error("1D LUTs are not supported; use LUT_3D_SIZE.");
+    if (upper.startsWith("LUT_3D_INPUT_RANGE")) throw new Error("LUT_3D_INPUT_RANGE is not supported; use DOMAIN_MIN/DOMAIN_MAX 0..1.");
+    if (upper.startsWith("DOMAIN_MIN")) {
+      if (domainMin) throw new Error("Duplicate DOMAIN_MIN.");
+      domainMin = parseCubeTriple(line, "DOMAIN_MIN");
+      continue;
+    }
+    if (upper.startsWith("DOMAIN_MAX")) {
+      if (domainMax) throw new Error("Duplicate DOMAIN_MAX.");
+      domainMax = parseCubeTriple(line, "DOMAIN_MAX");
+      continue;
+    }
+    if (/^[A-Za-z_]/.test(line)) throw new Error(`Unsupported CUBE keyword: ${line.split(/\s+/)[0]}`);
+    const parts = line.split(/\s+/).map(Number);
+    if (parts.length !== 3 || !parts.every(Number.isFinite)) throw new Error("Invalid CUBE data row.");
+    if (size === 0) throw new Error("LUT_3D_SIZE must appear before data rows.");
+    dataRows += 1;
+    values.push(parts[0]!, parts[1]!, parts[2]!);
+  }
+  if (size === 0) throw new Error("Missing LUT_3D_SIZE.");
+  if (dataRows === 0) throw new Error("Missing LUT data rows.");
+  const expectedRows = size * size * size;
+  if (dataRows !== expectedRows) throw new Error(`Expected ${expectedRows} LUT rows for size ${size}, got ${dataRows}.`);
+  if (domainMin && (Math.abs(domainMin[0]) > 1e-6 || Math.abs(domainMin[1]) > 1e-6 || Math.abs(domainMin[2]) > 1e-6)) {
+    throw new Error("Only DOMAIN_MIN 0 0 0 is supported.");
+  }
+  if (domainMax && (Math.abs(domainMax[0] - 1) > 1e-6 || Math.abs(domainMax[1] - 1) > 1e-6 || Math.abs(domainMax[2] - 1) > 1e-6)) {
+    throw new Error("Only DOMAIN_MAX 1 1 1 is supported.");
+  }
+  return { size, title, values };
+}
+
+/** Serializes RGB rows (R fastest) into an Adobe CUBE 3D LUT text with 6-decimal precision. */
+export function serializeCubeLut(lut: { size: number; title?: string; values: ArrayLike<number> }): string {
+  const { size, values } = lut;
+  if (!Number.isInteger(size) || size < CUBE_LUT_MIN_SIZE || size > CUBE_LUT_MAX_SIZE) {
+    throw new Error(`Invalid LUT size (expected integer ${CUBE_LUT_MIN_SIZE}..${CUBE_LUT_MAX_SIZE}).`);
+  }
+  const expectedValues = size * size * size * 3;
+  if (values.length !== expectedValues) throw new Error(`Expected ${expectedValues} LUT values for size ${size}, got ${values.length}.`);
+  for (let index = 0; index < expectedValues; index += 1) {
+    if (!Number.isFinite(values[index])) throw new Error("LUT values must be finite numbers.");
+  }
+  const safeTitle = (lut.title ?? "GloamingLegend LUT").replace(/["\r\n]/g, " ").trim() || "GloamingLegend LUT";
+  const lines: string[] = [
+    "# Generated by GloamingLegend clean-room CUBE LUT exporter",
+    `TITLE "${safeTitle}"`,
+    `LUT_3D_SIZE ${size}`,
+    "DOMAIN_MIN 0 0 0",
+    "DOMAIN_MAX 1 1 1",
+  ];
+  for (let row = 0; row < size * size * size; row += 1) {
+    const offset = row * 3;
+    lines.push(
+      `${clampNumber(values[offset]!, 0, 1).toFixed(6)} ${clampNumber(values[offset + 1]!, 0, 1).toFixed(6)} ${clampNumber(values[offset + 2]!, 0, 1).toFixed(6)}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Serializes one of the built-in procedural LUT presets as a .cube document. */
+export function buildColorLutCube(preset: ColorLutPreset): string {
+  const { size, data } = buildColorLutData(preset);
+  const count = size * size * size;
+  const values = new Array<number>(count * 3);
+  for (let index = 0; index < count; index += 1) {
+    values[index * 3] = data[index * 4]! / 255;
+    values[index * 3 + 1] = data[index * 4 + 1]! / 255;
+    values[index * 3 + 2] = data[index * 4 + 2]! / 255;
+  }
+  return serializeCubeLut({ size, title: `${preset} (GloamingLegend procedural LUT)`, values });
 }
 
 export interface VolumetricLightSettings {
@@ -585,11 +737,38 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
   }
   if (isRecord(value.lut)) {
     const rawLut = readRecord(value.lut);
-    const preset = typeof rawLut.preset === "string" && COLOR_LUT_PRESET_SET.has(rawLut.preset)
-      ? (rawLut.preset as ColorLutPreset)
-      : "bleach-bypass";
     const intensity = clampNumber(readNumber(rawLut.intensity, 1), 0, 2);
-    if (intensity > 0) post.lut = { preset, intensity };
+    let custom: CustomLutData | undefined;
+    if (isRecord(rawLut.custom)) {
+      const rawCustom = readRecord(rawLut.custom);
+      const customSize = rawCustom.size;
+      const rawValues = rawCustom.values;
+      if (
+        typeof customSize === "number"
+        && Number.isInteger(customSize)
+        && customSize >= CUBE_LUT_MIN_SIZE
+        && customSize <= CUBE_LUT_MAX_SIZE
+        && Array.isArray(rawValues)
+        && rawValues.length === customSize * customSize * customSize * 3
+        && rawValues.every((item) => typeof item === "number" && Number.isFinite(item))
+      ) {
+        custom = {
+          size: customSize,
+          title: typeof rawCustom.title === "string" ? rawCustom.title.slice(0, 80) : "custom",
+          values: (rawValues as number[]).map((item) => clampNumber(item, 0, 1)),
+        };
+      }
+    }
+    if (intensity > 0) {
+      if (custom) {
+        post.lut = { custom, intensity };
+      } else {
+        const preset = typeof rawLut.preset === "string" && COLOR_LUT_PRESET_SET.has(rawLut.preset)
+          ? (rawLut.preset as ColorLutPreset)
+          : "bleach-bypass";
+        post.lut = { preset, intensity };
+      }
+    }
   }
   if (isRecord(value.volumetric)) {
     const rawVolumetric = readRecord(value.volumetric);
@@ -778,7 +957,16 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
   };
   if (post.bloom) resolved.bloom = { ...post.bloom };
   if (post.grade && post.grade.intensity > 0) resolved.grade = { ...post.grade };
-  if (post.lut && post.lut.intensity > 0) resolved.lut = { ...post.lut };
+  if (post.lut && post.lut.intensity > 0) {
+    if (post.lut.custom) {
+      resolved.lut = {
+        custom: { size: post.lut.custom.size, title: post.lut.custom.title, values: [...post.lut.custom.values] },
+        intensity: post.lut.intensity,
+      };
+    } else {
+      resolved.lut = { preset: post.lut.preset ?? "bleach-bypass", intensity: post.lut.intensity };
+    }
+  }
   if (post.volumetric?.enabled && post.volumetric.intensity > 0) {
     resolved.volumetric = { ...post.volumetric, center: [post.volumetric.center[0], post.volumetric.center[1]] };
   }
@@ -1851,9 +2039,13 @@ function createPostPipeline(
   }
   const ownedTextures: THREE.Texture[] = [];
   if (settings.lut) {
-    const lutData = buildColorLutData(settings.lut.preset);
+    const customLut = settings.lut.custom;
+    const presetLut = settings.lut.preset ?? "bleach-bypass";
+    const lutData = customLut
+      ? { size: customLut.size, data: buildColorLutAtlasFromValues(customLut.size, customLut.values) }
+      : buildColorLutData(presetLut);
     const lutTexture = new THREE.DataTexture(lutData.data, lutData.size, lutData.size * lutData.size, THREE.RGBAFormat, THREE.UnsignedByteType);
-    lutTexture.name = `Gloaming.Lut.${settings.lut.preset}`;
+    lutTexture.name = `Gloaming.Lut.${customLut ? "custom" : presetLut}`;
     lutTexture.minFilter = THREE.LinearFilter;
     lutTexture.magFilter = THREE.LinearFilter;
     lutTexture.wrapS = THREE.ClampToEdgeWrapping;
