@@ -258,7 +258,8 @@ public static class GltfExporter
                 if (asset.GaussianCount is { } gaussianCount) entry["gaussianCount"] = gaussianCount;
                 if (asset.ShDegree is { } shDegree) entry["shDegree"] = shDegree;
                 if (asset.RuntimeBytes is { } runtimeBytes) entry["runtimeBytes"] = runtimeBytes;
-                assets.Add(entry);
+                // Cast to JsonNode so the non-generic JsonArray.Add(JsonNode) overload is used (Native AOT safe).
+                assets.Add((JsonNode)entry);
             }
             legend["assets"] = assets;
         }
