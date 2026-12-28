@@ -1,6 +1,43 @@
 import { test, expect } from "@playwright/test";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
+/** Re-encodes a GLB with a minimal `gloamingLegend.assets` splat registry in the scene extras. */
+function withSplatAssetRegistry(glb: Buffer): Buffer {
+  const jsonLength = glb.readUInt32LE(12);
+  if (glb.readUInt32LE(16) !== 0x4e4f534a) throw new Error("GLB JSON chunk is missing.");
+  const json = JSON.parse(glb.toString("utf8", 20, 20 + jsonLength)) as {
+    scene?: number;
+    scenes?: Array<{ extras?: { gloamingLegend?: Record<string, unknown> } }>;
+  };
+  const scene = json.scenes?.[json.scene ?? 0];
+  if (!scene) throw new Error("GLB scene is missing.");
+  scene.extras ??= {};
+  scene.extras.gloamingLegend ??= {};
+  scene.extras.gloamingLegend.assets = [
+    {
+      id: "sample-lobby",
+      kind: "splat",
+      uri: "scenes/interior/sample-splat.ply",
+      format: "ply",
+      gaussianCount: 48,
+      shDegree: 0,
+      runtimeBytes: 2688,
+    },
+  ];
+  const jsonBytes = Buffer.from(JSON.stringify(json), "utf8");
+  const paddedLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const padded = Buffer.alloc(paddedLength, 0x20);
+  jsonBytes.copy(padded);
+  const rest = glb.subarray(20 + jsonLength);
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + paddedLength + rest.length, 8);
+  header.writeUInt32LE(paddedLength, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, padded, rest]);
+}
+
 test("renders the deterministic interior GLB through WebGL2", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
@@ -811,6 +848,64 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
+
+test("loads a splat through the scene asset registry via ?splatAsset=<id>", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  const patchedGlb = withSplatAssetRegistry(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&splatAsset=sample-lobby&splatScale=0.75&splatX=0.25");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingSplat?: { status?: string; assetId?: string; source?: string; splatCount?: number; url?: string };
+    };
+    return host.__gloamingSplat ?? null;
+  }), { timeout: 90_000 }).toMatchObject({
+    status: "ready",
+    assetId: "sample-lobby",
+    source: "registry",
+    splatCount: 48,
+  });
+  const ready = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingSplat?: { status?: string; assetId?: string; source?: string; splatCount?: number; url?: string };
+    };
+    return host.__gloamingSplat ?? null;
+  });
+  expect(ready?.url).toMatch(/scenes\/interior\/sample-splat\.ply$/);
+  const badge = page.getByTestId("splat-status");
+  await expect(badge).toHaveAttribute("data-state", "ready");
+  await expect(badge).toContainText("3DGS READY");
+  await expect(badge).toContainText("48 SPLATS");
+
+  // Unknown registry ids fail locally with a clear badge instead of downloading Spark or throwing console errors.
+  await page.goto("/?backend=webgl2&splatAsset=missing-splat");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingSplat?: { status?: string } };
+    return host.__gloamingSplat?.status ?? "";
+  })).toBe("error");
+  const missing = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingSplat?: Record<string, unknown> };
+    return host.__gloamingSplat ?? null;
+  });
+  expect(missing).toMatchObject({ status: "error", assetId: "missing-splat", source: "registry" });
+  expect(String(missing?.message)).toContain("was not found in the scene asset registry");
+  const missingBadge = page.getByTestId("splat-status");
+  await expect(missingBadge).toHaveAttribute("data-state", "error");
+  await expect(missingBadge).toContainText("3DGS ERROR");
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

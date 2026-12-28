@@ -27,6 +27,20 @@ describe("scene asset registry runtime reader", () => {
     ]);
   });
 
+  it("finds registry extras on nested glTF scene roots", () => {
+    const outerScene = new THREE.Scene();
+    const gltfScene = new THREE.Group();
+    gltfScene.userData = {
+      gloamingLegend: {
+        assets: [{ id: "nested-splat", kind: "splat", uri: "scenes/nested.ply", format: "ply", gaussianCount: 12 }],
+      },
+    };
+    outerScene.add(gltfScene);
+    expect(readSceneAssets(outerScene)).toEqual([
+      { id: "nested-splat", kind: "splat", uri: "scenes/nested.ply", format: "ply", gaussianCount: 12 },
+    ]);
+  });
+
   it("returns an empty registry for missing or malformed extras", () => {
     expect(readSceneAssets(new THREE.Group())).toEqual([]);
     const group = new THREE.Group();

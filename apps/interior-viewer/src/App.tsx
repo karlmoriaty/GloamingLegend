@@ -17,6 +17,7 @@ import {
   parseCameraTimelineDocument,
   parseCubeLut,
   postSettingsForFxPreset,
+  readSceneAssets,
   removeCameraKeyframe,
   serializeCameraTimeline,
   serializeCubeLut,
@@ -42,7 +43,7 @@ import { resolveSceneAssetUrl } from "./assets";
 import { ViewportTools } from "./ViewportTools";
 import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
-import { attachSplatLayer, parseSplatQuery, type SplatLayerHandle } from "./splatLayer";
+import { attachSplatLayer, parseSplatAssetQuery, parseSplatQuery, resolveSplatOptions, type SplatLayerHandle } from "./splatLayer";
 import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
 import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
 
@@ -117,6 +118,8 @@ interface SplatStatus {
   url?: string;
   count?: number;
   message?: string;
+  assetId?: string;
+  source?: "query" | "registry";
 }
 
 interface PieStatus {
@@ -153,7 +156,14 @@ type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
   __gloamingPie?: PieStatus;
   __gloamingXmas?: XmasStatus;
-  __gloamingSplat?: { status: SplatStatus["state"]; url: string; splatCount?: number; message?: string };
+  __gloamingSplat?: {
+    status: SplatStatus["state"];
+    url: string;
+    splatCount?: number;
+    message?: string;
+    assetId?: string;
+    source?: "query" | "registry";
+  };
   __gloamingViewport?: {
     loadState(state: unknown): void;
     beginMeasure(): void;
@@ -1070,17 +1080,35 @@ export function App() {
         : "WASM PHYSICS PIE";
 
   useEffect(() => {
-    const splatOptions = parseSplatQuery(window.location.search, document.baseURI);
-    if (splatOptions === null) {
+    const hasSplatRequest = parseSplatQuery(window.location.search, document.baseURI) !== null
+      || parseSplatAssetQuery(window.location.search) !== null;
+    if (!hasSplatRequest) {
       setSplatStatus({ state: "idle" });
+      delete (window as GloamingWindow).__gloamingSplat;
       return;
     }
     const instance = ready ? experience.current : null;
     if (!instance) return;
+    const request = resolveSplatOptions(window.location.search, document.baseURI, readSceneAssets(instance.scene));
+    if (request.status === "none") {
+      setSplatStatus({ state: "idle" });
+      return;
+    }
+    if (request.status === "missing") {
+      const identity = { assetId: request.assetId, source: "registry" as const };
+      setSplatStatus({ state: "error", url: request.assetId, message: request.message, ...identity });
+      (window as GloamingWindow).__gloamingSplat = { status: "error", url: request.assetId, message: request.message, ...identity };
+      postToHost({ type: "splat-error", url: request.assetId, message: request.message });
+      return;
+    }
+    const splatOptions = request.options;
+    const identity = request.source === "registry" && request.assetId
+      ? { assetId: request.assetId, source: "registry" as const }
+      : { source: request.source };
     let disposed = false;
     let handle: SplatLayerHandle | null = null;
-    setSplatStatus({ state: "loading", url: splatOptions.url });
-    (window as GloamingWindow).__gloamingSplat = { status: "loading", url: splatOptions.url };
+    setSplatStatus({ state: "loading", url: splatOptions.url, ...identity });
+    (window as GloamingWindow).__gloamingSplat = { status: "loading", url: splatOptions.url, ...identity };
     void attachSplatLayer(instance, splatOptions)
       .then((attached) => {
         if (disposed) {
@@ -1088,17 +1116,17 @@ export function App() {
           return;
         }
         handle = attached;
-        setSplatStatus({ state: "ready", url: splatOptions.url, count: attached.splatCount });
-        (window as GloamingWindow).__gloamingSplat = { status: "ready", url: splatOptions.url, splatCount: attached.splatCount };
-        postToHost({ type: "splat-ready", url: splatOptions.url, splatCount: attached.splatCount });
+        setSplatStatus({ state: "ready", url: splatOptions.url, count: attached.splatCount, ...identity });
+        (window as GloamingWindow).__gloamingSplat = { status: "ready", url: splatOptions.url, splatCount: attached.splatCount, ...identity };
+        postToHost({ type: "splat-ready", url: splatOptions.url, splatCount: attached.splatCount, ...identity });
       })
       .catch((splatIssue: unknown) => {
         if (disposed) return;
         const message = splatIssue instanceof Error ? splatIssue.message : String(splatIssue);
         console.error("[gloaming-splat] attach failed", splatIssue instanceof Error ? splatIssue.stack : message);
-        setSplatStatus({ state: "error", url: splatOptions.url, message });
-        (window as GloamingWindow).__gloamingSplat = { status: "error", url: splatOptions.url, message };
-        postToHost({ type: "splat-error", url: splatOptions.url, message });
+        setSplatStatus({ state: "error", url: splatOptions.url, message, ...identity });
+        (window as GloamingWindow).__gloamingSplat = { status: "error", url: splatOptions.url, message, ...identity };
+        postToHost({ type: "splat-error", url: splatOptions.url, message, ...identity });
       });
     return () => {
       disposed = true;

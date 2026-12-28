@@ -1,7 +1,13 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
-import { attachSplatLayer, parseSplatQuery, type SplatLayerOptions } from "../../apps/interior-viewer/src/splatLayer";
+import {
+  attachSplatLayer,
+  parseSplatAssetQuery,
+  parseSplatQuery,
+  resolveSplatOptions,
+  type SplatLayerOptions,
+} from "../../apps/interior-viewer/src/splatLayer";
 
 class FakeSparkRenderer {
   static created: FakeSparkRenderer[] = [];
@@ -131,5 +137,48 @@ describe("viewer splat layer (M12-E)", () => {
     expect(FakeSplatMesh.created[0]!.disposed).toBe(true);
     expect(FakeSparkRenderer.created[0]!.disposed).toBe(true);
     FakeSplatMesh.rejectInitialize = null;
+  });
+
+  it("resolves ?splatAsset ids against the scene asset registry", () => {
+    const assets = [
+      { id: "sample-lobby", kind: "splat" as const, uri: "scenes/interior/sample-splat.ply", format: "ply" as const, gaussianCount: 48 },
+      { id: "remote", kind: "splat" as const, uri: "https://cdn.example.test/room.spz", format: "spz" as const },
+    ];
+    expect(parseSplatAssetQuery("?splatAsset=%20sample-lobby%20")).toBe("sample-lobby");
+    expect(parseSplatAssetQuery("?splat=x.ply&splatAsset=sample-lobby")).toBe("sample-lobby");
+    expect(parseSplatAssetQuery("?splat=x.ply")).toBeNull();
+    expect(parseSplatAssetQuery("?splatAsset=%20")).toBeNull();
+    expect(resolveSplatOptions("?splatAsset=sample-lobby&splatScale=0.75&splatX=1&splatRotY=0.5", "https://example.test/viewer/", assets)).toEqual({
+      status: "ready",
+      source: "registry",
+      assetId: "sample-lobby",
+      options: {
+        url: "https://example.test/viewer/scenes/interior/sample-splat.ply",
+        position: [1, 0, 0],
+        scale: 0.75,
+        rotationY: 0.5,
+      },
+    });
+    expect(resolveSplatOptions("?splatAsset=remote", "https://example.test/viewer/", assets)).toEqual({
+      status: "ready",
+      source: "registry",
+      assetId: "remote",
+      options: { url: "https://cdn.example.test/room.spz", position: [0, 0, 0], scale: 1, rotationY: 0 },
+    });
+  });
+
+  it("prefers explicit ?splat urls and reports missing registry ids", () => {
+    const assets = [{ id: "sample-lobby", kind: "splat" as const, uri: "scenes/sample.ply", format: "ply" as const }];
+    expect(resolveSplatOptions("?splat=explicit.ply&splatAsset=sample-lobby", "https://example.test/", assets)).toEqual({
+      status: "ready",
+      source: "query",
+      options: { url: "https://example.test/explicit.ply", position: [0, 0, 0], scale: 1, rotationY: 0 },
+    });
+    expect(resolveSplatOptions("?splatAsset=missing", "https://example.test/", assets)).toEqual({
+      status: "missing",
+      assetId: "missing",
+      message: "Splat asset 'missing' was not found in the scene asset registry.",
+    });
+    expect(resolveSplatOptions("?tools=1", "https://example.test/", assets)).toEqual({ status: "none" });
   });
 });
