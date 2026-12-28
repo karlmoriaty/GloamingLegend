@@ -307,10 +307,17 @@ export function parseCubeLut(text: string): ParsedCubeLut {
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
     const upper = line.toUpperCase();
-    if (upper.startsWith("TITLE")) {
-      const match = line.match(/^TITLE\s+(?:"([^"]*)"|'([^']*)'|(.*))$/i);
-      if (!match) throw new Error("Invalid TITLE line.");
-      title = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+    if (upper === "TITLE" || upper.startsWith("TITLE ") || upper.startsWith("TITLE\t")) {
+      const rest = line.slice(5).trim();
+      if (!rest) throw new Error("Invalid TITLE line.");
+      let parsedTitle = rest;
+      const quote = rest[0];
+      if (quote === '"' || quote === "'") {
+        const closing = rest.indexOf(quote, 1);
+        if (closing < 0 || rest.slice(closing + 1).trim().length > 0) throw new Error("Invalid TITLE line.");
+        parsedTitle = rest.slice(1, closing);
+      }
+      title = parsedTitle.trim();
       continue;
     }
     if (upper.startsWith("LUT_3D_SIZE")) {
