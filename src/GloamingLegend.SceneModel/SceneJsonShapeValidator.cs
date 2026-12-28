@@ -74,6 +74,37 @@ internal static class SceneJsonShapeValidator
             }
         }
 
+        if (root.TryGetProperty("assets", out var assets))
+        {
+            if (assets.ValueKind == JsonValueKind.Null)
+            {
+                Error("/assets", "Field 'assets' cannot be null; omit it to use the default.", diagnostics);
+            }
+            if (assets.ValueKind == JsonValueKind.Array)
+            {
+                var assetIndex = 0;
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    var path = $"/assets/{assetIndex}";
+                    if (asset.ValueKind == JsonValueKind.Null)
+                    {
+                        Error(path, "Asset entry cannot be null.", diagnostics);
+                    }
+                    else
+                    {
+                        RejectNull(asset, "id", path, diagnostics);
+                        RejectNull(asset, "kind", path, diagnostics);
+                        RejectNull(asset, "uri", path, diagnostics);
+                        RejectNull(asset, "format", path, diagnostics);
+                        RejectNull(asset, "gaussianCount", path, diagnostics);
+                        RejectNull(asset, "shDegree", path, diagnostics);
+                        RejectNull(asset, "runtimeBytes", path, diagnostics);
+                    }
+                    assetIndex++;
+                }
+            }
+        }
+
         if (root.TryGetProperty("physics", out var physics))
         {
             if (physics.ValueKind == JsonValueKind.Null)

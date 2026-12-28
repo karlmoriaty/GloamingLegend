@@ -135,6 +135,7 @@ export interface SceneDocument {
   nodes: SceneNode[];
   materials: Material[];
   environment: Environment;
+  assets?: Asset[];
   physics?: Physics;
   animations?: AnimationClip[];
 }
@@ -207,6 +208,15 @@ export interface DofSettings {
   focusDistance?: number;
   aperture?: number;
   focalLength?: number;
+}
+export interface Asset {
+  id: Id;
+  kind: "splat";
+  uri: string;
+  format: "ply" | "spz";
+  gaussianCount?: number;
+  shDegree?: number;
+  runtimeBytes?: number;
 }
 export interface Physics {
   /**

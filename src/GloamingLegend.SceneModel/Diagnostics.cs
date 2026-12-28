@@ -80,6 +80,7 @@ public static class DiagnosticCodes
     public const string InvalidCamera = "GL1601";
     public const string InvalidEnvironment = "GL1701";
     public const string InvalidPhysics = "GL1702";
+    public const string InvalidAsset = "GL1703";
     public const string IoError = "GL2001";
     public const string ExportError = "GL2002";
     public const string UnsupportedCapability = "GL2101";

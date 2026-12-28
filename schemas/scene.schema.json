@@ -37,6 +37,12 @@
     "environment": {
       "$ref": "#/$defs/environment"
     },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    },
     "physics": {
       "$ref": "#/$defs/physics"
     },
@@ -59,6 +65,51 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "\\S"
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "uri",
+        "format"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "splat"
+          ]
+        },
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^\\S(?:.*\\S)?$"
+        },
+        "format": {
+          "enum": [
+            "ply",
+            "spz"
+          ]
+        },
+        "gaussianCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shDegree": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "runtimeBytes": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     },
     "translation": {
       "type": "array",

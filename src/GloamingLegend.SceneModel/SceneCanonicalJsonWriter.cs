@@ -51,6 +51,24 @@ internal static class SceneCanonicalJsonWriter
         writer.WriteEndArray();
         writer.WritePropertyName("environment");
         WriteEnvironment(writer, scene.Environment);
+        if (scene.Assets.Count > 0)
+        {
+            writer.WritePropertyName("assets");
+            writer.WriteStartArray();
+            foreach (var asset in scene.Assets.OrderBy(static item => item.Id, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", asset.Id);
+                writer.WriteString("kind", EnumName(asset.Kind));
+                writer.WriteString("uri", asset.Uri);
+                writer.WriteString("format", EnumName(asset.Format));
+                if (asset.GaussianCount is { } gaussianCount) writer.WriteNumber("gaussianCount", gaussianCount);
+                if (asset.ShDegree is { } shDegree) writer.WriteNumber("shDegree", shDegree);
+                if (asset.RuntimeBytes is { } runtimeBytes) writer.WriteNumber("runtimeBytes", Normalize(runtimeBytes));
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
         if (scene.Physics is { } physics)
         {
             writer.WritePropertyName("physics");

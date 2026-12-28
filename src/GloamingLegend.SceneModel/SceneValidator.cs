@@ -54,6 +54,7 @@ public static class SceneValidator
             }
 
             ValidateEnvironment(scene.Environment);
+            ValidateAssets(scene.Assets);
             if (scene.Physics is { } physics)
             {
                 ValidatePhysics(scene, physics);
@@ -436,6 +437,74 @@ public static class SceneValidator
             if (environment.Post is { } post)
             {
                 ValidatePost(post, "/environment/post");
+            }
+        }
+
+        private void ValidateAssets(IReadOnlyList<SceneAsset> assets)
+        {
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < assets.Count; index++)
+            {
+                var asset = assets[index];
+                var path = $"/assets/{index}";
+                if (asset is null)
+                {
+                    Error(DiagnosticCodes.InvalidAsset, path, "Asset entry cannot be null.");
+                    continue;
+                }
+                ValidateId(asset.Id, path + "/id");
+                if (!seenIds.Add(asset.Id))
+                {
+                    Error(DiagnosticCodes.DuplicateId, path + "/id", $"Duplicate asset ID '{asset.Id}'.");
+                }
+                if (!Enum.IsDefined(asset.Kind))
+                {
+                    Error(DiagnosticCodes.InvalidAsset, path + "/kind", $"Unknown asset kind '{asset.Kind}'.");
+                }
+                if (!Enum.IsDefined(asset.Format))
+                {
+                    Error(DiagnosticCodes.InvalidAsset, path + "/format", $"Unknown splat format '{asset.Format}'.");
+                }
+                ValidateAssetUri(asset.Uri, path + "/uri");
+                if (asset.GaussianCount is { } gaussianCount && gaussianCount < 0)
+                {
+                    Error(DiagnosticCodes.InvalidAsset, path + "/gaussianCount", "Asset gaussianCount must be >= 0.");
+                }
+                if (asset.ShDegree is { } shDegree && (shDegree < 0 || shDegree > 3))
+                {
+                    Error(DiagnosticCodes.InvalidAsset, path + "/shDegree", "Asset shDegree must be within 0 and 3.");
+                }
+                if (asset.RuntimeBytes is { } runtimeBytes)
+                {
+                    ValidateNumber(runtimeBytes, path + "/runtimeBytes", DiagnosticCodes.InvalidAsset);
+                    if (IsValidNumber(runtimeBytes) && runtimeBytes < 0)
+                    {
+                        Error(DiagnosticCodes.InvalidAsset, path + "/runtimeBytes", "Asset runtimeBytes must be >= 0.");
+                    }
+                }
+            }
+        }
+
+        private void ValidateAssetUri(string? uri, string path)
+        {
+            if (string.IsNullOrWhiteSpace(uri) || uri.Length > 512 || uri.Any(char.IsControl))
+            {
+                Error(DiagnosticCodes.InvalidAsset, path, "Asset URI must be a non-empty path up to 512 characters without control characters.");
+                return;
+            }
+            var normalized = uri.Replace('\\', '/');
+            var segments = normalized.Split('/');
+            if (normalized.StartsWith("/", StringComparison.Ordinal)
+                || segments.Any(static segment => segment == ".."))
+            {
+                Error(DiagnosticCodes.InvalidAsset, path, "Asset URI must be relative or HTTP(S) and must not contain '..' segments.");
+                return;
+            }
+            if (normalized.Contains("://", StringComparison.Ordinal)
+                && !normalized.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !normalized.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                Error(DiagnosticCodes.InvalidAsset, path, "Asset URI schemes other than http/https are not allowed.");
             }
         }
 
