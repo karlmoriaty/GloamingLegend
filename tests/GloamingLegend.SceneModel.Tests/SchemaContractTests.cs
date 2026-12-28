@@ -57,6 +57,7 @@ public sealed class SchemaContractTests
     [InlineData(typeof(Material), "material")]
     [InlineData(typeof(LightSettings), "light")]
     [InlineData(typeof(EnvironmentSettings), "environment")]
+    [InlineData(typeof(SceneAsset), "asset")]
     [InlineData(typeof(Anchor), "anchor")]
     [InlineData(typeof(SlotReference), "slotReference")]
     public void PocoPropertiesMatchSchemaProperties(Type type, string? definitionName)
@@ -73,6 +74,7 @@ public sealed class SchemaContractTests
     [InlineData(typeof(SceneDocument), null)]
     [InlineData(typeof(SceneNode), "sceneNode")]
     [InlineData(typeof(Material), "material")]
+    [InlineData(typeof(SceneAsset), "asset")]
     [InlineData(typeof(Anchor), "anchor")]
     [InlineData(typeof(SlotReference), "slotReference")]
     [InlineData(typeof(LightSettings), "light")]
@@ -151,6 +153,19 @@ public sealed class SchemaContractTests
         var values = Definition("light")["properties"]!["kind"]!["enum"]!.AsArray()
             .Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         Assert.Equal(EnumNames<LightKind>(), values);
+    }
+
+    [Fact]
+    public void AssetEnumsMatchSchema()
+    {
+        var asset = Definition("asset");
+        var kinds = asset["properties"]!["kind"]!["enum"]!.AsArray()
+            .Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(EnumNames<AssetKind>(), kinds);
+        var formats = asset["properties"]!["format"]!["enum"]!.AsArray()
+            .Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(EnumNames<SplatFormat>(), formats);
+        Assert.Equal(["format", "id", "kind", "uri"], SchemaRequired(asset).Order(StringComparer.Ordinal));
     }
 
     [Fact]

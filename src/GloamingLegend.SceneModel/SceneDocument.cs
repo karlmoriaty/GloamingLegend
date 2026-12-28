@@ -12,8 +12,27 @@ public sealed class SceneDocument
     public required IReadOnlyList<SceneNode> Nodes { get; set; } = [];
     public required IReadOnlyList<Material> Materials { get; set; } = [];
     public required EnvironmentSettings Environment { get; set; } = new();
+    public IReadOnlyList<SceneAsset> Assets { get; set; } = [];
     public PhysicsSettings? Physics { get; set; }
     public IReadOnlyList<AnimationClip> Animations { get; set; } = [];
+}
+
+[JsonConverter(typeof(LowercaseEnumConverter<AssetKind>))]
+public enum AssetKind { Splat }
+
+[JsonConverter(typeof(LowercaseEnumConverter<SplatFormat>))]
+public enum SplatFormat { Ply, Spz }
+
+/// <summary>Registry entry for external/derived scene assets (currently 3DGS splat libraries).</summary>
+public sealed class SceneAsset
+{
+    public required string Id { get; set; }
+    public required AssetKind Kind { get; set; }
+    public required string Uri { get; set; }
+    public required SplatFormat Format { get; set; }
+    public int? GaussianCount { get; set; }
+    public int? ShDegree { get; set; }
+    public double? RuntimeBytes { get; set; }
 }
 
 public sealed class SceneNode

@@ -237,15 +237,33 @@ public static class GltfExporter
 
     private static JsonObject CreateSceneExtras(SceneDocument scene)
     {
-        return new JsonObject
+        var legend = new JsonObject
         {
-            ["gloamingLegend"] = new JsonObject
-            {
-                ["schemaVersion"] = scene.SchemaVersion,
-                ["sceneId"] = scene.Id,
-                ["environment"] = CreateEnvironmentExtras(scene.Environment),
-            },
+            ["schemaVersion"] = scene.SchemaVersion,
+            ["sceneId"] = scene.Id,
+            ["environment"] = CreateEnvironmentExtras(scene.Environment),
         };
+        if (scene.Assets.Count > 0)
+        {
+            var assets = new JsonArray();
+            foreach (var asset in scene.Assets.OrderBy(static item => item.Id, StringComparer.Ordinal))
+            {
+                var entry = new JsonObject
+                {
+                    ["id"] = asset.Id,
+                    ["kind"] = asset.Kind.ToString().ToLowerInvariant(),
+                    ["uri"] = asset.Uri,
+                    ["format"] = asset.Format.ToString().ToLowerInvariant(),
+                };
+                if (asset.GaussianCount is { } gaussianCount) entry["gaussianCount"] = gaussianCount;
+                if (asset.ShDegree is { } shDegree) entry["shDegree"] = shDegree;
+                if (asset.RuntimeBytes is { } runtimeBytes) entry["runtimeBytes"] = runtimeBytes;
+                // Cast to JsonNode so the non-generic JsonArray.Add(JsonNode) overload is used (Native AOT safe).
+                assets.Add((JsonNode)entry);
+            }
+            legend["assets"] = assets;
+        }
+        return new JsonObject { ["gloamingLegend"] = legend };
     }
 
     private static JsonObject CreateEnvironmentExtras(EnvironmentSettings environment)

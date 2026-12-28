@@ -1234,6 +1234,63 @@ export function readEnvironment(source: THREE.Object3D): EnvironmentSettings {
   return result;
 }
 
+export type SceneAssetKind = "splat";
+export type SceneAssetFormat = "ply" | "spz";
+
+/** Validated scene asset registry entry exported from GLB `gloamingLegend.assets` extras. */
+export interface SceneAssetRegistryEntry {
+  id: string;
+  kind: SceneAssetKind;
+  uri: string;
+  format: SceneAssetFormat;
+  gaussianCount?: number;
+  shDegree?: number;
+  runtimeBytes?: number;
+}
+
+function isValidSceneAssetId(value: string): boolean {
+  if (value.length === 0 || value.length > 64) return false;
+  const first = value[0]!;
+  if (first < "a" || first > "z") return false;
+  if (value.endsWith("-") || value.includes("--")) return false;
+  for (const character of value) {
+    const valid = (character >= "a" && character <= "z") || (character >= "0" && character <= "9") || character === "-";
+    if (!valid) return false;
+  }
+  return true;
+}
+
+/**
+ * Reads the scene asset registry (3DGS splat libraries) from `gloamingLegend.assets` extras.
+ * Invalid or duplicate entries are ignored defensively; never throws.
+ */
+export function readSceneAssets(source: THREE.Object3D): SceneAssetRegistryEntry[] {
+  const raw = (source.userData as Record<string, unknown>).gloamingLegend;
+  const rawAssets = isRecord(raw) && Array.isArray(raw.assets) ? raw.assets : [];
+  const result: SceneAssetRegistryEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of rawAssets) {
+    if (!isRecord(item)) continue;
+    const { id, kind, uri, format } = item;
+    if (typeof id !== "string" || !isValidSceneAssetId(id) || seen.has(id)) continue;
+    if (kind !== "splat" || (format !== "ply" && format !== "spz")) continue;
+    if (typeof uri !== "string" || uri.trim().length === 0 || uri.length > 512) continue;
+    const entry: SceneAssetRegistryEntry = { id, kind, uri, format };
+    if (typeof item.gaussianCount === "number" && Number.isInteger(item.gaussianCount) && item.gaussianCount >= 0) {
+      entry.gaussianCount = item.gaussianCount;
+    }
+    if (typeof item.shDegree === "number" && Number.isInteger(item.shDegree) && item.shDegree >= 0 && item.shDegree <= 3) {
+      entry.shDegree = item.shDegree;
+    }
+    if (typeof item.runtimeBytes === "number" && Number.isFinite(item.runtimeBytes) && item.runtimeBytes >= 0) {
+      entry.runtimeBytes = item.runtimeBytes;
+    }
+    seen.add(id);
+    result.push(entry);
+  }
+  return result;
+}
+
 export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":

@@ -401,5 +401,38 @@ public sealed class GltfExporterTests
         Assert.Equal(1, texture["uvSet"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void SceneAssetRegistryIsExportedToSceneExtras()
+    {
+        var scene = SampleScene();
+        scene.Assets =
+        [
+            new SceneAsset { Id = "zeta", Kind = AssetKind.Splat, Uri = "https://example.com/zeta.spz", Format = SplatFormat.Spz },
+            new SceneAsset
+            {
+                Id = "alpha", Kind = AssetKind.Splat, Uri = "scenes/alpha.ply", Format = SplatFormat.Ply,
+                GaussianCount = 48, ShDegree = 1, RuntimeBytes = 2688.5,
+            },
+        ];
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var legend = json["scenes"]![0]!["extras"]!["gloamingLegend"]!;
+        var assets = legend["assets"]!.AsArray();
+        Assert.Equal(["alpha", "zeta"], assets.Select(item => item!["id"]!.GetValue<string>()));
+        Assert.Equal("splat", assets[0]!["kind"]!.GetValue<string>());
+        Assert.Equal("ply", assets[0]!["format"]!.GetValue<string>());
+        Assert.Equal("scenes/alpha.ply", assets[0]!["uri"]!.GetValue<string>());
+        Assert.Equal(48, assets[0]!["gaussianCount"]!.GetValue<int>());
+        Assert.Equal(1, assets[0]!["shDegree"]!.GetValue<int>());
+        AssertClose(2688.5, assets[0]!["runtimeBytes"]);
+        Assert.Equal("splat", assets[1]!["kind"]!.GetValue<string>());
+        Assert.Equal("spz", assets[1]!["format"]!.GetValue<string>());
+        Assert.Null(assets[1]!["gaussianCount"]);
+        Assert.Null(assets[1]!["shDegree"]);
+        Assert.Null(assets[1]!["runtimeBytes"]);
+
+        var (plain, _) = GlbContainer.Parse(GltfExporter.Export(SampleScene()));
+        Assert.Null(plain["scenes"]![0]!["extras"]!["gloamingLegend"]!["assets"]);
+    }
+
     private static JsonNode JsonValue(float value) => System.Text.Json.Nodes.JsonValue.Create((double)value)!;
 }

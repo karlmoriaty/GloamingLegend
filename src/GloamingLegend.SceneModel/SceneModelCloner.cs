@@ -48,6 +48,16 @@ internal static class SceneModelCloner
                     Grain = source.Environment.Post.Grain,
                 },
             },
+            Assets = source.Assets.Select(asset => new SceneAsset
+            {
+                Id = asset.Id,
+                Kind = asset.Kind,
+                Uri = asset.Uri,
+                Format = asset.Format,
+                GaussianCount = asset.GaussianCount,
+                ShDegree = asset.ShDegree,
+                RuntimeBytes = asset.RuntimeBytes,
+            }).ToList().AsReadOnly(),
             Physics = source.Physics is null ? null : new PhysicsSettings
             {
                 Gravity = ReadOnlyNumbers(source.Physics.Gravity),
