@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
+  buildColorLutCube,
   CameraTimeline,
   CINEMATIC_FX_PRESET_IDS,
+  COLOR_LUT_SIZE,
   craneCameraTimeline,
   createExperience,
   DEFAULT_SECTION,
@@ -13,9 +15,11 @@ import {
   normalizeSection,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
+  parseCubeLut,
   postSettingsForFxPreset,
   removeCameraKeyframe,
   serializeCameraTimeline,
+  serializeCubeLut,
   setCameraKeyframeEasing,
   setCameraKeyframePose,
   upsertCameraKeyframe,
@@ -28,6 +32,7 @@ import {
   type CreateExperienceOptions,
   type Experience,
   type MeasureResult,
+  type PostSettings,
   type QualityTier,
   type RenderBackend,
   type RuntimeStats,
@@ -209,8 +214,9 @@ export function App() {
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
-  const [fxPreset, setFxPreset] = useState<"off" | CinematicFxPreset>("off");
+  const [fxPreset, setFxPreset] = useState<"off" | "custom" | CinematicFxPreset>("off");
   const [fxNote, setFxNote] = useState("FX OFF");
+  const [fxLutNote, setFxLutNote] = useState("CUBE LUT");
   const xmasRef = useRef<ChristmasDemoHandle | null>(null);
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
@@ -261,6 +267,7 @@ export function App() {
     (window as GloamingWindow).__gloamingPie = { status: "idle" };
     setFxPreset("off");
     setFxNote("FX OFF");
+    setFxLutNote("CUBE LUT");
     if (xmasPollRef.current !== null) {
       window.clearInterval(xmasPollRef.current);
       xmasPollRef.current = null;
@@ -545,6 +552,7 @@ export function App() {
   const selectFxPreset = (value: string) => {
     const instance = experience.current;
     if (!instance) return;
+    if (value === "custom") return;
     if (value === "off") {
       instance.setPostSettings(null);
       setFxPreset("off");
@@ -559,6 +567,70 @@ export function App() {
     }
     setFxPreset(value as CinematicFxPreset);
     setFxNote(`FX ${value.toUpperCase()}`);
+  };
+  const importCubeLut = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const instance = experience.current;
+    if (!instance) return;
+    try {
+      const parsed = parseCubeLut(await file.text());
+      const current = instance.getPostSettings();
+      const base: PostSettings = current ? { ...current } : { smaa: true, vignette: 0, grain: 0 };
+      const next: PostSettings = {
+        ...base,
+        lut: {
+          custom: {
+            size: parsed.size,
+            title: parsed.title || file.name.replace(/\.cube$/i, ""),
+            values: parsed.values,
+          },
+          intensity: current?.lut?.intensity ?? 1,
+        },
+      };
+      if (!instance.setPostSettings(next)) {
+        setFxLutNote("FX NEEDS WEBGL2 BACKEND");
+        return;
+      }
+      setFxPreset("custom");
+      setFxNote("FX CUSTOM LUT");
+      setFxLutNote(`LUT LOADED · ${parsed.size}³`);
+    } catch {
+      setFxLutNote("LUT IMPORT FAILED");
+    }
+  };
+  const exportCubeLut = () => {
+    const instance = experience.current;
+    if (!instance) return;
+    const lut = instance.getPostSettings()?.lut;
+    if (!lut) {
+      setFxLutNote("NO ACTIVE LUT");
+      return;
+    }
+    let cube: string;
+    let size: number;
+    let name: string;
+    if (lut.custom) {
+      size = lut.custom.size;
+      name = "custom";
+      cube = serializeCubeLut({ size, title: lut.custom.title, values: lut.custom.values });
+    } else {
+      const preset = lut.preset ?? "bleach-bypass";
+      size = COLOR_LUT_SIZE;
+      name = preset;
+      cube = buildColorLutCube(preset);
+    }
+    const blob = new Blob([cube], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `gloaming-${name}-${Date.now()}.cube`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setFxLutNote(`LUT EXPORTED · ${size}³`);
   };
 
   const startPie = async () => {
@@ -1333,9 +1405,26 @@ export function App() {
             aria-label="Cinematic FX preset"
           >
             <option value="off">Off</option>
+            {fxPreset === "custom" ? <option value="custom">custom</option> : null}
             {CINEMATIC_FX_PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
           </select>
-          <span className="tool-readout" data-testid="fx-status">{fxNote}</span>
+          <div className="director-transport">
+            <span className="tool-readout" data-testid="fx-status">{fxNote}</span>
+          </div>
+          <div className="director-transport">
+            <label className="tool-button" data-testid="fx-lut-import-button">
+              IMPORT LUT
+              <input
+                type="file"
+                accept=".cube,text/plain"
+                data-testid="fx-lut-file"
+                onChange={(event) => void importCubeLut(event)}
+                style={{ display: "none" }}
+              />
+            </label>
+            <button type="button" className="tool-button" data-testid="fx-lut-export" disabled={!ready} onClick={exportCubeLut}>EXPORT LUT</button>
+            <span className="tool-readout" data-testid="fx-lut-note">{fxLutNote}</span>
+          </div>
         </section>
 
         <section className="field-group">

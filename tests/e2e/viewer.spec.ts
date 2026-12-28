@@ -722,6 +722,67 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(bleachDiff.meanPercent).toBeGreaterThan(0.8);
   expect(bleachDiff.over2PercentRatio).toBeGreaterThan(0.008);
 
+  // Export the active procedural LUT as .cube, reject malformed imports, then round-trip a custom 2^3 cube.
+  const [presetDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId("fx-lut-export").click(),
+  ]);
+  expect(presetDownload.suggestedFilename()).toMatch(/^gloaming-bleach-bypass-.*\.cube$/);
+  const presetCube = readFileSync((await presetDownload.path())!, "utf8");
+  expect(presetCube).toContain('TITLE "bleach-bypass (GloamingLegend procedural LUT)"');
+  expect(presetCube).toContain("LUT_3D_SIZE 17");
+  await expect(page.getByTestId("fx-lut-note")).toHaveText("LUT EXPORTED · 17³");
+
+  await page.getByTestId("fx-lut-file").setInputFiles({
+    name: "broken.cube",
+    mimeType: "text/plain",
+    buffer: Buffer.from("LUT_3D_SIZE 2\n0 0 0\n"),
+  });
+  await expect(page.getByTestId("fx-lut-note")).toHaveText("LUT IMPORT FAILED");
+  const afterBroken = await readPost() as { lut?: { preset?: string; custom?: unknown } } | null;
+  expect(afterBroken?.lut?.preset).toBe("bleach-bypass");
+  expect(afterBroken?.lut?.custom).toBeUndefined();
+
+  const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
+  const customCube = [
+    'TITLE "Channel Swap"',
+    "LUT_3D_SIZE 2",
+    "DOMAIN_MIN 0 0 0",
+    "DOMAIN_MAX 1 1 1",
+    "0 0 0", "0 0 1", "0 1 0", "0 1 1", "1 0 0", "1 0 1", "1 1 0", "1 1 1",
+  ].join("\n") + "\n";
+  await page.getByTestId("fx-lut-file").setInputFiles({
+    name: "channel-swap.cube",
+    mimeType: "text/plain",
+    buffer: Buffer.from(customCube),
+  });
+  await expect(page.getByTestId("fx-lut-note")).toHaveText("LUT LOADED · 2³");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX CUSTOM LUT");
+  await expect(page.getByTestId("fx-preset")).toHaveValue("custom");
+  const custom = await readPost() as {
+    lut?: { custom?: { size?: number; title?: string; values?: number[] }; preset?: string; intensity?: number };
+    grade?: { preset?: string; intensity?: number };
+  } | null;
+  expect(custom?.lut?.preset).toBeUndefined();
+  expect(custom?.lut?.intensity).toBe(1);
+  expect(custom?.lut?.custom).toEqual({ size: 2, title: "Channel Swap", values: swapValues });
+  expect(custom?.grade).toEqual({ preset: "warm", intensity: 0.35 });
+  await page.waitForTimeout(450);
+  const customBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const customDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(customBuffer));
+  expect(customDiff.meanPercent).toBeGreaterThan(0.8);
+  expect(customDiff.over2PercentRatio).toBeGreaterThan(0.008);
+
+  const [customDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId("fx-lut-export").click(),
+  ]);
+  expect(customDownload.suggestedFilename()).toMatch(/^gloaming-custom-.*\.cube$/);
+  const exportedCustom = readFileSync((await customDownload.path())!, "utf8");
+  expect(exportedCustom).toContain('TITLE "Channel Swap"');
+  expect(exportedCustom).toContain("LUT_3D_SIZE 2");
+  await expect(page.getByTestId("fx-lut-note")).toHaveText("LUT EXPORTED · 2³");
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();

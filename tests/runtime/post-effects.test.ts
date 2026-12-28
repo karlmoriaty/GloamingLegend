@@ -3,16 +3,19 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
+  buildColorLutCube,
   buildColorLutData,
   CINEMATIC_FX_PRESET_IDS,
   CINEMATIC_FX_PRESETS,
   COLOR_LUT_PRESET_IDS,
   COLOR_LUT_SIZE,
   GRADE_PRESET_PARAMS,
+  parseCubeLut,
   postSettingsForFxPreset,
   readEnvironment,
   readPostSettings,
   resolvePostSettings,
+  serializeCubeLut,
 } from "../../packages/runtime/src/index";
 
 describe("clean-room cinematic post settings", () => {
@@ -180,6 +183,23 @@ describe("clean-room cinematic post settings", () => {
     expect(readPostSettings({ lut: { preset: "unknown", intensity: 9 } })?.lut).toEqual({ preset: "bleach-bypass", intensity: 2 });
     expect(readPostSettings({ lut: { preset: "golden-hour", intensity: -1 } })?.lut).toBeUndefined();
     expect(readPostSettings({ lut: { preset: "golden-hour", intensity: 0 } })?.lut).toBeUndefined();
+    const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
+    expect(
+      readPostSettings({ lut: { custom: { size: 2, title: "Channel Swap", values: swapValues }, intensity: 1.2 } })?.lut,
+    ).toEqual({ custom: { size: 2, title: "Channel Swap", values: swapValues }, intensity: 1.2 });
+    expect(
+      readPostSettings({
+        lut: { custom: { size: 2, title: "Clamp", values: swapValues.map((value, index) => (index === 2 ? 5 : index === 0 ? -1 : value)) } },
+      })?.lut?.custom?.values.slice(0, 3),
+    ).toEqual([0, 0, 1]);
+    expect(readPostSettings({ lut: { preset: "golden-hour", custom: { size: 2, values: [1, 2, 3] }, intensity: 1 } })?.lut).toEqual({
+      preset: "golden-hour",
+      intensity: 1,
+    });
+    expect(readPostSettings({ lut: { custom: { size: 1, values: [] }, intensity: 1 } })?.lut).toEqual({
+      preset: "bleach-bypass",
+      intensity: 1,
+    });
   });
 
   it("resolves grade and volumetric passes per quality tier without mutating source settings", () => {
@@ -270,6 +290,14 @@ describe("clean-room cinematic post settings", () => {
     expect(medium.lut?.preset).toBe("cross-process");
     medium.lut!.intensity = 2;
     expect(post.lut.intensity).toBe(0.8);
+
+    const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
+    const customPost = { ...post, lut: { custom: { size: 2, title: "Swap", values: swapValues }, intensity: 1 } };
+    const customResolved = resolvePostSettings({ post: customPost }, "medium");
+    expect(customResolved.lut?.custom).toEqual({ size: 2, title: "Swap", values: swapValues });
+    expect(customResolved.lut?.preset).toBeUndefined();
+    customResolved.lut!.custom!.values[5] = 0;
+    expect(customPost.lut.custom.values[5]).toBe(1);
 
     const low = resolvePostSettings({ post }, "low");
     expect(low).toEqual({ enabled: false, smaa: false, vignette: 0, grain: 0 });
@@ -454,5 +482,60 @@ describe("clean-room cinematic post settings", () => {
     expect(crossBlack[2]).toBeGreaterThan(crossBlack[0] + 15);
     const crossWhite = voxel(cross.data, size - 1, size - 1, size - 1);
     expect(crossWhite[0]).toBeGreaterThan(crossWhite[2] + 10);
+  });
+
+  it("parses, serializes and bakes .cube 3D LUT documents", () => {
+    const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
+    const swapRows = ["0 0 0", "0 0 1", "0 1 0", "0 1 1", "1 0 0", "1 0 1", "1 1 0", "1 1 1"].join("\n");
+    expect(parseCubeLut(`\uFEFF# Channel swap\r\nTITLE "Channel Swap"\r\nLUT_3D_SIZE 2\r\nDOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 1 1 1\r\n\r\n${swapRows}\r\n`)).toEqual({
+      size: 2,
+      title: "Channel Swap",
+      values: swapValues,
+    });
+    expect(parseCubeLut(`title Golden\nlut_3d_size 2\n${swapRows}\n`)).toEqual({ size: 2, title: "Golden", values: swapValues });
+
+    const cube = buildColorLutCube("golden-hour");
+    expect(cube).toContain("LUT_3D_SIZE 17");
+    expect(cube).toContain("DOMAIN_MAX 1 1 1");
+    const parsed = parseCubeLut(cube);
+    const golden = buildColorLutData("golden-hour");
+    expect(parsed.size).toBe(17);
+    expect(parsed.title).toContain("golden-hour");
+    expect(parsed.values.length).toBe(17 * 17 * 17 * 3);
+    for (let index = 0; index < parsed.values.length; index += 1) {
+      const expected = golden.data[Math.floor(index / 3) * 4 + (index % 3)]! / 255;
+      expect(Math.abs(parsed.values[index]! - expected)).toBeLessThan(2e-6);
+    }
+    expect(parseCubeLut(buildColorLutCube("cross-process")).size).toBe(17);
+
+    const serialized = serializeCubeLut({ size: 2, title: "Channel Swap", values: swapValues });
+    expect(serialized).toContain('TITLE "Channel Swap"');
+    const reparsed = parseCubeLut(serialized);
+    expect(reparsed.title).toBe("Channel Swap");
+    expect(reparsed.values).toEqual(swapValues);
+
+    const badDocuments = [
+      "",
+      "TITLE nope",
+      `LUT_3D_SIZE 2\n${"0 0 0\n".repeat(7)}`,
+      "LUT_1D_SIZE 16\n0 0 0",
+      `LUT_3D_SIZE 2\n${"0 0 0\n".repeat(9)}`,
+      `LUT_3D_SIZE 2\nDOMAIN_MIN 0.1 0 0\n${"0 0 0\n".repeat(8)}`,
+      `LUT_3D_SIZE 2\nDOMAIN_MAX 1 1 2\n${"0 0 0\n".repeat(8)}`,
+      "LUT_3D_SIZE 1\n0 0 0",
+      "LUT_3D_SIZE 66\n",
+      `LUT_3D_SIZE 2\n0 0 x\n${"0 0 0\n".repeat(7)}`,
+      `FOO bar\nLUT_3D_SIZE 2\n${"0 0 0\n".repeat(8)}`,
+      `0 0 0\nLUT_3D_SIZE 2\n${"0 0 0\n".repeat(8)}`,
+      `LUT_3D_SIZE 2\nLUT_3D_SIZE 2\n${"0 0 0\n".repeat(8)}`,
+      `LUT_3D_SIZE 2\nLUT_3D_INPUT_RANGE 0 1\n${"0 0 0\n".repeat(8)}`,
+      `LUT_3D_SIZE 2\n${"0 0 0 0\n".repeat(8)}`,
+    ];
+    for (const document of badDocuments) {
+      expect(() => parseCubeLut(document), document.slice(0, 32)).toThrow();
+    }
+    expect(() => serializeCubeLut({ size: 2, values: [0, 0, 0] })).toThrow();
+    expect(() => serializeCubeLut({ size: 1, values: [] })).toThrow();
+    expect(() => serializeCubeLut({ size: 2, values: [...swapValues.slice(0, 23), Number.NaN] })).toThrow();
   });
 });
