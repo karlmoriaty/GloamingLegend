@@ -8,6 +8,7 @@
   "maps": [
     "albedo",
     "normal",
+    "orm",
     "roughness",
     "metallic",
     "ao",
@@ -20,12 +21,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "7f114395e71ca2d13604c26a38998380f8a525c18f4a86b91ff5ab1f0cbc68c7"
+      "pixelHash": "a297b729882fbf362e33790322d8cfb853ed9464876d1bb031a6a9c772aa5996"
     },
     {
       "id": "pine",
@@ -33,12 +35,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "2f5e5f31c99f069630b506ca2cf3b273f5c7978190efe2d011763abb4c9754e7"
+      "pixelHash": "232409ed94f09d001137b29d53702ada16d4d95afdb3c853a1a11e83934ef0f9"
     },
     {
       "id": "brass",
@@ -46,12 +49,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "97b90c6ffaabc46df88b46c7563a1dbfc8960115567aeb0d4a754d7eb0d079a8"
+      "pixelHash": "ade654e58558a0de7d5c152454b66fab10e418e1839273d0d09745adc10e1e89"
     },
     {
       "id": "marble",
@@ -59,12 +63,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "f29acfa4a60a8627bc845597b608bd1a4e6788dda13cbeec605d4d99ae15f236"
+      "pixelHash": "0e350496dfc105a3f660543b71e51e542aa54cd57bbc49c746a8cae11fdefc11"
     },
     {
       "id": "velvet",
@@ -72,12 +77,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "2ae5fec94f038a35ae6e7665b4f81c8527025c2c149921c13e6c6b7c214c3773"
+      "pixelHash": "d9a96fc84e0618d522f6959a091121eae86de18db235dffb6d9c1ba517c0c57e"
     },
     {
       "id": "gift-red",
@@ -85,12 +91,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "98c05f1ff36965c8a7ede257ad4f4945bd1b208a301e7b5d143fc39a49709f61"
+      "pixelHash": "487903f77ede03e18ebbe97ce9adc33f773d02f53b3b009dabcf2519d00bb15c"
     },
     {
       "id": "gift-green",
@@ -98,12 +105,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "a37d17ad1b5e3eafbee6ac00be03b4616ddbb54558f8efcb1c4dbe5661341e03"
+      "pixelHash": "9961771eac4563d6659aa142f50102b4ada3b2a11cc675f18b679b1f2912d848"
     },
     {
       "id": "plaster",
@@ -111,12 +119,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "47989fab57337c41a912eeffc5ec9369f68cc6027ae19a948467b3f8c925e589"
+      "pixelHash": "089e820c59f1d036aa647a4cec0c85664dec35dfc6642b8a8a5808f72064141a"
     },
     {
       "id": "stone",
@@ -124,12 +133,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "cd2c7347eebdb6a82474ec584e7224f3440008b8169d7dbb62fda9eebfe85283"
+      "pixelHash": "cb0e45eaa11158d2e8ac76617f0ec759a2b41b233aebdf87b88e5aaaac34d01a"
     },
     {
       "id": "terracotta",
@@ -137,12 +147,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "d86ac3c7050da3a587e2eb40e3c771aa23cd5dd519cf5929defd6f5d7ffff0b1"
+      "pixelHash": "ea16786fbc657a99d66c8b59b7a8d150c6aa11c7461e85e5ed9fce37ba1355b3"
     },
     {
       "id": "linen",
@@ -150,12 +161,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "67caf782a94b27ac4ac5a0ae2123f6d388eb8ecf6e2fe7067b02d42fdaf1c546"
+      "pixelHash": "4a0a610f1e0f647e724430d61f4739342e3e1ccfe7d5e8b8e5509d2e905f822e"
     },
     {
       "id": "walnut",
@@ -163,12 +175,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "991383091d41defeffb0b2c712299005044e5c20a7a87645921404e18bcadf9e"
+      "pixelHash": "d35119299b0a2a2c271be02dc1b5919fa0b1361eb8123dba9b6588db0e31c891"
     },
     {
       "id": "leather",
@@ -176,12 +189,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "83b6e15c611e6506abb1584e17afd7cc6d08eb38b42beb87307645b2e98f1f4c"
+      "pixelHash": "6712a9a86a30e94b99f6dddf81d089e825eede5a17c4200ae42b861074c18348"
     },
     {
       "id": "ceramic",
@@ -189,12 +203,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "6c754e506e58f8da7cea3fad0f5f30616916f395ed2475e91cc770c9fc888498"
+      "pixelHash": "c65ff11c05cfb64be4fa0d975f6109ae7e0cac83581f86ea1bd45481970ff7e8"
     },
     {
       "id": "knit",
@@ -202,12 +217,13 @@
       "maps": [
         "albedo",
         "normal",
+        "orm",
         "roughness",
         "metallic",
         "ao",
         "height"
       ],
-      "pixelHash": "6013ee2c23315ae8051e7b907583c9cee184a8bc1f515cfd8241e6a70d1dcd29"
+      "pixelHash": "2a80edfce25d898e4e0ebab8421feb428fc29b41add969733b76701e55563ba3"
     }
   ]
 }
