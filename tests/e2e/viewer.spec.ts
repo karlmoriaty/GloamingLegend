@@ -783,6 +783,31 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   expect(exportedCustom).toContain("LUT_3D_SIZE 2");
   await expect(page.getByTestId("fx-lut-note")).toHaveText("LUT EXPORTED · 2³");
 
+  // Motion-blur preset keeps static frames sharp and blurs while the camera move timeline drives the camera.
+  await page.getByTestId("fx-preset").selectOption("motion-blur");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX MOTION-BLUR");
+  const motion = await readPost() as {
+    motionBlur?: { enabled?: boolean; strength?: number; samples?: number; maxBlur?: number };
+    grade?: { preset?: string; intensity?: number };
+    lut?: unknown;
+  } | null;
+  expect(motion?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 });
+  expect(motion?.grade).toEqual({ preset: "warm", intensity: 0.7 });
+  expect(motion?.lut).toBeUndefined();
+  await page.waitForTimeout(450);
+  const motionStaticBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  await page.getByTestId("timeline-toggle").click();
+  await expect(page.getByTestId("timeline-toggle")).toContainText("PAUSE MOVE");
+  await page.waitForTimeout(500);
+  const motionMovingBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const motionDiff = compareScreenshots(decodePng(motionStaticBuffer), decodePng(motionMovingBuffer));
+  expect(motionDiff.meanPercent).toBeGreaterThan(0.5);
+  expect(motionDiff.over2PercentRatio).toBeGreaterThan(0.005);
+  await page.getByTestId("timeline-toggle").click();
+  await expect(page.getByTestId("timeline-toggle")).toContainText("PLAY MOVE");
+  await page.getByTestId("timeline-stop").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();
