@@ -1265,8 +1265,13 @@ function isValidSceneAssetId(value: string): boolean {
  * Invalid or duplicate entries are ignored defensively; never throws.
  */
 export function readSceneAssets(source: THREE.Object3D): SceneAssetRegistryEntry[] {
-  const raw = (source.userData as Record<string, unknown>).gloamingLegend;
-  const rawAssets = isRecord(raw) && Array.isArray(raw.assets) ? raw.assets : [];
+  // The GLB scene-root extras normally live on the loaded glTF scene node (self or a descendant of Experience.scene).
+  let rawAssets: unknown[] = [];
+  source.traverse((object) => {
+    if (rawAssets.length > 0) return;
+    const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+    if (isRecord(raw) && Array.isArray(raw.assets) && raw.assets.length > 0) rawAssets = raw.assets;
+  });
   const result: SceneAssetRegistryEntry[] = [];
   const seen = new Set<string>();
   for (const item of rawAssets) {
