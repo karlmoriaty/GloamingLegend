@@ -10,11 +10,14 @@ internal static class BudgetCli
         string? input = null;
         string? outputPath = null;
         string? runtimeStatsPath = null;
+        string? splatReportPath = null;
         var profile = BudgetProfile.Interactive;
         int? maxDrawCalls = null;
         int? maxTriangles = null;
         double? maxTextureMib = null;
         double? maxFirstFrameMs = null;
+        int? maxSplatGaussians = null;
+        double? maxSplatRuntimeMib = null;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -39,6 +42,15 @@ internal static class BudgetCli
                     break;
                 case "--max-first-frame-ms":
                     maxFirstFrameMs = ParseDouble(RequireValue(args, ref index, "--max-first-frame-ms"), "--max-first-frame-ms", 0);
+                    break;
+                case "--splat-report":
+                    splatReportPath = RequireValue(args, ref index, "--splat-report");
+                    break;
+                case "--max-splat-gaussians":
+                    maxSplatGaussians = ParseInt(RequireValue(args, ref index, "--max-splat-gaussians"), "--max-splat-gaussians", 0);
+                    break;
+                case "--max-splat-runtime-mib":
+                    maxSplatRuntimeMib = ParseDouble(RequireValue(args, ref index, "--max-splat-runtime-mib"), "--max-splat-runtime-mib", 0);
                     break;
                 default:
                     if (args[index].StartsWith("-", StringComparison.Ordinal))
@@ -70,10 +82,21 @@ internal static class BudgetCli
             if (maxTriangles is { } trianglesOverride) thresholds = thresholds with { MaxTriangles = trianglesOverride };
             if (maxTextureMib is { } textureOverride) thresholds = thresholds with { MaxTextureMib = textureOverride };
             if (maxFirstFrameMs is { } firstFrameOverride) thresholds = thresholds with { MaxFirstFrameMs = firstFrameOverride };
+            if (maxSplatGaussians is { } splatGaussianOverride) thresholds = thresholds with { MaxSplatGaussians = splatGaussianOverride };
+            if (maxSplatRuntimeMib is { } splatRuntimeOverride) thresholds = thresholds with { MaxSplatRuntimeMib = splatRuntimeOverride };
             var measurements = runtimeStatsPath is null
                 ? null
                 : GlbBudgetAnalyzer.ReadRuntimeStats(runtimeStatsPath);
-            var report = GlbBudgetAnalyzer.Analyze(File.ReadAllBytes(input), thresholds, measurements, input);
+            SplatBudgetReport? splat = null;
+            if (splatReportPath is not null)
+            {
+                if (!File.Exists(splatReportPath))
+                {
+                    throw new BudgetException("SPLAT1001", $"Splat report '{splatReportPath}' was not found.");
+                }
+                splat = SplatBudgetAnalyzer.Analyze(File.ReadAllBytes(splatReportPath), thresholds);
+            }
+            var report = GlbBudgetAnalyzer.Analyze(File.ReadAllBytes(input), thresholds, measurements, input, splat);
             var json = BudgetJsonWriter.Write(report);
             WriteAtomically(outputPath, temporary => File.WriteAllText(temporary, json));
             output.WriteLine($"Budget: {(report.HasWarnings ? "warn" : "pass")}");
@@ -82,6 +105,11 @@ internal static class BudgetCli
             output.WriteLine($"Draw calls: {report.DrawCalls}/{thresholds.MaxDrawCalls}");
             output.WriteLine($"Triangles: {report.Triangles}/{thresholds.MaxTriangles}");
             output.WriteLine($"Texture memory: {report.EstimatedTextureBytes / 1024 / 1024:F2}/{thresholds.MaxTextureMib:F2} MiB");
+            if (report.Splat is { } splatSummary)
+            {
+                output.WriteLine($"Splat gaussians: {splatSummary.GaussianCount}/{thresholds.MaxSplatGaussians}");
+                output.WriteLine($"Splat runtime: {splatSummary.RuntimeBytes / 1024 / 1024:F3}/{thresholds.MaxSplatRuntimeMib:F2} MiB");
+            }
             if (measurements is null)
             {
                 output.WriteLine("First frame: waiting-for-measurement");

@@ -151,6 +151,77 @@ public sealed class GloamingCliTests
     }
 
     [Fact]
+    public void BudgetMergesSplatReportAndWarnsOnOverBudget()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "gloaming-splat-budget-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var glb = Path.Combine(directory, "interior.glb");
+            var build = RunCli("build", SamplePath, "--output", glb);
+            Assert.Equal(0, build.Exit);
+            var splatPass = Path.Combine(directory, "splat-pass.json");
+            var splatFail = Path.Combine(directory, "splat-fail.json");
+            File.WriteAllText(splatPass, """
+                {"version":1,"format":"ply","gaussianCount":48,"runtimeAttributes":{"estimatedBytes":2688}}
+                """);
+            File.WriteAllText(splatFail, """
+                {"version":1,"format":"ply","gaussianCount":600000,"runtimeAttributes":{"estimatedBytes":209715200}}
+                """);
+
+            var passReport = Path.Combine(directory, "pass.json");
+            var pass = RunCli("budget", glb, "--output", passReport, "--splat-report", splatPass);
+            Assert.Equal(0, pass.Exit);
+            Assert.Contains("Splat gaussians: 48/500000", pass.Stdout, StringComparison.Ordinal);
+            Assert.Contains("Splat runtime: 0.003/128.00 MiB", pass.Stdout, StringComparison.Ordinal);
+            var passJson = JsonNode.Parse(File.ReadAllText(passReport))!.AsObject();
+            Assert.Equal("pass", passJson["splat"]!["status"]!.GetValue<string>());
+            Assert.Equal(48, passJson["splat"]!["gaussianCount"]!.GetValue<int>());
+            Assert.Equal(0.003, passJson["splat"]!["runtimeMib"]!.GetValue<double>());
+
+            var failReport = Path.Combine(directory, "fail.json");
+            var fail = RunCli("budget", glb, "--output", failReport, "--splat-report", splatFail);
+            Assert.Equal(3, fail.Exit);
+            Assert.Contains("SPLAT2001", fail.Stderr, StringComparison.Ordinal);
+            Assert.Contains("SPLAT2002", fail.Stderr, StringComparison.Ordinal);
+            var failJson = JsonNode.Parse(File.ReadAllText(failReport))!.AsObject();
+            Assert.Equal("fail", failJson["splat"]!["status"]!.GetValue<string>());
+            var checks = failJson["splat"]!["checks"]!.AsArray();
+            Assert.Equal("fail", checks[0]!["status"]!.GetValue<string>());
+            Assert.Equal("fail", checks[1]!["status"]!.GetValue<string>());
+
+            var overrideReport = Path.Combine(directory, "override.json");
+            var overridden = RunCli("budget", glb, "--output", overrideReport, "--splat-report", splatFail,
+                "--max-splat-gaussians", "1000000", "--max-splat-runtime-mib", "300");
+            Assert.Equal(0, overridden.Exit);
+            Assert.Contains("Splat gaussians: 600000/1000000", overridden.Stdout, StringComparison.Ordinal);
+            Assert.Equal("pass", JsonNode.Parse(File.ReadAllText(overrideReport))!["splat"]!["status"]!.GetValue<string>());
+
+            var lowReport = Path.Combine(directory, "low.json");
+            var low = RunCli("budget", glb, "--output", lowReport, "--profile", "low", "--splat-report", splatPass);
+            Assert.Equal(0, low.Exit);
+            Assert.Contains("Splat gaussians: 48/150000", low.Stdout, StringComparison.Ordinal);
+            Assert.Equal("low", JsonNode.Parse(File.ReadAllText(lowReport))!["splat"]!["profile"]!.GetValue<string>());
+
+            var missing = RunCli("budget", glb, "--output", Path.Combine(directory, "missing.json"),
+                "--splat-report", Path.Combine(directory, "missing-splat.json"));
+            Assert.Equal(2, missing.Exit);
+            Assert.Contains("SPLAT1001", missing.Stderr, StringComparison.Ordinal);
+
+            var malformedPath = Path.Combine(directory, "malformed.json");
+            File.WriteAllText(malformedPath, """{"version":1}""");
+            var malformed = RunCli("budget", glb, "--output", Path.Combine(directory, "malformed-report.json"),
+                "--splat-report", malformedPath);
+            Assert.Equal(2, malformed.Exit);
+            Assert.Contains("SPLAT1001", malformed.Stderr, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void NoArgumentsReturnsUsageError()
     {
         var (exit, _, stderr) = RunCli();
