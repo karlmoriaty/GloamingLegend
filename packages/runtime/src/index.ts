@@ -3152,4 +3152,5 @@ export * from "./viewport.js";
 export * from "./gizmo.js";
 export * from "./play.js";
 export * from "./camera-timeline.js";
+export * from "./walk-collision.js";
 export * from "three";

@@ -817,6 +817,52 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     };
     return host.__gloamingExperience?.getCameraPose() ?? null;
   });
+  const setXmasPose = (position: [number, number, number], target: [number, number, number]) => page.evaluate(({ nextPosition, nextTarget }) => {
+    const host = window as unknown as {
+      __gloamingExperience?: { setCameraPose(pose: { position: number[]; target: number[] }): void };
+    };
+    host.__gloamingExperience?.setCameraPose({ position: nextPosition, target: nextTarget });
+  }, { nextPosition: position, nextTarget: target });
+  const beforeCollisionWalk = await readXmasPose();
+  expect(beforeCollisionWalk).not.toBeNull();
+  await setXmasPose([-1.55, 1.6, 1.25], [-1.55, 1.6, -0.45]);
+  await page.keyboard.down("w");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { blockedBy?: string | null } };
+    return host.__gloamingXmas?.blockedBy === "tree-hearth";
+  });
+  await expect(stats).toContainText("BLOCKED tree-hearth");
+  await page.waitForTimeout(300);
+  const blockedTreePose = (await readXmasPose())!;
+  expect(blockedTreePose.position[2]!).toBeGreaterThan(1.1);
+  expect(blockedTreePose.position[2]!).toBeLessThan(1.2);
+  await page.keyboard.up("w");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { blockedBy?: string | null } };
+    return host.__gloamingXmas?.blockedBy === null;
+  });
+  await setXmasPose([3.9, 1.6, 3], [4.9, 1.6, 3]);
+  await page.keyboard.down("w");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { blockedBy?: string | null } };
+    return host.__gloamingXmas?.blockedBy === "wall";
+  });
+  await expect(stats).toContainText("BLOCKED wall");
+  await page.waitForTimeout(300);
+  const blockedWallPose = (await readXmasPose())!;
+  expect(blockedWallPose.position[0]!).toBeLessThanOrEqual(4.2001);
+  expect(blockedWallPose.position[0]!).toBeGreaterThan(4.19);
+  await page.keyboard.up("w");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { blockedBy?: string | null } };
+    return host.__gloamingXmas?.blockedBy === null;
+  });
+  await page.evaluate((pose) => {
+    const host = window as unknown as {
+      __gloamingExperience?: { setCameraPose(next: { position: number[]; target: number[] }): void };
+    };
+    host.__gloamingExperience?.setCameraPose({ position: pose.position, target: pose.target });
+  }, beforeCollisionWalk!);
   const beforeWalk = await readXmasPose();
   await page.keyboard.down("w");
   await page.waitForTimeout(450);
