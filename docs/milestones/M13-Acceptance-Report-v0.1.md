@@ -1,8 +1,8 @@
-# M13 物理子系统验收报告 v0.1（M13-A 阶段）
+# M13 物理子系统验收报告 v0.1（M13-A..E 追加切片）
 
-- 日期：2026-12-22
-- 分支：`feat/m13-jolt-core`
-- 状态：**部分完成（仅 M13-A 原生内核 + C# 封装；M13-B/C/D/E 未开始）**
+- 日期：2026-12-29
+- 分支：`feat/m13-jolt-core` 及后续 `feat/m13-replay-cli` / `feat/m13-distance-constraint` / `feat/m13-physics-schema` 等
+- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、接触碰撞事件、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配、实时会话约束命令与编辑器物理面板/碰撞线框**
 - 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
 
 ## 1. 交付物
@@ -26,14 +26,13 @@
 - `InvalidInputsRaiseCodedPhysicsErrors`：负/零半径、NaN 重力、零步长、过大步长、零方向射线、零距离射线、未知 bodyId、重复 Dispose 全部按预期报错或返回 false。
 - `FixedStepClockTests` 3 项：60 Hz 步进与 alpha、最大步数截断/丢积压、非法配置与帧时间。
 
-## 3. 已知限制与未完成
+## 3. 当前限制与未完成（2026-12-29 同步）
 
-1. **M13-B**：Schema v2 `physics` 段、`_col_*` 碰撞代理到物理体装配、关节/约束、触发器、角色控制器、碰撞事件、凸包/三角网格碰撞体均未实现；当前仅支持 box/sphere/capsule/无限 plane。
-2. **M13-C**：编辑器无物理面板/碰撞线框；PIE 无物理步进/暂停/单步；无确定性回放文件格式（当前仅由测试证明同进程重复运行一致）。
-3. **M13-D**：本机无 `emcc`，Web 运行时（WASM）物理未实现；`@gloaminglegend/runtime` 尚未接入物理。
-4. **M13-E**：Merry Christmas 物理场景（礼盒碎粒、糖果珠、零重力片段）未实现，依赖 M15 与 M13-B/C/D。
-5. 本机 C++ 标准库为 GCC 15.2，MSVC 路径已由本机 Build Tools 实跑并通过；CI 首次运行待 PR 验证。
-6. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
+1. **M13-B**：凸包/三角网格碰撞体、角色控制器、接触点/冲量碰撞事件（当前仅触发器 enter/exit）与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器与 solver 参数已交付。
+2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，也无暂停/单步控制；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
+3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话的 `applyCommand` 不支持约束命令（约束命令仅回放），三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
+4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
+5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
 
 ## 4. 追加切片：确定性回放 + CLI（分支 `feat/m13-replay-cli`）
 
