@@ -177,6 +177,8 @@ interface XmasStatus {
   paused?: boolean;
   lightsOn?: boolean;
   musicOn?: boolean;
+  musicTrack?: number;
+  musicTrackName?: string;
   bellsRung?: number;
   drawers?: boolean[];
   materials?: string[];
@@ -1413,6 +1415,8 @@ export function App() {
       paused: snapshot.paused,
       lightsOn: snapshot.lightsOn,
       musicOn: snapshot.musicOn,
+      musicTrack: snapshot.musicTrack,
+      musicTrackName: snapshot.musicTrackName,
       bellsRung: snapshot.bellsRung,
       drawers: snapshot.drawers,
       materials: snapshot.materials,
@@ -1695,6 +1699,10 @@ export function App() {
       } else if (key === "m") {
         event.preventDefault();
         handle.toggleMusic();
+        publishXmas();
+      } else if (key === "n") {
+        event.preventDefault();
+        handle.cycleMusicTrack();
         publishXmas();
       } else if (key === "t") {
         event.preventDefault();
@@ -2254,7 +2262,7 @@ export function App() {
                 {xmasState.wireframe ? " · WIREFRAME" : ""}
                 {xmasState.paused ? " · PAUSED" : ""}
                 {xmasState.lightsOn === false ? " · LIGHTS OFF" : ""}
-                {xmasState.musicOn ? " · MUSIC" : ""}
+                {xmasState.musicOn ? ` · MUSIC${xmasState.musicTrackName ? ` ${xmasState.musicTrackName}` : ""}` : ""}
                 {xmasState.bellsRung ? ` · BELLS ${xmasState.bellsRung}` : ""}
                 {openDrawerCount(xmasState.drawers) > 0 ? ` · DRAWERS ${openDrawerCount(xmasState.drawers)}/${xmasState.drawers?.length ?? 0}` : ""}
                 {` · PBR ${xmasState.materials?.length ?? 0}`}
@@ -2274,7 +2282,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer, bed corner, vinyl or airlock wheel · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer, bed corner, vinyl or airlock wheel · B / SPACE burst · T shake tree · L lights · M music · N track · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
