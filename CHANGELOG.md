@@ -180,6 +180,7 @@
 - M15（部分）圣诞 demo 深空环境与穿窗飞行：`?demo=christmas` 新增自研程序化窗景（`xmas-space-stars` 1600 星点、带海洋/大陆/极冠 CanvasTexture 与自发光的地球 `xmas-space-earth`、透明云层 `xmas-space-clouds`、环形山月球 `xmas-space-moon`，逐帧自转，释放时回收 Points 几何/材质/纹理）；`V` 触发 1.6s 过渡 + 10s 360° 舱外环绕飞行并缓动返回原机位，飞行期间暂停 WASD/环视/蹲伏，HUD 显示 `SPACE FLIGHT` 且 `window.__gloamingXmas.spaceFlight` 暴露状态；viewer E2E 增加窗景对象/贴图/星点数量与 `V` 进出机位断言并通过（本机 16.7s）。
 - M15（部分）圣诞 demo 工程点云：`E` 线框模式开启时从 `gloaming-xmas-root` 下全部 Mesh 顶点按步长 3 采样并应用世界矩阵生成 `xmas-point-cloud` Points 叠加层（按高度渐变青蓝/暖色，透明无深度写入），关闭时隐藏、再次开启复用几何；viewer E2E 断言开关时点云类型/可见性/顶点数 >300 并通过（本机 17.9s）。
 - M15（部分）圣诞 demo 床铺褶皱与明信片：`?demo=christmas` 新增 `xmas-bed` 床铺区（胡桃木床架/床头板/4 条床腿、亚麻床垫/枕头、正弦+Gaussian 凹陷位移的 16×20 段针织褶皱毯 `xmas-bed-blanket`）；可点击床角 `xmas-bed-flap` 绕铰链阻尼抬升 1.15 rad 露出 CanvasTexture 明信片 `xmas-postcard`，HUD 显示 `POSTCARD` 且 `postcardRevealed` 暴露，复位闭合；`pickAndBurst` 拾取前刷新世界矩阵并在命中床角时只切换不增加 `BURSTS`；viewer E2E 断言床铺构件/毯面顶点数、暂停下点击床角抬升/明信片与 HUD 并通过（本机 15.6s）。
+- M15/M14（P-12 成品导演运镜 9:16 / 16:9）：运行时 `camera-timeline.ts` 新增 `christmasDirectorMove` / `christmasDirectorMoves` / `CHRISTMAS_DIRECTOR_MOVE_IDS`，交付两套 10s 五关键帧循环成品运镜（16:9 横移推进 fov 46→40，9:16 沿圣诞树上升 fov 52→44，机位保持在室内边界内并复用关键帧/文档校验与深拷贝）；viewer `?demo=christmas` Camera move 新增两套预设（选择时自动切换画幅）与 Director 一键按钮 `director-move-16x9`/`director-move-9x16`（点击即切换 16:9/9:16 并播放）；runtime camera-timeline 测试 20/20 通过，圣诞 demo E2E 断言画幅比例/预设/关键帧数/自动播放/首末帧位姿并通过（本机 19.1s）；同步更新 `M14-Director-Notes-v0.1.md` 与 M15 进展。
 
 ### Fixed
 
