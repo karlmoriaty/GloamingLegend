@@ -441,6 +441,50 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return ["xmas-desk-top", "xmas-drawer-face-0", "xmas-drawer-face-1", "xmas-drawer-face-2", "xmas-drawer-polaroid", "xmas-drawer-candy-cane", "xmas-drawer-mini-gift"]
       .every((name) => Boolean(scene?.getObjectByName(name)));
   })).toBe(true);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            type?: string;
+            material?: { map?: unknown };
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const earth = scene?.getObjectByName("xmas-space-earth");
+    const moon = scene?.getObjectByName("xmas-space-moon");
+    const clouds = scene?.getObjectByName("xmas-space-clouds");
+    const stars = scene?.getObjectByName("xmas-space-stars");
+    return {
+      earth: Boolean(earth?.material?.map) && earth?.type === "Mesh",
+      moon: Boolean(moon?.material?.map) && moon?.type === "Mesh",
+      clouds: Boolean(clouds?.material?.map) && clouds?.type === "Mesh",
+      stars: stars?.type === "Points",
+      starCount: stars?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  })).toEqual({ earth: true, moon: true, clouds: true, stars: true, starCount: 1600 });
+  const bedParts = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const names = ["xmas-bed-frame", "xmas-bed-headboard", "xmas-bed-mattress", "xmas-bed-blanket", "xmas-bed-flap", "xmas-postcard"];
+    return {
+      parts: names.every((name) => Boolean(scene?.getObjectByName(name))),
+      blanketVertices: scene?.getObjectByName("xmas-bed-blanket")?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  });
+  expect(bedParts.parts).toBe(true);
+  expect(bedParts.blanketVertices).toBeGreaterThan(100);
   await page.waitForFunction(() => {
     const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; candiesHit?: number } };
     return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
@@ -460,6 +504,35 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   })).toBe(true);
   await page.keyboard.press("e");
   await expect(stats).toContainText("WIREFRAME");
+  const readPointCloud = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            type?: string;
+            visible?: boolean;
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const cloud = host.__gloamingExperience?.scene.getObjectByName("xmas-point-cloud");
+    return {
+      type: cloud?.type,
+      visible: cloud?.visible,
+      count: cloud?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  });
+  const cloudOn = await readPointCloud();
+  expect(cloudOn.type).toBe("Points");
+  expect(cloudOn.visible).toBe(true);
+  expect(cloudOn.count).toBeGreaterThan(300);
+  await page.keyboard.press("e");
+  await expect(stats).not.toContainText("WIREFRAME");
+  expect((await readPointCloud()).visible).toBe(false);
+  await page.keyboard.press("e");
+  await expect(stats).toContainText("WIREFRAME");
+  expect((await readPointCloud()).visible).toBe(true);
   await page.keyboard.press("h");
   await expect(page.getByTestId("xmas-hud")).toBeHidden();
   await expect(page.getByTestId("xmas-hud")).toHaveAttribute("data-hidden", "true");
@@ -480,6 +553,8 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   }, beforeReset, { timeout: 15_000 });
 
   // Pointer picking: clicking a projected gift mesh bursts it and records the hit label.
+  await page.keyboard.press("Escape");
+  await expect(stats).toContainText("PAUSED");
   const pickPoint = await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: {
@@ -503,6 +578,46 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   });
   await expect(stats).toContainText("BURSTS 1");
   await expect(stats).toContainText("LAST gift-");
+  await page.keyboard.press("Escape");
+  await expect(stats).not.toContainText("PAUSED");
+
+  // Bed nook: clicking the projected blanket flap lifts it to reveal the postcard without bursting.
+  const flapPoint = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            matrixWorld: { elements: ArrayLike<number> };
+            position: { clone(): { set(x: number, y: number, z: number): { project(camera: unknown): { x: number; y: number } } } };
+          } | undefined;
+        };
+        camera: unknown;
+        renderer: { domElement: HTMLCanvasElement };
+      };
+    };
+    const exp = host.__gloamingExperience;
+    const flap = exp?.scene.getObjectByName("xmas-bed-flap");
+    if (!exp || !flap) return null;
+    const elements = flap.matrixWorld.elements;
+    const projected = flap.position.clone().set(elements[12]!, elements[13]!, elements[14]!).project(exp.camera);
+    const rect = exp.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((projected.x + 1) / 2) * rect.width, y: rect.top + ((1 - projected.y) / 2) * rect.height };
+  });
+  expect(flapPoint).not.toBeNull();
+  await page.mouse.click(flapPoint!.x, flapPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { burstCount?: number; lastHit?: string | null; postcardRevealed?: boolean };
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { rotation: { x: number } } | undefined } };
+    };
+    const pivot = host.__gloamingExperience?.scene.getObjectByName("xmas-bed-flap-pivot");
+    return host.__gloamingXmas?.lastHit === "bed-cover"
+      && host.__gloamingXmas?.postcardRevealed === true
+      && (pivot?.rotation.x ?? 0) < -0.5;
+  });
+  await expect(stats).toContainText("BURSTS 1");
+  await expect(stats).toContainText("LAST bed-cover");
+  await expect(stats).toContainText("POSTCARD");
 
   // Drawer desk: clicking a projected drawer face toggles it and damped spring slides it open without bursting.
   const drawerPoint = await page.evaluate(() => {
@@ -598,6 +713,45 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     pose.target[2]! - pose.position[2]!,
   );
   expect(Math.abs(lookRadius(lookEnd) - lookRadius(lookStart))).toBeLessThan(0.05);
+
+  // V flies the camera out into deep space for a 360° orbit and toggles back to the saved pose.
+  const flightStart = (await readXmasPose())!;
+  await page.keyboard.press("v");
+  await expect(stats).toContainText("SPACE FLIGHT");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { spaceFlight?: boolean } };
+    return host.__gloamingXmas?.spaceFlight;
+  })).toBe(true);
+  await page.waitForTimeout(1900);
+  const flightPose = (await readXmasPose())!;
+  expect(Math.hypot(
+    flightPose.position[0]! - flightStart.position[0]!,
+    flightPose.position[1]! - flightStart.position[1]!,
+    flightPose.position[2]! - flightStart.position[2]!,
+  )).toBeGreaterThan(3);
+  expect(Math.hypot(flightPose.position[0]!, flightPose.position[2]!)).toBeGreaterThan(12);
+  expect(Math.hypot(
+    flightPose.target[0]! - 0,
+    flightPose.target[1]! - 2,
+    flightPose.target[2]! + 1,
+  )).toBeLessThan(0.6);
+  await page.keyboard.press("v");
+  await expect(stats).not.toContainText("SPACE FLIGHT");
+  const flightRestored = (await readXmasPose())!;
+  expect(Math.hypot(
+    flightRestored.position[0]! - flightStart.position[0]!,
+    flightRestored.position[1]! - flightStart.position[1]!,
+    flightRestored.position[2]! - flightStart.position[2]!,
+  )).toBeLessThan(0.05);
+  expect(Math.hypot(
+    flightRestored.target[0]! - flightStart.target[0]!,
+    flightRestored.target[1]! - flightStart.target[1]!,
+    flightRestored.target[2]! - flightStart.target[2]!,
+  )).toBeLessThan(0.05);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { spaceFlight?: boolean } };
+    return host.__gloamingXmas?.spaceFlight;
+  })).toBe(false);
 
   // F toggles pointer lock; Escape leaves pointer lock without pausing the simulation.
   await page.keyboard.press("f");
