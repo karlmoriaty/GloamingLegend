@@ -336,6 +336,12 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   color: var(--amber-bright);
 }
 
+.timeline-key.is-selected {
+  border-color: var(--amber-bright);
+  box-shadow: 0 0 0 2px rgba(217, 163, 93, 0.45);
+  background: rgba(217, 163, 93, 0.28);
+}
+
 .timeline-key:active {
   cursor: grabbing;
 }
