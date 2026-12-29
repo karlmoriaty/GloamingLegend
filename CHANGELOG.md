@@ -185,6 +185,7 @@
 - M15（P-01 行走碰撞与穿墙限制）：运行时新增 `walk-collision.ts`（`resolveWalkPosition`：圆/旋转矩形 2D 碰撞求解、3 次迭代推出、沿障碍滑动、墙界夹取与返回碰撞体 id，非法输入抛错）并从 `@gloaminglegend/runtime` 导出，新增 `walk-collision.test.ts` 7 项（runtime 130/130）；viewer `?demo=christmas` WASD 平移接入玩家半径 0.3m 与树/壁炉、糖果碗、床、书桌、黑胶机碰撞体，受阻时 HUD 显示 `BLOCKED <collider>`、`window.__gloamingXmas.blockedBy` 暴露碰撞体 id，`R`/卸载清零；圣诞 demo E2E 增加树前阻挡、墙面夹取与松开清空断言并通过（本机 24.9s），同步更新 M15 进展。
 - M15（多轨程序化背景音乐）：`?demo=christmas` 将单一 Jingle Bells 循环扩展为三层配器（三角波主旋律、正弦贝斯、正弦和声）的 3 首曲目（`Jingle Bells`、`Silent Night`、`Deck the Halls`），新增 `N` 键/`handle.cycleMusicTrack()` 循环切换并在播放中重启，HUD 显示 `MUSIC <曲名>`，`window.__gloamingXmas` 暴露 `musicTrack`/`musicTrackName`；圣诞 demo E2E 增加 `M` 开启与 `N` 切轨/回绕/关闭断言并通过（本机 23.7s），同步更新 M15 进展。
 - M15（1080p 60 FPS 硬件实测）：新增 `tools/perf-1080p.mjs` 与 `npm run perf:1080p`（硬件 ANGLE/D3D11 Chromium、1920×1080 预热 3s、rAF 采样 5s、拒绝软件渲染判定并输出 `artifacts/m15/perf-1080p.json`）；本机 Intel UHD Graphics + WebGPU 实测 60.1 fps（p50/p95 16.7ms、1560 draw calls、17967 triangles、0 控制台错误），同步更新 M15 进展。
+- M15（B-06 无障碍：键位重映射与高对比度 HUD）：运行时新增 `key-bindings.ts`（12 个动作默认绑定、键名规范化、保留键拒绝、冲突键交换、持久化数据清洗）并从 `@gloaminglegend/runtime` 导出，新增 `key-bindings.test.ts` 6 项（runtime 136/136）；`?demo=christmas` HUD 新增 `ACCESSIBILITY` 面板可点击重绑定任意动作键（写入 localStorage、`RESET KEYS` 还原）及高对比度 HUD 切换（`U` 或按钮，`data-contrast="high"` 黑底白字黄框），`window.__gloamingXmas` 暴露 `keyBindings`/`rebindAction`/`highContrast`；圣诞 demo E2E 增加对比度切换、重绑定 `Burst→Q`、旧键失效/新键生效与重置断言并通过（本机 25.7s），同步更新 M15 进展。
 
 ### Fixed
 
