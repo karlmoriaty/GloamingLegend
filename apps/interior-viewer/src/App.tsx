@@ -174,6 +174,7 @@ interface XmasStatus {
   crouch?: boolean;
   pointerLocked?: boolean;
   spaceFlight?: boolean;
+  postcardRevealed?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -1398,6 +1399,7 @@ export function App() {
       crouch: xmasCrouchRef.current,
       pointerLocked: xmasPointerLockedRef.current,
       spaceFlight: xmasSpaceFlightRef.current.active,
+      postcardRevealed: snapshot.postcardRevealed,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -2202,6 +2204,7 @@ export function App() {
                 {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.pointerLocked ? " · POINTER LOCK" : ""}
                 {xmasState.spaceFlight ? " · SPACE FLIGHT" : ""}
+                {xmasState.postcardRevealed ? " · POSTCARD" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
@@ -2211,7 +2214,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer or bed corner · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div

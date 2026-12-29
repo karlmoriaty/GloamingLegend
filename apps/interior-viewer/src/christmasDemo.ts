@@ -23,6 +23,7 @@ import {
   PointLight,
   Points,
   PointsMaterial,
+  PlaneGeometry,
   Raycaster,
   RepeatWrapping,
   SRGBColorSpace,
@@ -74,6 +75,8 @@ export interface ChristmasDemoSnapshot {
   bellsRung: number;
   /** Open/closed target state of the three desk drawers, top to bottom. */
   drawers: boolean[];
+  /** Whether the bed blanket corner is lifted to reveal the postcard. */
+  postcardRevealed: boolean;
   /** IDs of procedurally generated PBR texture sets loaded for the diorama. */
   materials: string[];
   /** Last object hit by a pointer pick, e.g. `gift-3`, `candy-7` or `drawer-1`, or null before the first pick. */
@@ -94,6 +97,8 @@ export interface ChristmasDemoHandle {
   toggleMusic(): boolean;
   /** Shakes the tree/bells for 0.9s and gently jolts gifts/candies; returns the total bell-ring count. */
   shakeTree(): number;
+  /** Lifts/lowers the bed blanket corner to reveal/hide the postcard; returns the new revealed state. */
+  toggleBedCover(): boolean;
   reset(): Promise<void>;
   dispose(): void;
 }
@@ -587,6 +592,167 @@ function createSpaceEnvironment(): SpaceEnvironment {
   return { group, earth, clouds, moon, stars };
 }
 
+interface BedNook {
+  group: Group;
+  flapPivot: Group;
+  flap: Mesh;
+  pickLookup: Set<Mesh>;
+}
+
+function createPostcardTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 192;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = "#f6efe2";
+    context.fillRect(0, 0, 256, 192);
+    context.strokeStyle = "#c9b79d";
+    context.lineWidth = 4;
+    context.strokeRect(6, 6, 244, 180);
+    context.strokeStyle = "#b78f6a";
+    context.lineWidth = 2;
+    for (let line = 0; line < 4; line += 1) {
+      context.beginPath();
+      context.moveTo(26, 104 + line * 16);
+      context.lineTo(150, 104 + line * 16);
+      context.stroke();
+    }
+    context.strokeStyle = "#b03a3a";
+    context.lineWidth = 3;
+    context.strokeRect(188, 22, 42, 50);
+    context.fillStyle = "#b03a3a";
+    context.beginPath();
+    context.arc(203, 48, 7, 0, Math.PI * 2);
+    context.arc(215, 48, 7, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.moveTo(195, 53);
+    context.lineTo(209, 66);
+    context.lineTo(223, 53);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#8a6a4a";
+    context.font = "bold 22px serif";
+    context.fillText("Merry Christmas", 24, 62);
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createWrinkledPlane(width: number, height: number, seed: number, amplitude: number): PlaneGeometry {
+  const geometry = new PlaneGeometry(width, height, 16, 20);
+  const position = geometry.getAttribute("position");
+  const random = seededRandom(seed);
+  const offset = random() * Math.PI * 2;
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index);
+    const y = position.getY(index);
+    const wrinkle = Math.sin(x * 7.5 + y * 4.2 + offset) * amplitude
+      + Math.sin(x * 17 - y * 9 + offset * 0.5) * amplitude * 0.45
+      + Math.cos(y * 12.5 + x * 3) * amplitude * 0.3;
+    const dent = Math.exp(-((x - 0.2) ** 2 + (y - 0.35) ** 2) * 4) * amplitude * -1.6;
+    position.setZ(index, wrinkle + dent);
+  }
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createBedNook(pbr: PbrLibrary): BedNook {
+  const group = new Group();
+  group.name = "xmas-bed";
+  group.position.set(3.55, 0, -1.95);
+  group.rotation.y = -0.25;
+  const pickLookup = new Set<Mesh>();
+  const addBox = (
+    name: string,
+    size: [number, number, number],
+    position: [number, number, number],
+    material: MeshStandardMaterial,
+  ): Mesh => {
+    const mesh = new Mesh(ensureUv1(new BoxGeometry(size[0], size[1], size[2])), material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    group.add(mesh);
+    return mesh;
+  };
+  addBox(
+    "xmas-bed-frame",
+    [1.9, 0.26, 2.3],
+    [0, 0.2, 0],
+    withPbr(new MeshStandardMaterial({ color: 0x5b3721, roughness: 0.64 }), pbr.walnut),
+  );
+  for (const [index, x, z] of [[0, -0.82, -0.95], [1, 0.82, -0.95], [2, -0.82, 0.95], [3, 0.82, 0.95]] as const) {
+    addBox(
+      `xmas-bed-leg-${index}`,
+      [0.12, 0.18, 0.12],
+      [x, 0.08, z],
+      withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.7 }), pbr.walnut),
+    );
+  }
+  addBox(
+    "xmas-bed-headboard",
+    [1.9, 0.7, 0.08],
+    [0, 0.55, -1.12],
+    withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.68 }), pbr.walnut),
+  );
+  addBox(
+    "xmas-bed-mattress",
+    [1.78, 0.24, 2.12],
+    [0, 0.45, 0],
+    withPbr(new MeshStandardMaterial({ color: 0xd8ccb9, roughness: 0.92 }), pbr.linen),
+  );
+  addBox(
+    "xmas-bed-pillow",
+    [0.78, 0.16, 0.38],
+    [-0.12, 0.65, -0.78],
+    withPbr(new MeshStandardMaterial({ color: 0xe7ddcb, roughness: 0.94 }), pbr.linen),
+  );
+  const blanket = new Mesh(
+    ensureUv1(createWrinkledPlane(1.76, 2.0, 31415, 0.028)),
+    withPbr(new MeshStandardMaterial({ color: 0x8a1f26, roughness: 0.9, side: DoubleSide }), pbr.knit),
+  );
+  blanket.name = "xmas-bed-blanket";
+  blanket.rotation.x = -Math.PI / 2;
+  blanket.position.set(0, 0.605, 0.02);
+  group.add(blanket);
+
+  const postcardMap = createPostcardTexture();
+  const postcard = addBox(
+    "xmas-postcard",
+    [0.34, 0.012, 0.24],
+    [0.52, 0.634, 0.5],
+    new MeshStandardMaterial({
+      map: postcardMap,
+      emissive: 0x554433,
+      emissiveMap: postcardMap,
+      emissiveIntensity: 0.18,
+      roughness: 0.86,
+      metalness: 0,
+    }),
+  );
+  postcard.rotation.y = -0.14;
+
+  const flapPivot = new Group();
+  flapPivot.name = "xmas-bed-flap-pivot";
+  flapPivot.position.set(0.14, 0.656, 0.14);
+  group.add(flapPivot);
+  const flap = new Mesh(
+    ensureUv1(createWrinkledPlane(0.68, 0.64, 27182, 0.012)),
+    withPbr(new MeshStandardMaterial({ color: 0x9c2830, roughness: 0.9, side: DoubleSide }), pbr.knit),
+  );
+  flap.name = "xmas-bed-flap";
+  flap.rotation.x = -Math.PI / 2;
+  flap.position.set(0.34, 0, 0.32);
+  flapPivot.add(flap);
+  pickLookup.add(flap);
+  pickLookup.add(postcard);
+  return { group, flapPivot, flap, pickLookup };
+}
+
 function buildWorld(pbr: PbrLibrary): {
   bodies: WasmReplayBody[];
   visuals: VisualEntry[];
@@ -597,6 +763,7 @@ function buildWorld(pbr: PbrLibrary): {
   drawerGroups: Group[];
   drawerPickLookup: Map<Mesh, number>;
   space: SpaceEnvironment;
+  bed: BedNook;
 } {
   const bodies: WasmReplayBody[] = [
     { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
@@ -864,6 +1031,8 @@ function buildWorld(pbr: PbrLibrary): {
   }
   const space = createSpaceEnvironment();
   decorGroup.add(space.group);
+  const bed = createBedNook(pbr);
+  decorGroup.add(bed.group);
   return {
     bodies,
     visuals,
@@ -874,6 +1043,7 @@ function buildWorld(pbr: PbrLibrary): {
     drawerGroups: drawerDesk.drawerGroups,
     drawerPickLookup: drawerDesk.pickLookup,
     space,
+    bed,
   };
 }
 
@@ -923,7 +1093,7 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space } = buildWorld(pbr.sets);
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed } = buildWorld(pbr.sets);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -950,6 +1120,8 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let musicOn = false;
   let bellsRung = 0;
   let shakeRemaining = 0;
+  let postcardRevealed = false;
+  let coverLift = 0;
   let lastHit: string | null = null;
   let disposed = false;
   const drawerTargets = Array.from({ length: DRAWER_COUNT }, () => 0);
@@ -1004,6 +1176,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     space.clouds.rotation.y += delta * 0.034;
     space.moon.rotation.y += delta * 0.012;
     space.stars.rotation.y += delta * 0.003;
+    coverLift += ((postcardRevealed ? 1 : 0) - coverLift) * Math.min(1, delta * 7);
+    if (Math.abs((postcardRevealed ? 1 : 0) - coverLift) < 0.001) coverLift = postcardRevealed ? 1 : 0;
+    bed.flapPivot.rotation.x = -coverLift * 1.15;
     if (shakeRemaining > 0) {
       shakeRemaining = Math.max(0, shakeRemaining - delta);
       const envelope = shakeRemaining / 0.9;
@@ -1060,12 +1235,14 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         musicOn,
         bellsRung,
         drawers: drawerTargets.map((target) => target > 0.5),
+        postcardRevealed,
         materials: [...pbr.ids],
         lastHit,
       };
     },
     pickAndBurst(clientX, clientY, camera, element) {
       if (disposed || resetting) return null;
+      root.updateMatrixWorld(true);
       const rect = element.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       const pointer = new Vector2(
@@ -1074,7 +1251,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       );
       const raycaster = new Raycaster();
       raycaster.setFromCamera(pointer, camera);
-      const pickTargets = [...visuals.map((visual) => visual.mesh), ...Array.from(drawerPickLookup.keys())];
+      const pickTargets = [...visuals.map((visual) => visual.mesh), ...Array.from(drawerPickLookup.keys()), ...bed.pickLookup];
       const hits = raycaster.intersectObjects(pickTargets, false);
       const hit = hits[0];
       if (!hit) return null;
@@ -1083,6 +1260,12 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         if (drawerIndex !== undefined) {
           toggleDrawer(drawerIndex);
           lastHit = `drawer-${drawerIndex}`;
+          playChime();
+          return lastHit;
+        }
+        if (bed.pickLookup.has(hit.object)) {
+          postcardRevealed = !postcardRevealed;
+          lastHit = "bed-cover";
           playChime();
           return lastHit;
         }
@@ -1232,6 +1415,11 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       playChime();
       return bellsRung;
     },
+    toggleBedCover() {
+      if (disposed) return postcardRevealed;
+      postcardRevealed = !postcardRevealed;
+      return postcardRevealed;
+    },
     async reset() {
       if (disposed || resetting) return;
       resetting = true;
@@ -1254,6 +1442,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         zeroGravity = false;
         paused = false;
         shakeRemaining = 0;
+        postcardRevealed = false;
+        coverLift = 0;
+        bed.flapPivot.rotation.x = 0;
         treeGroup.rotation.z = 0;
         for (const bell of bellMeshes) bell.rotation.z = 0;
         lastHit = null;

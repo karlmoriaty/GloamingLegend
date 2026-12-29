@@ -466,6 +466,25 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
       starCount: stars?.geometry?.getAttribute?.("position")?.count ?? 0,
     };
   })).toEqual({ earth: true, moon: true, clouds: true, stars: true, starCount: 1600 });
+  const bedParts = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const names = ["xmas-bed-frame", "xmas-bed-headboard", "xmas-bed-mattress", "xmas-bed-blanket", "xmas-bed-flap", "xmas-postcard"];
+    return {
+      parts: names.every((name) => Boolean(scene?.getObjectByName(name))),
+      blanketVertices: scene?.getObjectByName("xmas-bed-blanket")?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  });
+  expect(bedParts.parts).toBe(true);
+  expect(bedParts.blanketVertices).toBeGreaterThan(100);
   await page.waitForFunction(() => {
     const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; candiesHit?: number } };
     return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
@@ -534,6 +553,8 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   }, beforeReset, { timeout: 15_000 });
 
   // Pointer picking: clicking a projected gift mesh bursts it and records the hit label.
+  await page.keyboard.press("Escape");
+  await expect(stats).toContainText("PAUSED");
   const pickPoint = await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: {
@@ -557,6 +578,46 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   });
   await expect(stats).toContainText("BURSTS 1");
   await expect(stats).toContainText("LAST gift-");
+  await page.keyboard.press("Escape");
+  await expect(stats).not.toContainText("PAUSED");
+
+  // Bed nook: clicking the projected blanket flap lifts it to reveal the postcard without bursting.
+  const flapPoint = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            matrixWorld: { elements: ArrayLike<number> };
+            position: { clone(): { set(x: number, y: number, z: number): { project(camera: unknown): { x: number; y: number } } } };
+          } | undefined;
+        };
+        camera: unknown;
+        renderer: { domElement: HTMLCanvasElement };
+      };
+    };
+    const exp = host.__gloamingExperience;
+    const flap = exp?.scene.getObjectByName("xmas-bed-flap");
+    if (!exp || !flap) return null;
+    const elements = flap.matrixWorld.elements;
+    const projected = flap.position.clone().set(elements[12]!, elements[13]!, elements[14]!).project(exp.camera);
+    const rect = exp.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((projected.x + 1) / 2) * rect.width, y: rect.top + ((1 - projected.y) / 2) * rect.height };
+  });
+  expect(flapPoint).not.toBeNull();
+  await page.mouse.click(flapPoint!.x, flapPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { burstCount?: number; lastHit?: string | null; postcardRevealed?: boolean };
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { rotation: { x: number } } | undefined } };
+    };
+    const pivot = host.__gloamingExperience?.scene.getObjectByName("xmas-bed-flap-pivot");
+    return host.__gloamingXmas?.lastHit === "bed-cover"
+      && host.__gloamingXmas?.postcardRevealed === true
+      && (pivot?.rotation.x ?? 0) < -0.5;
+  });
+  await expect(stats).toContainText("BURSTS 1");
+  await expect(stats).toContainText("LAST bed-cover");
+  await expect(stats).toContainText("POSTCARD");
 
   // Drawer desk: clicking a projected drawer face toggles it and damped spring slides it open without bursting.
   const drawerPoint = await page.evaluate(() => {
