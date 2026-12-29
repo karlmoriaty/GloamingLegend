@@ -172,6 +172,7 @@ interface XmasStatus {
   drawers?: boolean[];
   materials?: string[];
   crouch?: boolean;
+  pointerLocked?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -262,6 +263,7 @@ export function App() {
   const xmasPollRef = useRef<number | null>(null);
   const xmasHudVisibleRef = useRef(true);
   const xmasCrouchRef = useRef(false);
+  const xmasPointerLockedRef = useRef(false);
   const walkKeysRef = useRef<Set<string>>(new Set());
   const [xmasState, setXmasState] = useState<XmasStatus>({ status: "idle", hudVisible: true });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
@@ -1388,6 +1390,7 @@ export function App() {
       drawers: snapshot.drawers,
       materials: snapshot.materials,
       crouch: xmasCrouchRef.current,
+      pointerLocked: xmasPointerLockedRef.current,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -1418,13 +1421,99 @@ export function App() {
     setXmasState(starting);
     (window as GloamingWindow).__gloamingXmas = starting;
     const canvasElement = instance.renderer.domElement;
+    let looking = false;
+    let lookPointerId: number | null = null;
+    let lastLookX = 0;
+    let lastLookY = 0;
+    const applyLookDelta = (dx: number, dy: number) => {
+      const current = experience.current;
+      if (!current || !xmasRef.current) return;
+      const pose = current.getCameraPose();
+      const offsetX = pose.target[0] - pose.position[0];
+      const offsetY = pose.target[1] - pose.position[1];
+      const offsetZ = pose.target[2] - pose.position[2];
+      const radius = Math.hypot(offsetX, offsetY, offsetZ);
+      if (!(radius > 1e-4)) return;
+      const yaw = Math.atan2(offsetX, offsetZ) - dx * 0.0045;
+      const pitch = Math.max(-1.15, Math.min(1.15, Math.asin(Math.max(-1, Math.min(1, offsetY / radius))) - dy * 0.0038));
+      const cosPitch = Math.cos(pitch);
+      const nextPose: CameraPose = {
+        position: [pose.position[0], pose.position[1], pose.position[2]],
+        target: [
+          pose.position[0] + Math.sin(yaw) * cosPitch * radius,
+          pose.position[1] + Math.sin(pitch) * radius,
+          pose.position[2] + Math.cos(yaw) * cosPitch * radius,
+        ],
+      };
+      if (pose.fov !== undefined) nextPose.fov = pose.fov;
+      current.setCameraPose(nextPose);
+    };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return;
       const current = xmasRef.current;
       if (!current) return;
       if (current.pickAndBurst(event.clientX, event.clientY, instance.camera, canvasElement)) publishXmas();
     };
+    const onPointerDownLook = (event: PointerEvent) => {
+      if (event.button !== 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      looking = true;
+      lookPointerId = event.pointerId;
+      lastLookX = event.clientX;
+      lastLookY = event.clientY;
+      try {
+        canvasElement.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic events may not have an active pointer to capture; window listeners still cover movement.
+      }
+    };
+    const onPointerMoveLook = (event: PointerEvent) => {
+      const locked = document.pointerLockElement === canvasElement;
+      if (!locked && !looking) return;
+      if (!locked && lookPointerId !== null && event.pointerId !== lookPointerId) return;
+      const dx = locked ? event.movementX : event.clientX - lastLookX;
+      const dy = locked ? event.movementY : event.clientY - lastLookY;
+      if (!locked) {
+        lastLookX = event.clientX;
+        lastLookY = event.clientY;
+      }
+      if (dx === 0 && dy === 0) return;
+      event.preventDefault();
+      if (!locked) event.stopPropagation();
+      applyLookDelta(dx, dy);
+    };
+    const endLook = (event: PointerEvent) => {
+      if (!looking) return;
+      if (lookPointerId !== null && event.pointerId !== lookPointerId) return;
+      looking = false;
+      try {
+        if (canvasElement.hasPointerCapture(event.pointerId)) canvasElement.releasePointerCapture(event.pointerId);
+      } catch {
+        // Capture may already have been released by the browser.
+      }
+      lookPointerId = null;
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+    const onPointerLockChange = () => {
+      xmasPointerLockedRef.current = document.pointerLockElement === canvasElement;
+      publishXmas();
+    };
+    const onPointerLockError = () => {
+      xmasPointerLockedRef.current = false;
+      publishXmas();
+    };
     canvasElement.addEventListener("pointerdown", onPointerDown);
+    canvasElement.addEventListener("pointerdown", onPointerDownLook, true);
+    canvasElement.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("pointermove", onPointerMoveLook, true);
+    window.addEventListener("pointerup", endLook, true);
+    window.addEventListener("pointercancel", endLook, true);
+    document.addEventListener("pointerlockchange", onPointerLockChange);
+    document.addEventListener("pointerlockerror", onPointerLockError);
     void attachChristmasDemo(instance.scene)
       .then((attached) => {
         if (cancelled || experience.current !== instance) {
@@ -1446,6 +1535,15 @@ export function App() {
     return () => {
       cancelled = true;
       canvasElement.removeEventListener("pointerdown", onPointerDown);
+      canvasElement.removeEventListener("pointerdown", onPointerDownLook, true);
+      canvasElement.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("pointermove", onPointerMoveLook, true);
+      window.removeEventListener("pointerup", endLook, true);
+      window.removeEventListener("pointercancel", endLook, true);
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+      document.removeEventListener("pointerlockerror", onPointerLockError);
+      if (document.pointerLockElement === canvasElement) document.exitPointerLock();
+      xmasPointerLockedRef.current = false;
       if (xmasPollRef.current !== null) {
         window.clearInterval(xmasPollRef.current);
         xmasPollRef.current = null;
@@ -1464,6 +1562,8 @@ export function App() {
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       const handle = xmasRef.current;
       if (!handle) return;
+      const activeInstance = experience.current;
+      const canvasElement = activeInstance?.renderer.domElement;
       const key = event.key.toLowerCase();
       if (key === "w" || key === "a" || key === "s" || key === "d" || key === "shift") {
         walkKeysRef.current.add(key);
@@ -1504,6 +1604,27 @@ export function App() {
         }
       } else if (key === "f") {
         event.preventDefault();
+        if (!canvasElement) return;
+        if (document.pointerLockElement === canvasElement) {
+          document.exitPointerLock();
+          xmasPointerLockedRef.current = false;
+          publishXmas();
+        } else if (typeof canvasElement.requestPointerLock === "function") {
+          try {
+            const result = canvasElement.requestPointerLock() as unknown as Promise<void> | undefined;
+            if (result && typeof result.catch === "function") {
+              void result.catch(() => {
+                xmasPointerLockedRef.current = false;
+                publishXmas();
+              });
+            }
+          } catch {
+            xmasPointerLockedRef.current = false;
+            publishXmas();
+          }
+        }
+      } else if (key === "l") {
+        event.preventDefault();
         handle.toggleLights();
         publishXmas();
       } else if (key === "m") {
@@ -1516,8 +1637,14 @@ export function App() {
         publishXmas();
       } else if (key === "escape") {
         event.preventDefault();
-        handle.togglePaused();
-        publishXmas();
+        if (canvasElement && document.pointerLockElement === canvasElement) {
+          document.exitPointerLock();
+          xmasPointerLockedRef.current = false;
+          publishXmas();
+        } else {
+          handle.togglePaused();
+          publishXmas();
+        }
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -1998,6 +2125,7 @@ export function App() {
                 {openDrawerCount(xmasState.drawers) > 0 ? ` · DRAWERS ${openDrawerCount(xmasState.drawers)}/${xmasState.drawers?.length ?? 0}` : ""}
                 {` · PBR ${xmasState.materials?.length ?? 0}`}
                 {xmasState.crouch ? " · CROUCH" : ""}
+                {xmasState.pointerLocked ? " · POINTER LOCK" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
@@ -2007,7 +2135,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · F lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div

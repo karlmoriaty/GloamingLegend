@@ -566,7 +566,55 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   expect(Math.abs((afterWalk!.target[0]! - beforeWalk!.target[0]!) - walkX)).toBeLessThan(0.02);
   expect(Math.abs((afterWalk!.target[2]! - beforeWalk!.target[2]!) - walkZ)).toBeLessThan(0.02);
 
-  // C crouches/restores the camera, Esc pauses/resumes simulation stepping, F toggles the fairy lights.
+  // Right-button drag orbits the view in place without moving the camera or triggering OrbitControls pan.
+  const lookStart = (await readXmasPose())!;
+  const canvasCenter = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { renderer: { domElement: HTMLCanvasElement } };
+    };
+    const rect = host.__gloamingExperience?.renderer.domElement.getBoundingClientRect();
+    if (!rect) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  expect(canvasCenter).not.toBeNull();
+  await page.mouse.move(canvasCenter!.x, canvasCenter!.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(canvasCenter!.x + 160, canvasCenter!.y + 40, { steps: 6 });
+  await page.mouse.up({ button: "right" });
+  const lookEnd = (await readXmasPose())!;
+  expect(Math.hypot(
+    lookEnd.position[0] - lookStart.position[0],
+    lookEnd.position[1] - lookStart.position[1],
+    lookEnd.position[2] - lookStart.position[2],
+  )).toBeLessThan(0.02);
+  expect(Math.hypot(
+    lookEnd.target[0] - lookStart.target[0],
+    lookEnd.target[1] - lookStart.target[1],
+    lookEnd.target[2] - lookStart.target[2],
+  )).toBeGreaterThan(0.5);
+  const lookRadius = (pose: { position: number[]; target: number[] }) => Math.hypot(
+    pose.target[0]! - pose.position[0]!,
+    pose.target[1]! - pose.position[1]!,
+    pose.target[2]! - pose.position[2]!,
+  );
+  expect(Math.abs(lookRadius(lookEnd) - lookRadius(lookStart))).toBeLessThan(0.05);
+
+  // F toggles pointer lock; Escape leaves pointer lock without pausing the simulation.
+  await page.keyboard.press("f");
+  await expect(stats).toContainText("POINTER LOCK");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { pointerLocked?: boolean } };
+    return host.__gloamingXmas?.pointerLocked;
+  })).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(stats).not.toContainText("POINTER LOCK");
+  await expect(stats).not.toContainText("PAUSED");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { pointerLocked?: boolean; paused?: boolean } };
+    return { locked: host.__gloamingXmas?.pointerLocked, paused: host.__gloamingXmas?.paused };
+  })).toEqual({ locked: false, paused: false });
+
+  // C crouches/restores the camera, Esc pauses/resumes simulation stepping, L toggles the fairy lights.
   const standingY = (await readXmasPose())!.position[1]!;
   await page.keyboard.press("c");
   await expect(stats).toContainText("CROUCH");
@@ -596,13 +644,13 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return host.__gloamingXmas?.paused === false && (host.__gloamingXmas.stepIndex ?? 0) > previous;
   }, pausedStep, { timeout: 10_000 });
 
-  await page.keyboard.press("f");
+  await page.keyboard.press("l");
   await expect(stats).toContainText("LIGHTS OFF");
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingXmas?: { lightsOn?: boolean } };
     return host.__gloamingXmas?.lightsOn;
   })).toBe(false);
-  await page.keyboard.press("f");
+  await page.keyboard.press("l");
   await expect(stats).not.toContainText("LIGHTS OFF");
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingXmas?: { lightsOn?: boolean } };
