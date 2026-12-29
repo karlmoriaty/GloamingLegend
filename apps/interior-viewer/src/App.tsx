@@ -27,6 +27,7 @@ import {
   postSettingsForFxPreset,
   readSceneAssets,
   removeCameraKeyframe,
+  resolveWalkPosition,
   serializeCameraTimeline,
   serializeCubeLut,
   setCameraKeyframeEasing,
@@ -54,6 +55,7 @@ import { useGetInteriorQuery } from "./sceneApi";
 import { attachSplatLayer, parseSplatAssetQuery, parseSplatQuery, resolveSplatOptions, type SplatLayerHandle } from "./splatLayer";
 import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
 import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
+import { XMAS_PLAYER_RADIUS, XMAS_WALK_BOUNDS, XMAS_WALK_COLLIDERS } from "./xmasWalkColliders";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
   { value: "high", label: "High", note: "DPR 2 · Shadows" },
@@ -185,6 +187,7 @@ interface XmasStatus {
   vinylPlaying?: boolean;
   airlockOpen?: boolean;
   airlockTurns?: number;
+  blockedBy?: string | null;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -276,6 +279,7 @@ export function App() {
   const xmasHudVisibleRef = useRef(true);
   const xmasCrouchRef = useRef(false);
   const xmasPointerLockedRef = useRef(false);
+  const xmasBlockedRef = useRef<string | null>(null);
   const xmasSpaceFlightRef = useRef<{ active: boolean; startedAt: number; startPose: CameraPose | null }>({
     active: false,
     startedAt: 0,
@@ -1419,6 +1423,7 @@ export function App() {
       vinylPlaying: snapshot.vinylPlaying,
       airlockOpen: snapshot.airlockOpen,
       airlockTurns: snapshot.airlockTurns,
+      blockedBy: xmasBlockedRef.current,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -1434,6 +1439,7 @@ export function App() {
   const resetXmas = () => {
     const handle = xmasRef.current;
     if (!handle) return;
+    xmasBlockedRef.current = null;
     const flight = xmasSpaceFlightRef.current;
     if (flight.active) {
       flight.active = false;
@@ -1452,6 +1458,7 @@ export function App() {
     let attachedHandle: ChristmasDemoHandle | null = null;
     xmasHudVisibleRef.current = true;
     xmasCrouchRef.current = false;
+    xmasBlockedRef.current = null;
     xmasSpaceFlightRef.current = { active: false, startedAt: 0, startPose: null };
     const starting: XmasStatus = { status: "starting", hudVisible: true };
     setXmasState(starting);
@@ -1581,6 +1588,7 @@ export function App() {
       document.removeEventListener("pointerlockerror", onPointerLockError);
       if (document.pointerLockElement === canvasElement) document.exitPointerLock();
       xmasPointerLockedRef.current = false;
+      xmasBlockedRef.current = null;
       xmasSpaceFlightRef.current = { active: false, startedAt: 0, startPose: null };
       if (xmasPollRef.current !== null) {
         window.clearInterval(xmasPollRef.current);
@@ -1730,6 +1738,7 @@ export function App() {
       const instance = experience.current;
       const flight = xmasSpaceFlightRef.current;
       if (instance && flight.active && flight.startPose) {
+        xmasBlockedRef.current = null;
         const elapsed = Math.max(0, (now - flight.startedAt) / 1000);
         const transition = 1.6;
         const orbitDuration = 10;
@@ -1785,8 +1794,18 @@ export function App() {
           if (magnitude > 1e-4) {
             const speed = keys.has("shift") ? 3.4 : 1.7;
             const scale = (speed * delta) / magnitude;
-            const nextX = Math.max(-4.2, Math.min(4.2, pose.position[0] + moveX * scale));
-            const nextZ = Math.max(-4.2, Math.min(4.2, pose.position[2] + moveZ * scale));
+            const desiredX = pose.position[0] + moveX * scale;
+            const desiredZ = pose.position[2] + moveZ * scale;
+            const resolved = resolveWalkPosition(
+              desiredX,
+              desiredZ,
+              XMAS_PLAYER_RADIUS,
+              XMAS_WALK_COLLIDERS,
+              XMAS_WALK_BOUNDS,
+            );
+            xmasBlockedRef.current = resolved.blocked ? resolved.collider : null;
+            const nextX = resolved.x;
+            const nextZ = resolved.z;
             const offsetX = nextX - pose.position[0];
             const offsetZ = nextZ - pose.position[2];
             const nextPose: CameraPose = {
@@ -1797,6 +1816,8 @@ export function App() {
             instance.setCameraPose(nextPose);
           }
         }
+      } else if (xmasBlockedRef.current !== null) {
+        xmasBlockedRef.current = null;
       }
       raf = window.requestAnimationFrame(tick);
     };
@@ -2243,6 +2264,7 @@ export function App() {
                 {xmasState.postcardRevealed ? " · POSTCARD" : ""}
                 {xmasState.vinylPlaying ? " · VINYL" : ""}
                 {xmasState.airlockOpen ? " · AIRLOCK OPEN" : xmasState.airlockTurns ? ` · AIRLOCK ${xmasState.airlockTurns}/3` : ""}
+                {xmasState.blockedBy ? ` · BLOCKED ${xmasState.blockedBy}` : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
