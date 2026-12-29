@@ -1818,3 +1818,70 @@ test("marquee selects camera keyframes on the timeline track", async ({ page }) 
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("applies custom cubic bezier speed curves to camera keyframes", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const key0 = page.getByTestId("timeline-key-0");
+  const key1 = page.getByTestId("timeline-key-1");
+  const key2 = page.getByTestId("timeline-key-2");
+  await page.getByTestId("timeline-track").scrollIntoViewIfNeeded();
+  const readKeyframes = async () => {
+    const exportedPromise = page.waitForEvent("download");
+    await page.getByTestId("timeline-export").click();
+    const exportedDoc = JSON.parse(readFileSync((await (await exportedPromise).path())!, "utf8")) as {
+      keyframes: Array<{ time: number; easing: string; curve?: number[] }>;
+    };
+    return exportedDoc.keyframes;
+  };
+  const setCurve = async (values: [string, string, string, string]) => {
+    const fields = ["x1", "y1", "x2", "y2"] as const;
+    for (let index = 0; index < fields.length; index += 1) {
+      await page.getByTestId(`timeline-curve-${fields[index]}`).fill(values[index]!);
+    }
+  };
+
+  await key1.click({ modifiers: ["Control"] });
+  await expect(page.getByTestId("timeline-select-all")).toBeEnabled();
+  await setCurve(["0", "1", "0", "1"]);
+  await page.getByTestId("timeline-apply-selected-curve").click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("CURVE · 1 SEL");
+  await expect(key0).toHaveAttribute("data-easing", "ease-in-out");
+  await expect(key1).toHaveAttribute("data-easing", "bezier");
+  await expect(key2).toHaveAttribute("data-easing", "ease-in-out");
+  let frames = await readKeyframes();
+  expect(frames.map((frame) => frame.time)).toEqual([0, 3, 6]);
+  expect(frames[1]!.easing).toBe("bezier");
+  expect(frames[1]!.curve).toEqual([0, 1, 0, 1]);
+  expect(frames[0]!.curve).toBeUndefined();
+  expect(frames[2]!.curve).toBeUndefined();
+
+  await key0.click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY SELECTED · 0.00s");
+  await setCurve(["0.2", "0.8", "0.4", "1"]);
+  await page.getByTestId("timeline-apply-curve").click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("CURVE · 0.00s");
+  await expect(key0).toHaveAttribute("data-easing", "bezier");
+  frames = await readKeyframes();
+  expect(frames[0]!.curve).toEqual([0.2, 0.8, 0.4, 1]);
+  expect(frames[1]!.curve).toEqual([0, 1, 0, 1]);
+
+  await key1.click({ modifiers: ["Control"] });
+  await page.getByTestId("timeline-easing").selectOption("linear");
+  await page.getByTestId("timeline-apply-selected-easing").click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("EASE linear · 1 SEL");
+  await expect(key1).toHaveAttribute("data-easing", "linear");
+  frames = await readKeyframes();
+  expect(frames[1]!.easing).toBe("linear");
+  expect(frames[1]!.curve).toBeUndefined();
+  expect(frames[0]!.easing).toBe("bezier");
+  expect(frames[0]!.curve).toEqual([0.2, 0.8, 0.4, 1]);
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
