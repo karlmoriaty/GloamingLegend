@@ -20,19 +20,24 @@ import {
   dollyCameraTimeline,
   moveCameraKeyframeTime,
   normalizeBookmark,
+  normalizeKeyBindings,
   normalizeSection,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   parseCubeLut,
   postSettingsForFxPreset,
   readSceneAssets,
+  remapKeyBinding,
   removeCameraKeyframe,
+  resolveKeyAction,
   resolveWalkPosition,
   serializeCameraTimeline,
   serializeCubeLut,
   setCameraKeyframeEasing,
   setCameraKeyframePose,
   upsertCameraKeyframe,
+  XMAS_INPUT_ACTIONS,
+  type XmasInputAction,
   type CameraEasing,
   type BackendPreference,
   type CameraBookmark,
@@ -179,6 +184,9 @@ interface XmasStatus {
   musicOn?: boolean;
   musicTrack?: number;
   musicTrackName?: string;
+  keyBindings?: Record<string, string>;
+  rebindAction?: string | null;
+  highContrast?: boolean;
   bellsRung?: number;
   drawers?: boolean[];
   materials?: string[];
@@ -215,6 +223,30 @@ type GloamingWindow = Window & {
   };
   chrome?: { webview?: { postMessage(message: unknown): void } };
 };
+
+const XMAS_BINDINGS_STORAGE_KEY = "gloaming-xmas-key-bindings";
+const XMAS_ACTION_LABELS: Record<XmasInputAction, string> = {
+  burst: "BURST",
+  zeroGravity: "ZERO-G",
+  wireframe: "WIREFRAME",
+  lights: "LIGHTS",
+  music: "MUSIC",
+  nextTrack: "NEXT TRACK",
+  shake: "SHAKE TREE",
+  crouch: "CROUCH",
+  spaceFlight: "SPACE FLIGHT",
+  reset: "RESET",
+  hud: "HIDE HUD",
+  contrast: "CONTRAST",
+};
+
+function loadXmasKeyBindings(): Record<XmasInputAction, string> {
+  try {
+    return normalizeKeyBindings(JSON.parse(window.localStorage.getItem(XMAS_BINDINGS_STORAGE_KEY) ?? "null"));
+  } catch {
+    return normalizeKeyBindings(null);
+  }
+}
 
 export function App() {
   const canvasHost = useRef<HTMLDivElement>(null);
@@ -282,6 +314,12 @@ export function App() {
   const xmasCrouchRef = useRef(false);
   const xmasPointerLockedRef = useRef(false);
   const xmasBlockedRef = useRef<string | null>(null);
+  const xmasBindingsRef = useRef<Record<XmasInputAction, string>>(loadXmasKeyBindings());
+  const [xmasBindings, setXmasBindings] = useState<Record<XmasInputAction, string>>(() => xmasBindingsRef.current);
+  const xmasRebindRef = useRef<XmasInputAction | null>(null);
+  const [xmasRebindAction, setXmasRebindAction] = useState<XmasInputAction | null>(null);
+  const xmasHighContrastRef = useRef(false);
+  const [xmasHighContrast, setXmasHighContrast] = useState(false);
   const xmasSpaceFlightRef = useRef<{ active: boolean; startedAt: number; startPose: CameraPose | null }>({
     active: false,
     startedAt: 0,
@@ -1417,6 +1455,9 @@ export function App() {
       musicOn: snapshot.musicOn,
       musicTrack: snapshot.musicTrack,
       musicTrackName: snapshot.musicTrackName,
+      keyBindings: { ...xmasBindingsRef.current },
+      rebindAction: xmasRebindRef.current,
+      highContrast: xmasHighContrastRef.current,
       bellsRung: snapshot.bellsRung,
       drawers: snapshot.drawers,
       materials: snapshot.materials,
@@ -1453,6 +1494,30 @@ export function App() {
     }
     void handle.reset().then(() => publishXmas());
   };
+  const updateXmasBindings = (next: Record<XmasInputAction, string>) => {
+    xmasBindingsRef.current = next;
+    setXmasBindings(next);
+    try {
+      window.localStorage.setItem(XMAS_BINDINGS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage may be unavailable in private or embedded contexts; bindings still apply in memory.
+    }
+  };
+  const beginXmasRebind = (action: XmasInputAction | null) => {
+    xmasRebindRef.current = action;
+    setXmasRebindAction(action);
+    publishXmas();
+  };
+  const toggleXmasContrast = () => {
+    const next = !xmasHighContrastRef.current;
+    xmasHighContrastRef.current = next;
+    setXmasHighContrast(next);
+    publishXmas();
+  };
+  const resetXmasBindings = () => {
+    updateXmasBindings(normalizeKeyBindings(null));
+    beginXmasRebind(null);
+  };
 
   useEffect(() => {
     if (!demoMode) return;
@@ -1463,6 +1528,10 @@ export function App() {
     xmasHudVisibleRef.current = true;
     xmasCrouchRef.current = false;
     xmasBlockedRef.current = null;
+    xmasRebindRef.current = null;
+    setXmasRebindAction(null);
+    xmasHighContrastRef.current = false;
+    setXmasHighContrast(false);
     xmasSpaceFlightRef.current = { active: false, startedAt: 0, startPose: null };
     const starting: XmasStatus = { status: "starting", hudVisible: true };
     setXmasState(starting);
@@ -1615,29 +1684,49 @@ export function App() {
       const activeInstance = experience.current;
       const canvasElement = activeInstance?.renderer.domElement;
       const key = event.key.toLowerCase();
+      const rebindAction = xmasRebindRef.current;
+      if (rebindAction) {
+        event.preventDefault();
+        if (key === "escape") {
+          xmasRebindRef.current = null;
+          setXmasRebindAction(null);
+          publishXmas();
+          return;
+        }
+        try {
+          updateXmasBindings(remapKeyBinding(xmasBindingsRef.current, rebindAction, event.key));
+          xmasRebindRef.current = null;
+          setXmasRebindAction(null);
+          publishXmas();
+        } catch {
+          // Reserved or invalid keys keep listening so the user can choose another binding.
+        }
+        return;
+      }
       if (key === "w" || key === "a" || key === "s" || key === "d" || key === "shift") {
         walkKeysRef.current.add(key);
         if (timelineRef.current?.isPlaying) pauseTimeline();
         if (key !== "shift") event.preventDefault();
         return;
       }
-      if (key === "b" || key === " ") {
+      const action = resolveKeyAction(xmasBindingsRef.current, event.key);
+      if (action === "burst" || event.key === " ") {
         event.preventDefault();
         handle.burst();
         publishXmas();
-      } else if (key === "g") {
+      } else if (action === "zeroGravity") {
         handle.toggleZeroGravity();
         publishXmas();
-      } else if (key === "e") {
+      } else if (action === "wireframe") {
         handle.toggleWireframe();
         publishXmas();
-      } else if (key === "h") {
+      } else if (action === "hud") {
         event.preventDefault();
         toggleXmasHud();
-      } else if (key === "r") {
+      } else if (action === "reset") {
         event.preventDefault();
         resetXmas();
-      } else if (key === "c") {
+      } else if (action === "crouch") {
         event.preventDefault();
         const instance = experience.current;
         if (instance && !xmasSpaceFlightRef.current.active) {
@@ -1652,7 +1741,7 @@ export function App() {
           xmasCrouchRef.current = !xmasCrouchRef.current;
           publishXmas();
         }
-      } else if (key === "v") {
+      } else if (action === "spaceFlight") {
         event.preventDefault();
         const instance = experience.current;
         if (!instance) return;
@@ -1692,22 +1781,25 @@ export function App() {
             publishXmas();
           }
         }
-      } else if (key === "l") {
+      } else if (action === "lights") {
         event.preventDefault();
         handle.toggleLights();
         publishXmas();
-      } else if (key === "m") {
+      } else if (action === "music") {
         event.preventDefault();
         handle.toggleMusic();
         publishXmas();
-      } else if (key === "n") {
+      } else if (action === "nextTrack") {
         event.preventDefault();
         handle.cycleMusicTrack();
         publishXmas();
-      } else if (key === "t") {
+      } else if (action === "shake") {
         event.preventDefault();
         handle.shakeTree();
         publishXmas();
+      } else if (action === "contrast") {
+        event.preventDefault();
+        toggleXmasContrast();
       } else if (key === "escape") {
         event.preventDefault();
         if (canvasElement && document.pointerLockElement === canvasElement) {
@@ -2250,6 +2342,7 @@ export function App() {
             data-testid="xmas-hud"
             data-status={xmasState.status}
             data-hidden={xmasState.hudVisible === false ? "true" : "false"}
+            data-contrast={xmasHighContrast ? "high" : "normal"}
           >
             <header>
               <span>MERRY CHRISTMAS</span>
@@ -2274,6 +2367,7 @@ export function App() {
                 {xmasState.airlockOpen ? " · AIRLOCK OPEN" : xmasState.airlockTurns ? ` · AIRLOCK ${xmasState.airlockTurns}/3` : ""}
                 {xmasState.blockedBy ? ` · BLOCKED ${xmasState.blockedBy}` : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
+                {xmasState.highContrast ? " · HIGH CONTRAST" : ""}
               </p>
             )}
             {xmasState.status === "error" && (
@@ -2282,7 +2376,45 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer, bed corner, vinyl or airlock wheel · B / SPACE burst · T shake tree · L lights · M music · N track · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer, bed corner, vinyl or airlock wheel · B / SPACE burst · T shake tree · L lights · M music · N track · ESC pause · G zero-G · E wireframe · R reset · H hide HUD · U contrast</p>
+            <details className="xmas-bindings" data-testid="xmas-bindings">
+              <summary>ACCESSIBILITY · KEY BINDINGS &amp; CONTRAST</summary>
+              <div className="xmas-bindings-row">
+                <button
+                  type="button"
+                  data-testid="xmas-contrast-toggle"
+                  aria-pressed={xmasHighContrast}
+                  onClick={toggleXmasContrast}
+                >
+                  CONTRAST: {xmasHighContrast ? "HIGH" : "NORMAL"}
+                </button>
+                <button type="button" data-testid="xmas-bindings-reset" onClick={resetXmasBindings}>
+                  RESET KEYS
+                </button>
+              </div>
+              {xmasRebindAction && (
+                <p className="xmas-bindings-status" data-testid="xmas-rebind-status">
+                  PRESS A KEY FOR {XMAS_ACTION_LABELS[xmasRebindAction]} · ESC CANCEL
+                </p>
+              )}
+              <div className="xmas-bindings-grid">
+                {XMAS_INPUT_ACTIONS.map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    data-testid={`xmas-bind-${action}`}
+                    data-action={action}
+                    data-key={xmasBindings[action]}
+                    aria-pressed={xmasRebindAction === action}
+                    className={xmasRebindAction === action ? "is-listening" : ""}
+                    onClick={() => beginXmasRebind(xmasRebindAction === action ? null : action)}
+                  >
+                    <span>{XMAS_ACTION_LABELS[action]}</span>
+                    <kbd>{xmasRebindAction === action ? "…" : (xmasBindings[action] ?? "").toUpperCase()}</kbd>
+                  </button>
+                ))}
+              </div>
+            </details>
           </section>
         )}
         <div

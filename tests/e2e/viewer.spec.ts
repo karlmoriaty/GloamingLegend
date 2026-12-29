@@ -1046,6 +1046,42 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return host.__gloamingXmas?.musicOn;
   })).toBe(false);
 
+  // B-06 accessibility: high-contrast HUD toggle and remappable action keys.
+  const xmasHud = page.getByTestId("xmas-hud");
+  await page.getByTestId("xmas-bindings").locator("summary").click();
+  await page.getByTestId("xmas-contrast-toggle").click();
+  await expect(xmasHud).toHaveAttribute("data-contrast", "high");
+  await expect(stats).toContainText("HIGH CONTRAST");
+  await page.getByTestId("xmas-contrast-toggle").click();
+  await expect(xmasHud).toHaveAttribute("data-contrast", "normal");
+  await expect(stats).not.toContainText("HIGH CONTRAST");
+  const readBurstCount = () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { burstCount?: number } };
+    return host.__gloamingXmas?.burstCount ?? 0;
+  });
+  const beforeRemapBurst = await readBurstCount();
+  await page.getByTestId("xmas-bind-burst").click();
+  await expect(page.getByTestId("xmas-rebind-status")).toContainText("PRESS A KEY FOR BURST");
+  await page.keyboard.press("q");
+  await expect(page.getByTestId("xmas-rebind-status")).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { keyBindings?: Record<string, string>; rebindAction?: string | null } };
+    return [host.__gloamingXmas?.keyBindings?.burst, host.__gloamingXmas?.rebindAction];
+  })).toEqual(["q", null]);
+  await page.keyboard.press("b");
+  await page.waitForTimeout(300);
+  expect(await readBurstCount()).toBe(beforeRemapBurst);
+  await page.keyboard.press("q");
+  await expect(stats).toContainText(`BURSTS ${beforeRemapBurst + 1}`);
+  await page.getByTestId("xmas-bindings-reset").click();
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { keyBindings?: Record<string, string> } };
+    return host.__gloamingXmas?.keyBindings?.burst;
+  })).toBe("b");
+  await page.keyboard.press("b");
+  await expect(stats).toContainText(`BURSTS ${beforeRemapBurst + 2}`);
+  await page.getByTestId("xmas-bindings").locator("summary").click();
+
   // P-12 produced director moves: one click switches aspect and plays a baked 10s five-key move.
   const xmasPoseError = (
     pose: { position: number[]; target: number[] },
