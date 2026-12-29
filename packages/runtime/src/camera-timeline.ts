@@ -406,7 +406,19 @@ export function upsertCameraKeyframe(
   return normalizeKeyframes(next);
 }
 
-/** Updates the easing of every keyframe within `tolerance` seconds of `time`, keeping pose/timing unchanged. */
+function validateKeyframeTimes(times: readonly number[]): number[] {
+  if (!Array.isArray(times) || times.length === 0) {
+    throw new Error("Camera keyframe times must be a non-empty array of finite numbers.");
+  }
+  return times.map((time) => {
+    if (!isFiniteNumber(time)) {
+      throw new Error("Camera keyframe times must be a non-empty array of finite numbers.");
+    }
+    return time;
+  });
+}
+
+/** Updates the easing of every keyframe within `tolerance` of `time`, keeping pose/timing unchanged. */
 export function setCameraKeyframeEasing(
   keyframes: readonly CameraKeyframe[],
   time: number,
@@ -421,6 +433,30 @@ export function setCameraKeyframeEasing(
   if (matches.length === 0) throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
   return normalizeKeyframes(frames.map((frame) => (
     Math.abs(frame.time - time) <= tolerance ? { ...frame, easing } : { ...frame }
+  )));
+}
+
+/**
+ * Updates the easing on every keyframe matched by any of `times` (within `tolerance`), keeping pose/timing
+ * unchanged. Throws when any requested time has no matching keyframe. Returns a new array.
+ */
+export function setCameraKeyframeEasings(
+  keyframes: readonly CameraKeyframe[],
+  times: readonly number[],
+  easing: CameraEasing,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  const targets = validateKeyframeTimes(times);
+  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  for (const time of targets) {
+    if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+      throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+    }
+  }
+  return normalizeKeyframes(frames.map((frame) => (
+    targets.some((time) => Math.abs(frame.time - time) <= tolerance) ? { ...frame, easing } : { ...frame }
   )));
 }
 
@@ -500,6 +536,28 @@ export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time:
   }
   if (Math.abs(frames[nearest]!.time - time) > tolerance) return frames.map((frame) => ({ ...frame }));
   return normalizeKeyframes(frames.filter((_, index) => index !== nearest).map((frame) => ({ ...frame })));
+}
+
+/**
+ * Removes every keyframe matched by any of `times` (within `tolerance`). Throws when any requested time has no
+ * matching keyframe or when the deletion would remove every keyframe. Returns a new array.
+ */
+export function removeCameraKeyframes(
+  keyframes: readonly CameraKeyframe[],
+  times: readonly number[],
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  const targets = validateKeyframeTimes(times);
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  for (const time of targets) {
+    if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+      throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+    }
+  }
+  const remaining = frames.filter((frame) => !targets.some((time) => Math.abs(frame.time - time) <= tolerance));
+  if (remaining.length === 0) throw new Error("Cannot remove all camera keyframes.");
+  return normalizeKeyframes(remaining.map((frame) => ({ ...frame })));
 }
 
 export interface CameraTimelineDocument {

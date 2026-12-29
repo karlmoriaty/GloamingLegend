@@ -12,9 +12,11 @@ import {
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   removeCameraKeyframe,
+  removeCameraKeyframes,
   sampleCameraTimeline,
   serializeCameraTimeline,
   setCameraKeyframeEasing,
+  setCameraKeyframeEasings,
   setCameraKeyframePose,
   upsertCameraKeyframe,
   validateCameraPose,
@@ -261,6 +263,42 @@ describe("camera keyframe easing editing", () => {
     expect(() => setCameraKeyframeEasing(source, 3, "bounce" as never)).toThrow(/easing must be/);
     expect(() => setCameraKeyframeEasing(source, Number.NaN, "linear")).toThrow(/time must be finite/);
     expect(() => setCameraKeyframeEasing(source, 3, "linear", -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe batch editing", () => {
+  it("updates easing on multiple selected keyframes without mutating the source", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0], easing: "ease-out" },
+    ];
+    const updated = setCameraKeyframeEasings(source, [0, 5.99], "hold");
+    expect(updated.map((frame) => frame.easing)).toEqual(["hold", "ease-in-out", "hold"]);
+    expect(updated[1]).toEqual({ time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "ease-in-out" });
+    expect(source[0]!.easing).toBe("linear");
+    expect(source[2]!.easing).toBe("ease-out");
+    expect(() => setCameraKeyframeEasings(source, [], "linear")).toThrow(/non-empty array/);
+    expect(() => setCameraKeyframeEasings(source, [0, 1.5], "linear")).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframeEasings(source, [0], "bounce" as never)).toThrow(/easing must be/);
+    expect(() => setCameraKeyframeEasings(source, [Number.NaN], "linear")).toThrow(/non-empty array/);
+    expect(() => setCameraKeyframeEasings(source, [0], "linear", -1)).toThrow(/tolerance/);
+  });
+
+  it("removes multiple selected keyframes, preserving ordering and refusing to remove every keyframe", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0] },
+    ];
+    const removed = removeCameraKeyframes(source, [0, 3.01]);
+    expect(removed.map((frame) => frame.time)).toEqual([6]);
+    expect(removed[0]).toEqual({ time: 6, position: [6, 0, 5], target: [0, 1, 0], fov: 55, easing: "ease-in-out" });
+    expect(source).toHaveLength(3);
+    expect(() => removeCameraKeyframes(source, [0, 3, 6])).toThrow(/Cannot remove all/);
+    expect(() => removeCameraKeyframes(source, [])).toThrow(/non-empty array/);
+    expect(() => removeCameraKeyframes(source, [1.5])).toThrow(/No camera keyframe exists within/);
+    expect(() => removeCameraKeyframes(source, [0], -1)).toThrow(/tolerance/);
   });
 });
 
