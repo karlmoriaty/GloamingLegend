@@ -1585,3 +1585,61 @@ test("drags and nudges camera keyframes on the editable timeline track", async (
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("batch selects, eases and removes camera keyframes", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const key0 = page.getByTestId("timeline-key-0");
+  const key1 = page.getByTestId("timeline-key-1");
+  const key2 = page.getByTestId("timeline-key-2");
+  const selectionCount = page.getByTestId("timeline-selection-count");
+  await page.getByTestId("timeline-track").scrollIntoViewIfNeeded();
+  await expect(selectionCount).toHaveText("0 SEL");
+  await expect(page.getByTestId("timeline-apply-selected-easing")).toBeDisabled();
+  await expect(page.getByTestId("timeline-remove-selected")).toBeDisabled();
+
+  await key0.click({ modifiers: ["Control"] });
+  await key2.click({ modifiers: ["Shift"] });
+  await expect(key0).toHaveAttribute("data-selected", "true");
+  await expect(key1).toHaveAttribute("data-selected", "false");
+  await expect(key2).toHaveAttribute("data-selected", "true");
+  await expect(selectionCount).toHaveText("2 SEL");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY ADDED · 2 SEL");
+
+  await page.getByTestId("timeline-easing").selectOption("hold");
+  await page.getByTestId("timeline-apply-selected-easing").click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("EASE hold · 2 SEL");
+  await expect(key0).toHaveAttribute("data-easing", "hold");
+  await expect(key1).toHaveAttribute("data-easing", "ease-in-out");
+  await expect(key2).toHaveAttribute("data-easing", "hold");
+
+  const exportedPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const exportedDoc = JSON.parse(readFileSync((await (await exportedPromise).path())!, "utf8")) as {
+    keyframes: Array<{ time: number; easing: string }>;
+  };
+  expect(exportedDoc.keyframes.map((frame) => frame.time)).toEqual([0, 3, 6]);
+  expect(exportedDoc.keyframes.map((frame) => frame.easing)).toEqual(["hold", "ease-in-out", "hold"]);
+
+  await page.getByTestId("timeline-remove-selected").click();
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("1");
+  await expect(selectionCount).toHaveText("0 SEL");
+  await expect(page.getByTestId("timeline-note")).toHaveText("REMOVED 2 KEYS");
+  await expect(page.getByTestId("timeline-remove-selected")).toBeDisabled();
+
+  await page.getByTestId("timeline-select-all").click();
+  await expect(selectionCount).toHaveText("1 SEL");
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("timeline-remove-selected")).toBeDisabled();
+  await page.getByTestId("timeline-clear-selection").click();
+  await expect(selectionCount).toHaveText("0 SEL");
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-selected", "false");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});

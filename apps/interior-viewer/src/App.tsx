@@ -29,11 +29,13 @@ import {
   readSceneAssets,
   remapKeyBinding,
   removeCameraKeyframe,
+  removeCameraKeyframes,
   resolveKeyAction,
   resolveWalkPosition,
   serializeCameraTimeline,
   serializeCubeLut,
   setCameraKeyframeEasing,
+  setCameraKeyframeEasings,
   setCameraKeyframePose,
   upsertCameraKeyframe,
   XMAS_INPUT_ACTIONS,
@@ -289,6 +291,7 @@ export function App() {
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineMarks, setTimelineMarks] = useState<Array<{ time: number; easing: CameraEasing }>>([]);
+  const [selectedKeyTimes, setSelectedKeyTimes] = useState<number[]>([]);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const [newKeyTime, setNewKeyTime] = useState("0");
@@ -299,6 +302,7 @@ export function App() {
   const timelineRaf = useRef<number | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const keyDragRef = useRef<{ pointerId: number; time: number; moved: boolean } | null>(null);
+  const isKeySelected = (time: number) => selectedKeyTimes.some((selected) => Math.abs(selected - time) <= 0.02);
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
@@ -360,6 +364,7 @@ export function App() {
     setTimelinePreset("orbit-cw");
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
     setTimelineMarks([]);
+    setSelectedKeyTimes([]);
     keyDragRef.current = null;
     setTimelineNote(null);
     setTimelineEasing("ease-in-out");
@@ -978,6 +983,7 @@ export function App() {
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes([]);
     setTimelineTime(0);
     setTimelineNote(null);
     applyTimelineSample(nextTimeline.sample());
@@ -1015,6 +1021,7 @@ export function App() {
       setTimelinePreset("custom");
       setTimelineDuration(nextTimeline.duration);
       setTimelineKeyCount(nextTimeline.keyframes.length);
+      setSelectedKeyTimes([]);
       setTimelineTime(cursor);
       setTimelinePlaying(false);
       applyTimelineSample(nextTimeline.sample());
@@ -1090,6 +1097,9 @@ export function App() {
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes((previous) => previous.map((time) => (
+      Math.abs(time - timeline.time) <= 0.02 ? cursor : time
+    )).sort((left, right) => left - right));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
@@ -1144,6 +1154,7 @@ export function App() {
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes((previous) => previous.filter((time) => Math.abs(time - timeline.time) > 0.02));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
@@ -1167,12 +1178,71 @@ export function App() {
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes((previous) => previous.map((time) => (
+      Math.abs(time - fromTime) <= 0.02 ? target : time
+    )).sort((left, right) => left - right));
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
     setNewKeyTime(target.toFixed(2));
     setTimelineNote(`${notePrefix} → ${target.toFixed(2)}s`);
     return target;
+  };
+  const applySelectedTimelineEasing = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    if (selectedKeyTimes.length === 0) {
+      setTimelineNote("NO SELECTED KEYS");
+      return;
+    }
+    let frames;
+    try {
+      frames = setCameraKeyframeEasings(timeline.keyframes, selectedKeyTimes, timelineEasing);
+    } catch {
+      setTimelineNote("EASE SELECTED FAILED");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`EASE ${timelineEasing} · ${selectedKeyTimes.length} SEL`);
+  };
+  const removeSelectedTimelineKeys = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    if (selectedKeyTimes.length === 0) {
+      setTimelineNote("NO SELECTED KEYS");
+      return;
+    }
+    let frames;
+    try {
+      frames = removeCameraKeyframes(timeline.keyframes, selectedKeyTimes);
+    } catch {
+      setTimelineNote("REMOVE SELECTED FAILED");
+      return;
+    }
+    const removedCount = selectedKeyTimes.length;
+    const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setSelectedKeyTimes([]);
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`REMOVED ${removedCount} KEYS`);
   };
   const beginKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
     if (!ready || keyDragRef.current) return;
@@ -1181,12 +1251,6 @@ export function App() {
     if (!timeline) return;
     event.preventDefault();
     event.stopPropagation();
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic pointer events may not support pointer capture.
-    }
-    keyDragRef.current = { pointerId: event.pointerId, time: mark.time, moved: false };
     cancelTimelineFrame();
     timeline.pause();
     setTimelinePlaying(false);
@@ -1194,6 +1258,22 @@ export function App() {
     applyTimelineSample(sample);
     setTimelineTime(timeline.time);
     setNewKeyTime(mark.time.toFixed(2));
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      const exists = selectedKeyTimes.some((time) => Math.abs(time - mark.time) <= 0.02);
+      const nextSelection = exists
+        ? selectedKeyTimes.filter((time) => Math.abs(time - mark.time) > 0.02)
+        : [...selectedKeyTimes, mark.time].sort((left, right) => left - right);
+      setSelectedKeyTimes(nextSelection);
+      setTimelineNote(`${exists ? "KEY REMOVED" : "KEY ADDED"} · ${nextSelection.length} SEL`);
+      return;
+    }
+    setSelectedKeyTimes([]);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events may not support pointer capture.
+    }
+    keyDragRef.current = { pointerId: event.pointerId, time: mark.time, moved: false };
     setTimelineNote(`KEY SELECTED · ${mark.time.toFixed(2)}s`);
   };
   const moveKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -2168,11 +2248,12 @@ export function App() {
               <button
                 key={index}
                 type="button"
-                className="timeline-key"
+                className={`timeline-key${isKeySelected(mark.time) ? " is-selected" : ""}`}
                 data-testid={`timeline-key-${index}`}
                 data-time={mark.time.toFixed(2)}
                 data-easing={mark.easing}
                 data-active={Math.abs(mark.time - timelineTime) < 0.02 ? "true" : "false"}
+                data-selected={isKeySelected(mark.time) ? "true" : "false"}
                 style={{ left: `${timelineDuration > 0 ? Math.min(100, Math.max(0, (mark.time / timelineDuration) * 100)) : 0}%` }}
                 disabled={!ready}
                 aria-label={`Keyframe ${index + 1} at ${mark.time.toFixed(2)} seconds`}
@@ -2214,6 +2295,48 @@ export function App() {
               <option value="hold">Hold</option>
             </select>
             <button type="button" className="tool-button" data-testid="timeline-apply-easing" disabled={!ready} onClick={applyTimelineEasing}>APPLY EASE</button>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-select-all"
+              disabled={!ready || timelineKeyCount === 0}
+              onClick={() => setSelectedKeyTimes((timelineRef.current?.keyframes ?? []).map((frame) => frame.time))}
+            >
+              SELECT ALL
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-clear-selection"
+              disabled={!ready || selectedKeyTimes.length === 0}
+              onClick={() => setSelectedKeyTimes([])}
+            >
+              CLEAR SEL
+            </button>
+            <span className="tool-readout" data-testid="timeline-selection-count">{selectedKeyTimes.length} SEL</span>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-apply-selected-easing"
+              disabled={!ready || selectedKeyTimes.length === 0}
+              onClick={applySelectedTimelineEasing}
+            >
+              EASE SEL
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-remove-selected"
+              disabled={!ready || selectedKeyTimes.length === 0 || timelineKeyCount - selectedKeyTimes.length < 1}
+              onClick={removeSelectedTimelineKeys}
+            >
+              DEL SEL
+            </button>
+            <span className="tool-readout">CTRL/⌘ CLICK</span>
           </div>
           <div className="director-transport">
             <input
