@@ -109,6 +109,10 @@ function buildTimelineKeyframes(pose: CameraPose, preset: TimelinePresetId) {
   }
 }
 
+function openDrawerCount(drawers: boolean[] | undefined): number {
+  return drawers ? drawers.filter(Boolean).length : 0;
+}
+
 function timelineMarksFrom(timeline: CameraTimeline): Array<{ time: number; easing: CameraEasing }> {
   return timeline.keyframes.map((frame) => ({ time: frame.time, easing: frame.easing ?? "ease-in-out" }));
 }
@@ -165,6 +169,7 @@ interface XmasStatus {
   lightsOn?: boolean;
   musicOn?: boolean;
   bellsRung?: number;
+  drawers?: boolean[];
   materials?: string[];
   crouch?: boolean;
   lastHit?: string | null;
@@ -1380,6 +1385,7 @@ export function App() {
       lightsOn: snapshot.lightsOn,
       musicOn: snapshot.musicOn,
       bellsRung: snapshot.bellsRung,
+      drawers: snapshot.drawers,
       materials: snapshot.materials,
       crouch: xmasCrouchRef.current,
       lastHit: snapshot.lastHit,
@@ -1989,6 +1995,7 @@ export function App() {
                 {xmasState.lightsOn === false ? " · LIGHTS OFF" : ""}
                 {xmasState.musicOn ? " · MUSIC" : ""}
                 {xmasState.bellsRung ? ` · BELLS ${xmasState.bellsRung}` : ""}
+                {openDrawerCount(xmasState.drawers) > 0 ? ` · DRAWERS ${openDrawerCount(xmasState.drawers)}/${xmasState.drawers?.length ?? 0}` : ""}
                 {` · PBR ${xmasState.materials?.length ?? 0}`}
                 {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
@@ -2000,7 +2007,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift or candy · B / SPACE burst · T shake tree · F lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · F lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div

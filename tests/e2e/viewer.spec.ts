@@ -435,6 +435,12 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));
   })).toBe(true);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
+    const scene = host.__gloamingExperience?.scene;
+    return ["xmas-desk-top", "xmas-drawer-face-0", "xmas-drawer-face-1", "xmas-drawer-face-2", "xmas-drawer-polaroid", "xmas-drawer-candy-cane", "xmas-drawer-mini-gift"]
+      .every((name) => Boolean(scene?.getObjectByName(name)));
+  })).toBe(true);
   await page.waitForFunction(() => {
     const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; candiesHit?: number } };
     return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
@@ -497,6 +503,44 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   });
   await expect(stats).toContainText("BURSTS 1");
   await expect(stats).toContainText("LAST gift-");
+
+  // Drawer desk: clicking a projected drawer face toggles it and damped spring slides it open without bursting.
+  const drawerPoint = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            matrixWorld: { elements: ArrayLike<number> };
+            position: { clone(): { set(x: number, y: number, z: number): { project(camera: unknown): { x: number; y: number } } } };
+          } | undefined;
+        };
+        camera: unknown;
+        renderer: { domElement: HTMLCanvasElement };
+      };
+    };
+    const exp = host.__gloamingExperience;
+    const face = exp?.scene.getObjectByName("xmas-drawer-face-1");
+    if (!exp || !face) return null;
+    const elements = face.matrixWorld.elements;
+    const projected = face.position.clone().set(elements[12]!, elements[13]!, elements[14]!).project(exp.camera);
+    const rect = exp.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((projected.x + 1) / 2) * rect.width, y: rect.top + ((1 - projected.y) / 2) * rect.height };
+  });
+  expect(drawerPoint).not.toBeNull();
+  await page.mouse.click(drawerPoint!.x, drawerPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { burstCount?: number; lastHit?: string | null; drawers?: boolean[] };
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { position: { z: number } } | undefined } };
+    };
+    const group = host.__gloamingExperience?.scene.getObjectByName("xmas-drawer-group-1");
+    return host.__gloamingXmas?.lastHit === "drawer-1"
+      && host.__gloamingXmas?.drawers?.[1] === true
+      && (group?.position.z ?? 0) > 0.2;
+  });
+  await expect(stats).toContainText("BURSTS 1");
+  await expect(stats).toContainText("LAST drawer-1");
+  await expect(stats).toContainText("DRAWERS 1/3");
 
   // WASD navigation: holding W moves the camera and its look target together without changing orientation.
   const readXmasPose = () => page.evaluate(() => {

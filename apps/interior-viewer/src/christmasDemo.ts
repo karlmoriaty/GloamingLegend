@@ -46,6 +46,11 @@ const GIFT_START = 1;
 const CANDY_START = GIFT_START + XMAS_GIFT_COUNT;
 const SENSOR_INDEX = CANDY_START + XMAS_CANDY_COUNT;
 const BOWL_CENTER = { x: 1.55, z: 0.25 };
+const DRAWER_COUNT = 3;
+const DESK_CENTER = { x: 2.65, z: 1.15, yaw: 0.35 };
+const DRAWER_OPEN_DISTANCE = 0.26;
+const DRAWER_SPRING_STIFFNESS = 160;
+const DRAWER_SPRING_DAMPING = 24;
 
 export interface ChristmasDemoSnapshot {
   active: boolean;
@@ -61,17 +66,21 @@ export interface ChristmasDemoSnapshot {
   lightsOn: boolean;
   musicOn: boolean;
   bellsRung: number;
+  /** Open/closed target state of the three desk drawers, top to bottom. */
+  drawers: boolean[];
   /** IDs of procedurally generated PBR texture sets loaded for the diorama. */
   materials: string[];
-  /** Last object hit by a pointer pick, e.g. `gift-3` or `candy-7`, or null before the first pick. */
+  /** Last object hit by a pointer pick, e.g. `gift-3`, `candy-7` or `drawer-1`, or null before the first pick. */
   lastHit: string | null;
 }
 
 export interface ChristmasDemoHandle {
   snapshot(): ChristmasDemoSnapshot;
   burst(): void;
-  /** Raycasts a screen position against gift/candy meshes and bursts the first hit; returns its label or null. */
+  /** Raycasts a screen position against gifts/candies/drawers and bursts or toggles the first hit; returns its label or null. */
   pickAndBurst(clientX: number, clientY: number, camera: Camera, element: HTMLElement): string | null;
+  /** Toggles the drawer at `index` (0..2) with a damped spring; returns its new open state. */
+  toggleDrawer(index: number): boolean;
   toggleZeroGravity(): boolean;
   toggleWireframe(): boolean;
   togglePaused(): boolean;
@@ -181,6 +190,157 @@ function ensureUv1(geometry: BufferGeometry): BufferGeometry {
   return geometry;
 }
 
+interface DrawerDesk {
+  group: Group;
+  drawerGroups: Group[];
+  pickLookup: Map<Mesh, number>;
+}
+
+function createDrawerDesk(pbr: PbrLibrary): DrawerDesk {
+  const desk = new Group();
+  desk.name = "xmas-drawer-desk";
+  desk.position.set(DESK_CENTER.x, 0, DESK_CENTER.z);
+  desk.rotation.y = DESK_CENTER.yaw;
+  const drawerGroups: Group[] = [];
+  const pickLookup = new Map<Mesh, number>();
+  const addBox = (
+    parent: Group,
+    name: string,
+    size: [number, number, number],
+    position: [number, number, number],
+    material: MeshStandardMaterial,
+  ): Mesh => {
+    const mesh = new Mesh(ensureUv1(new BoxGeometry(size[0], size[1], size[2])), material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    parent.add(mesh);
+    return mesh;
+  };
+  addBox(
+    desk,
+    "xmas-desk-top",
+    [1.24, 0.055, 0.64],
+    [0, 0.82, 0],
+    withPbr(new MeshStandardMaterial({ color: 0x5b3721, roughness: 0.62 }), pbr.walnut),
+  );
+  for (const side of [-1, 1]) {
+    addBox(
+      desk,
+      `xmas-desk-side-${side < 0 ? 0 : 1}`,
+      [0.055, 0.78, 0.6],
+      [side * 0.59, 0.42, 0],
+      withPbr(new MeshStandardMaterial({ color: 0x5b3721, roughness: 0.62 }), pbr.walnut),
+    );
+  }
+  addBox(
+    desk,
+    "xmas-desk-back",
+    [1.13, 0.72, 0.04],
+    [0, 0.46, -0.28],
+    withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.7 }), pbr.walnut),
+  );
+  addBox(
+    desk,
+    "xmas-desk-base",
+    [1.13, 0.04, 0.56],
+    [0, 0.05, 0],
+    withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.7 }), pbr.walnut),
+  );
+  const drawerYs = [0.67, 0.43, 0.19];
+  for (let index = 0; index < DRAWER_COUNT; index += 1) {
+    const group = new Group();
+    group.name = `xmas-drawer-group-${index}`;
+    group.position.set(0, drawerYs[index]!, 0);
+    const register = (mesh: Mesh) => {
+      pickLookup.set(mesh, index);
+      return mesh;
+    };
+    register(addBox(
+      group,
+      `xmas-drawer-face-${index}`,
+      [0.96, 0.195, 0.035],
+      [0, 0, 0.285],
+      withPbr(new MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.55 }), pbr.oak),
+    ));
+    register(addBox(
+      group,
+      `xmas-drawer-tray-${index}`,
+      [0.9, 0.15, 0.42],
+      [0, -0.02, 0.03],
+      withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.7 }), pbr.walnut),
+    ));
+    register(addBox(
+      group,
+      `xmas-drawer-handle-${index}`,
+      [0.2, 0.028, 0.03],
+      [0, 0, 0.322],
+      withPbr(new MeshStandardMaterial({ color: 0xd9a52c, roughness: 0.3 }), pbr.brass, 0xd9a52c),
+    ));
+    if (index === 0) {
+      const polaroid = register(addBox(
+        group,
+        "xmas-drawer-polaroid",
+        [0.22, 0.016, 0.26],
+        [0.05, 0.07, 0.02],
+        new MeshStandardMaterial({ color: 0xf3ead8, roughness: 0.55 }),
+      ));
+      polaroid.rotation.y = -0.18;
+      const photo = register(addBox(
+        group,
+        "xmas-drawer-polaroid-photo",
+        [0.17, 0.004, 0.18],
+        [0.05, 0.081, 0.01],
+        new MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.35 }),
+      ));
+      photo.rotation.y = polaroid.rotation.y;
+    } else if (index === 1) {
+      const cane = register(new Mesh(
+        ensureUv1(new CylinderGeometry(0.02, 0.02, 0.34, 10)),
+        new MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.35 }),
+      ));
+      cane.name = "xmas-drawer-candy-cane";
+      cane.position.set(0, 0.07, 0.03);
+      cane.rotation.z = Math.PI / 2;
+      group.add(cane);
+      for (const [stripeIndex, offset] of [-0.11, -0.02, 0.07].entries()) {
+        const stripe = register(new Mesh(
+          ensureUv1(new TorusGeometry(0.021, 0.007, 5, 10)),
+          new MeshStandardMaterial({ color: 0xc0392b, roughness: 0.4 }),
+        ));
+        stripe.name = `xmas-drawer-candy-stripe-${stripeIndex}`;
+        stripe.position.set(offset, 0.07, 0.03);
+        stripe.rotation.y = Math.PI / 2;
+        group.add(stripe);
+      }
+    } else {
+      register(addBox(
+        group,
+        "xmas-drawer-mini-gift",
+        [0.16, 0.14, 0.16],
+        [0, 0.06, 0.03],
+        withPbr(new MeshStandardMaterial({ color: 0xc0392b, roughness: 0.42 }), pbr.giftRed),
+      ));
+      register(addBox(
+        group,
+        "xmas-drawer-mini-ribbon-a",
+        [0.17, 0.145, 0.032],
+        [0, 0.06, 0.03],
+        new MeshStandardMaterial({ color: 0xd4a017, roughness: 0.35, metalness: 0.4 }),
+      ));
+      register(addBox(
+        group,
+        "xmas-drawer-mini-ribbon-b",
+        [0.032, 0.145, 0.17],
+        [0, 0.06, 0.03],
+        new MeshStandardMaterial({ color: 0xd4a017, roughness: 0.35, metalness: 0.4 }),
+      ));
+    }
+    desk.add(group);
+    drawerGroups.push(group);
+  }
+  return { group: desk, drawerGroups, pickLookup };
+}
+
 function buildWorld(pbr: PbrLibrary): {
   bodies: WasmReplayBody[];
   visuals: VisualEntry[];
@@ -188,6 +348,8 @@ function buildWorld(pbr: PbrLibrary): {
   treeGroup: Group;
   bellMeshes: Mesh[];
   lights: PointLight[];
+  drawerGroups: Group[];
+  drawerPickLookup: Map<Mesh, number>;
 } {
   const bodies: WasmReplayBody[] = [
     { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
@@ -444,13 +606,25 @@ function buildWorld(pbr: PbrLibrary): {
     throwFold.rotation.y = rotY;
     decorGroup.add(throwFold);
   }
+  // Three-layer damped drawer desk with polaroid, candy cane and mini gift inside.
+  const drawerDesk = createDrawerDesk(pbr);
+  decorGroup.add(drawerDesk.group);
   // Warm fairy lights.
   for (const [x, y, z, intensity, color] of [[-0.4, 2.65, 0.6, 16, 0xffc46b], [1.5, 1.7, 0.5, 10, 0xff9d4d], [-1.55, 2.7, -0.45, 8, 0xffdf8a]] as const) {
     const light = new PointLight(color, intensity, 7, 2);
     light.position.set(x, y, z);
     lights.push(light);
   }
-  return { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights };
+  return {
+    bodies,
+    visuals,
+    decorGroup,
+    treeGroup,
+    bellMeshes,
+    lights,
+    drawerGroups: drawerDesk.drawerGroups,
+    drawerPickLookup: drawerDesk.pickLookup,
+  };
 }
 
 const JINGLE_MELODY = [
@@ -499,7 +673,7 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights } = buildWorld(pbr.sets);
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup } = buildWorld(pbr.sets);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -527,6 +701,28 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let shakeRemaining = 0;
   let lastHit: string | null = null;
   let disposed = false;
+  const drawerTargets = Array.from({ length: DRAWER_COUNT }, () => 0);
+  const drawerPositions = Array.from({ length: DRAWER_COUNT }, () => 0);
+  const drawerVelocities = Array.from({ length: DRAWER_COUNT }, () => 0);
+  const toggleDrawer = (index: number): boolean => {
+    if (index < 0 || index >= DRAWER_COUNT) return false;
+    drawerTargets[index] = drawerTargets[index]! > 0.5 ? 0 : 1;
+    return drawerTargets[index] === 1;
+  };
+  const updateDrawers = (delta: number) => {
+    const step = Math.min(delta, 0.05);
+    for (let index = 0; index < DRAWER_COUNT; index += 1) {
+      const target = drawerTargets[index]!;
+      const displacement = target - drawerPositions[index]!;
+      drawerVelocities[index]! += (displacement * DRAWER_SPRING_STIFFNESS - drawerVelocities[index]! * DRAWER_SPRING_DAMPING) * step;
+      drawerPositions[index]! += drawerVelocities[index]! * step;
+      if (Math.abs(target - drawerPositions[index]!) < 0.0005 && Math.abs(drawerVelocities[index]!) < 0.001) {
+        drawerPositions[index] = target;
+        drawerVelocities[index] = 0;
+      }
+      drawerGroups[index]!.position.z = drawerPositions[index]! * DRAWER_OPEN_DISTANCE;
+    }
+  };
   const baseLightIntensities = lights.map((light) => light.intensity);
   let musicContext: AudioContext | null = null;
   let musicTimer: number | null = null;
@@ -565,6 +761,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       treeGroup.rotation.z = 0;
       for (const bell of bellMeshes) bell.rotation.z = 0;
     }
+    updateDrawers(delta);
     if (!resetting && !paused) {
       accumulator += delta;
       let stepped = 0;
@@ -607,6 +804,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         lightsOn,
         musicOn,
         bellsRung,
+        drawers: drawerTargets.map((target) => target > 0.5),
         materials: [...pbr.ids],
         lastHit,
       };
@@ -621,9 +819,19 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       );
       const raycaster = new Raycaster();
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(visuals.map((visual) => visual.mesh), false);
+      const pickTargets = [...visuals.map((visual) => visual.mesh), ...Array.from(drawerPickLookup.keys())];
+      const hits = raycaster.intersectObjects(pickTargets, false);
       const hit = hits[0];
       if (!hit) return null;
+      if (hit.object instanceof Mesh) {
+        const drawerIndex = drawerPickLookup.get(hit.object);
+        if (drawerIndex !== undefined) {
+          toggleDrawer(drawerIndex);
+          lastHit = `drawer-${drawerIndex}`;
+          playChime();
+          return lastHit;
+        }
+      }
       const visual = visuals.find((entry) => entry.mesh === hit.object);
       if (!visual) return null;
       const isGift = visual.index >= GIFT_START && visual.index < CANDY_START;
@@ -641,6 +849,10 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       });
       playChime();
       return label;
+    },
+    toggleDrawer(index) {
+      if (disposed || resetting) return false;
+      return toggleDrawer(index);
     },
     burst() {
       if (disposed || resetting) return;
@@ -786,6 +998,12 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         for (const bell of bellMeshes) bell.rotation.z = 0;
         lastHit = null;
         candiesHit.clear();
+        for (let index = 0; index < DRAWER_COUNT; index += 1) {
+          drawerTargets[index] = 0;
+          drawerPositions[index] = 0;
+          drawerVelocities[index] = 0;
+          drawerGroups[index]!.position.z = 0;
+        }
         accumulator = 0;
         applyStates(visuals, session.bodies());
       } finally {
