@@ -176,6 +176,7 @@
 - M13-D WASM 约束回放 + M12-E Spark 3DGS 图层 + MCP `physics_validate` + M13-E 圣诞物理演示：`@gloaminglegend/runtime/physics-wasm` 支持 distance（弹簧）/point/hinge（限位）/slider（限位）/6DOF（两端帧、限位、平移弹簧）约束命令并双跑校验确定性（runtime 78/78）；viewer 新增懒加载 SparkJS 2.4.0 高斯泼溅图层与 `three` 0.180.0 单实例去重（含 `three/webgpu`/`three/tsl` 别名，修复 WebGL2/WebGPU W07 截图差异至 0.45%）；MCP 新增只读 `physics_validate`（回放确定性 + 状态哈希/触发器事件）；新增 Merry Christmas 物理演示场景与两条确定性回放（Cli 74/74）。
 - 工作台 World Settings 新增后处理编辑（M11/M14 基础）：快照 world 携带 post（bloom/ao/dof/smaa/vignette/grain），setEnvironment 支持 post 补丁合并/置空清除并通过 SceneValidator 校验，DemoHost 对等实现且灯光预设保留 post；DetailsPanel 提供后处理启用/清除、Bloom 强度/阈值、AO 开关/强度、SMAA、Vignette、Grain 输入；Editor 46/46、工作台 Vitest 测试通过。
 - M15（部分）P-06 三层阻尼抽屉书桌：`?demo=christmas` 新增胡桃木抽屉书桌与三层可点击抽屉（拍立得/拐杖糖/迷你礼盒），点击抽屉面/把手/内容物或 `handle.toggleDrawer(index)` 切换开关，弹簧阻尼（刚度 160 / 阻尼 24）沿本地 +Z 滑动 0.26m；`window.__gloamingXmas` 新增 `drawers: boolean[]`，HUD 显示 `DRAWERS n/3` 与 `LAST drawer-N`，`R` 复位关闭；viewer E2E 扩展断言三层抽屉/内容物节点存在、点击 `xmas-drawer-face-1` 后 `lastHit=drawer-1`、`drawers[1]=true`、抽屉组阻尼位移 >0.2 且 `BURSTS` 不变（17.7s 本地通过）。
+- M15（部分）圣诞 demo 第一人称环视：`?demo=christmas` 支持右键按住原地球面环视（捕获指针阻止 OrbitControls 平移与浏览器菜单，俯仰限 ±1.15 rad、保持半径/fov）、`F` 进入/退出 Pointer Lock 并以 `movementX/movementY` 环视、`Esc` 锁定时退出锁定否则暂停步进；暖光开关由 `F` 迁移到 `L`；HUD 与 `window.__gloamingXmas` 暴露 `POINTER LOCK` / `pointerLocked`；viewer E2E 增加右键拖拽位移断言与 `F`/`Esc` 指针锁定流程并通过（本机首测 16.5s）。
 
 ### Fixed
 
