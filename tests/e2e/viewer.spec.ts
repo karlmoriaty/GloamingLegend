@@ -832,6 +832,86 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean } };
     return host.__gloamingXmas?.musicOn;
   })).toBe(false);
+
+  // P-12 produced director moves: one click switches aspect and plays a baked 10s five-key move.
+  const xmasPoseError = (
+    pose: { position: number[]; target: number[] },
+    expected: { position: number[]; target: number[] },
+  ) => Math.hypot(
+    pose.position[0]! - expected.position[0]!,
+    pose.position[1]! - expected.position[1]!,
+    pose.position[2]! - expected.position[2]!,
+    pose.target[0]! - expected.target[0]!,
+    pose.target[1]! - expected.target[1]!,
+    pose.target[2]! - expected.target[2]!,
+  );
+  const seekTimelineTo = async (value: number) => {
+    await page.getByTestId("timeline-seek").evaluate((element, target) => {
+      const input = element as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, String(target));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  };
+  await page.getByTestId("director-move-16x9").click();
+  await expect(page.getByTestId("viewport-shell")).toHaveAttribute("data-aspect", "16:9");
+  await expect(page.getByTestId("timeline-preset")).toHaveValue("christmas-16x9");
+  await expect(page.getByTestId("director-move-16x9")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("5");
+  await expect(page.getByTestId("timeline-toggle")).toHaveText("PAUSE MOVE");
+  await page.waitForFunction(() => {
+    const host = document.querySelector("[data-testid='scene-canvas']");
+    if (!host) return false;
+    const rect = host.getBoundingClientRect();
+    return rect.height > 0 && Math.abs(rect.width / rect.height - 16 / 9) < 0.05;
+  });
+  await page.waitForFunction(() => Number.parseFloat(document.querySelector("[data-testid='timeline-time']")?.textContent ?? "0") > 0.2);
+  const wideMovePose = (await readXmasPose())!;
+  expect(Math.hypot(
+    wideMovePose.position[0]! - 0.6,
+    wideMovePose.position[1]! - 1.9,
+    wideMovePose.position[2]! - 4.15,
+  )).toBeGreaterThan(0.02);
+  await page.getByTestId("timeline-stop").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await expect(page.getByTestId("timeline-toggle")).toHaveText("PLAY MOVE");
+  const wideStartPose = (await readXmasPose())!;
+  expect(Math.hypot(
+    wideStartPose.position[0]! - 0.6,
+    wideStartPose.position[1]! - 1.9,
+    wideStartPose.position[2]! - 4.15,
+  )).toBeLessThan(0.02);
+  await expect(page.getByTestId("timeline-seek")).toHaveAttribute("max", "10");
+  await seekTimelineTo(10);
+  await expect(page.getByTestId("timeline-time")).toHaveText("10.00s");
+  expect(xmasPoseError((await readXmasPose())!, { position: [2.15, 1.4, 3.05], target: [0.7, 1.1, -0.1] })).toBeLessThan(0.02);
+
+  await page.getByTestId("director-move-9x16").click();
+  await expect(page.getByTestId("viewport-shell")).toHaveAttribute("data-aspect", "9:16");
+  await expect(page.getByTestId("timeline-preset")).toHaveValue("christmas-9x16");
+  await expect(page.getByTestId("director-move-9x16")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("5");
+  await expect(page.getByTestId("timeline-toggle")).toHaveText("PAUSE MOVE");
+  await page.waitForFunction(() => {
+    const host = document.querySelector("[data-testid='scene-canvas']");
+    if (!host) return false;
+    const rect = host.getBoundingClientRect();
+    return rect.height > 0 && Math.abs(rect.width / rect.height - 9 / 16) < 0.05;
+  });
+  await page.waitForFunction(() => Number.parseFloat(document.querySelector("[data-testid='timeline-time']")?.textContent ?? "0") > 0.2);
+  await page.getByTestId("timeline-stop").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  const tallStartPose = (await readXmasPose())!;
+  expect(Math.hypot(
+    tallStartPose.position[0]! - 0.55,
+    tallStartPose.position[1]! - 1.05,
+    tallStartPose.position[2]! - 4.05,
+  )).toBeLessThan(0.02);
+  await seekTimelineTo(10);
+  await expect(page.getByTestId("timeline-time")).toHaveText("10.00s");
+  expect(xmasPoseError((await readXmasPose())!, { position: [-0.5, 2.2, 3.6], target: [-1.5, 2.05, -0.45] })).toBeLessThan(0.02);
+  await page.getByTestId("timeline-stop").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });

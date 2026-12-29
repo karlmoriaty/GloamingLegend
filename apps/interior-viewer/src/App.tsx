@@ -12,6 +12,7 @@ import {
   buildColorLutCube,
   CameraTimeline,
   CINEMATIC_FX_PRESET_IDS,
+  christmasDirectorMove,
   COLOR_LUT_SIZE,
   craneCameraTimeline,
   createExperience,
@@ -80,13 +81,15 @@ interface ClipInfo {
 const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
-type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up";
+type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up" | "christmas-16x9" | "christmas-9x16";
 type TimelinePresetValue = TimelinePresetId | "custom";
-const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string }> = [
+const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string; demoOnly?: boolean; aspect?: AspectOption; buttonLabel?: string }> = [
   { id: "orbit-cw", label: "Orbit +60° · 6s" },
   { id: "orbit-ccw", label: "Orbit -60° · 6s" },
   { id: "dolly-in", label: "Dolly in · 6s" },
   { id: "crane-up", label: "Crane up · 6s" },
+  { id: "christmas-16x9", label: "Xmas 16:9 · 10s", demoOnly: true, aspect: "16:9", buttonLabel: "XMAS 16:9 MOVE" },
+  { id: "christmas-9x16", label: "Xmas 9:16 · 10s", demoOnly: true, aspect: "9:16", buttonLabel: "XMAS 9:16 MOVE" },
 ];
 
 function toCameraPose(sample: CameraTimelineSample): CameraPose {
@@ -103,6 +106,10 @@ function buildTimelineKeyframes(pose: CameraPose, preset: TimelinePresetId) {
       return dollyCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, amount: 0.35 });
     case "crane-up":
       return craneCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, rise: 0.8 });
+    case "christmas-16x9":
+      return christmasDirectorMove("christmas-16x9").keyframes;
+    case "christmas-9x16":
+      return christmasDirectorMove("christmas-9x16").keyframes;
     case "orbit-cw":
     default:
       return orbitCameraTimeline(pose, { duration: TIMELINE_DURATION_SECONDS, sweepDegrees: TIMELINE_SWEEP_DEGREES, keyframes: TIMELINE_KEYFRAMES });
@@ -911,6 +918,8 @@ export function App() {
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
     setTimelinePreset(next);
+    const presetMeta = TIMELINE_PRESETS.find((preset) => preset.id === next);
+    if (presetMeta?.aspect) setAspect(presetMeta.aspect);
     const instance = experience.current;
     const anchor = timelineAnchorRef.current;
     cancelTimelineFrame();
@@ -925,6 +934,10 @@ export function App() {
     setTimelineTime(0);
     setTimelineNote(null);
     applyTimelineSample(nextTimeline.sample());
+  };
+  const startDirectorMove = (next: "christmas-16x9" | "christmas-9x16") => {
+    selectTimelinePreset(next);
+    playTimeline();
   };
   const exportTimeline = () => {
     const timeline = timelineRef.current;
@@ -1959,11 +1972,28 @@ export function App() {
             }}
             aria-label="Camera move preset"
           >
-            {TIMELINE_PRESETS.map((preset) => (
+            {TIMELINE_PRESETS.filter((preset) => !preset.demoOnly || demoMode).map((preset) => (
               <option key={preset.id} value={preset.id}>{preset.label}</option>
             ))}
             <option value="custom" disabled>Imported move</option>
           </select>
+          {demoMode && (
+            <div className="director-transport" data-testid="director-moves">
+              {TIMELINE_PRESETS.filter((preset) => preset.demoOnly).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="tool-button"
+                  data-testid={`director-move-${preset.id.replace("christmas-", "")}`}
+                  aria-pressed={timelinePreset === preset.id}
+                  disabled={!ready}
+                  onClick={() => startDirectorMove(preset.id as "christmas-16x9" | "christmas-9x16")}
+                >
+                  {preset.buttonLabel}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="director-transport">
             <button
               type="button"

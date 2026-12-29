@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   CameraTimeline,
   cameraTimelineDuration,
+  christmasDirectorMove,
+  christmasDirectorMoves,
   craneCameraTimeline,
   dollyCameraTimeline,
   moveCameraKeyframeTime,
@@ -303,6 +305,51 @@ describe("camera keyframe pose editing", () => {
     expect(() => setCameraKeyframePose(source, 3, { position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
     expect(() => setCameraKeyframePose(source, Number.NaN, { position: [1, 1, 5], target: [0, 0, 0] })).toThrow(/time must be finite/);
     expect(() => setCameraKeyframePose(source, 3, { position: [1, 1, 5], target: [0, 0, 0] }, -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("Christmas director moves", () => {
+  it("produces fresh 10s five-key moves for 16:9 and 9:16 with distinct framing", () => {
+    const moves = christmasDirectorMoves();
+    expect(moves.map((move) => [move.id, move.aspect, move.duration, move.keyframes.length])).toEqual([
+      ["christmas-16x9", "16:9", 10, 5],
+      ["christmas-9x16", "9:16", 10, 5],
+    ]);
+    for (const move of moves) {
+      expect(move.loop).toBe(true);
+      expect(move.keyframes.map((frame) => frame.time)).toEqual([0, 2.5, 5, 7.5, 10]);
+      expect(cameraTimelineDuration(move.keyframes)).toBe(10);
+      expect(move.keyframes.every((frame) => frame.easing === "ease-in-out" || frame.easing === "ease-out")).toBe(true);
+      for (const frame of move.keyframes) {
+        validateCameraPose(frame, `${move.id}@${frame.time}`);
+        expect(Math.abs(frame.position[0])).toBeLessThan(4.2);
+        expect(Math.abs(frame.position[2])).toBeLessThan(4.2);
+        expect(frame.position[1]).toBeGreaterThan(0.5);
+      }
+      const sampled = sampleCameraTimeline(move.keyframes, 5);
+      expect(sampled.position).toEqual(move.keyframes[2]!.position);
+      expect(sampled.fov).toBe(move.keyframes[2]!.fov);
+      const parsed = parseCameraTimelineDocument(serializeCameraTimeline(move.keyframes, { loop: move.loop }));
+      expect(parsed.loop).toBe(true);
+      expect(parsed.keyframes).toEqual(move.keyframes);
+    }
+    const wide = moves[0]!;
+    const tall = moves[1]!;
+    expect(wide.keyframes[0]!.fov).toBeGreaterThan(wide.keyframes[4]!.fov ?? 0);
+    expect(tall.keyframes[0]!.fov).toBeGreaterThan(tall.keyframes[4]!.fov ?? 0);
+    expect(tall.keyframes[0]!.position[1]).toBeLessThan(wide.keyframes[0]!.position[1]);
+    expect(tall.keyframes[4]!.position[1]).toBeGreaterThan(tall.keyframes[0]!.position[1]);
+    expect(tall.keyframes[0]!.target[0]).toBeLessThan(wide.keyframes[0]!.target[0]);
+  });
+
+  it("returns defensive copies and rejects unknown move ids", () => {
+    const first = christmasDirectorMove("christmas-16x9");
+    first.keyframes[0]!.position[0] = 99;
+    first.keyframes[0]!.fov = 99;
+    const second = christmasDirectorMove("christmas-16x9");
+    expect(second.keyframes[0]!.position[0]).toBe(0.6);
+    expect(second.keyframes[0]!.fov).toBe(46);
+    expect(() => christmasDirectorMove("christmas-1x1" as never)).toThrow(/Unknown Christmas director move/);
   });
 });
 

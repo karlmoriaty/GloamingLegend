@@ -313,6 +313,69 @@ export function craneCameraTimeline(start: CameraPose, options: CraneCameraTimel
   return frames;
 }
 
+export type DirectorCameraAspect = "16:9" | "9:16";
+export type ChristmasDirectorMoveId = "christmas-16x9" | "christmas-9x16";
+
+export interface DirectorCameraMove {
+  id: ChristmasDirectorMoveId;
+  aspect: DirectorCameraAspect;
+  label: string;
+  duration: number;
+  loop: boolean;
+  keyframes: CameraKeyframe[];
+}
+
+export const CHRISTMAS_DIRECTOR_MOVE_IDS: ChristmasDirectorMoveId[] = ["christmas-16x9", "christmas-9x16"];
+
+const CHRISTMAS_DIRECTOR_MOVE_SOURCE: Record<ChristmasDirectorMoveId, {
+  aspect: DirectorCameraAspect;
+  label: string;
+  frames: CameraKeyframe[];
+}> = {
+  "christmas-16x9": {
+    aspect: "16:9",
+    label: "Xmas 16:9 · 10s",
+    frames: [
+      { time: 0, position: [0.6, 1.9, 4.15], target: [-0.35, 1.35, -0.35], fov: 46, easing: "ease-in-out" },
+      { time: 2.5, position: [0.15, 1.78, 3.9], target: [-0.55, 1.35, -0.4], fov: 44, easing: "ease-in-out" },
+      { time: 5, position: [0.95, 1.6, 3.6], target: [-0.15, 1.25, -0.35], fov: 42, easing: "ease-in-out" },
+      { time: 7.5, position: [1.65, 1.48, 3.35], target: [0.35, 1.15, -0.25], fov: 42, easing: "ease-in-out" },
+      { time: 10, position: [2.15, 1.4, 3.05], target: [0.7, 1.1, -0.1], fov: 40, easing: "ease-out" },
+    ],
+  },
+  "christmas-9x16": {
+    aspect: "9:16",
+    label: "Xmas 9:16 · 10s",
+    frames: [
+      { time: 0, position: [0.55, 1.05, 4.05], target: [-1.1, 1.05, -0.4], fov: 52, easing: "ease-in-out" },
+      { time: 2.5, position: [0.25, 1.35, 3.85], target: [-1.25, 1.35, -0.4], fov: 50, easing: "ease-in-out" },
+      { time: 5, position: [-0.1, 1.75, 3.7], target: [-1.4, 1.6, -0.45], fov: 48, easing: "ease-in-out" },
+      { time: 7.5, position: [-0.38, 2.05, 3.62], target: [-1.45, 1.9, -0.45], fov: 46, easing: "ease-in-out" },
+      { time: 10, position: [-0.5, 2.2, 3.6], target: [-1.5, 2.05, -0.45], fov: 44, easing: "ease-out" },
+    ],
+  },
+};
+
+/** Returns a fresh copy of one of the two produced Merry Christmas camera moves (16:9 wide reveal, 9:16 tree rise). */
+export function christmasDirectorMove(id: ChristmasDirectorMoveId): DirectorCameraMove {
+  const source = CHRISTMAS_DIRECTOR_MOVE_SOURCE[id];
+  if (!source) throw new Error(`Unknown Christmas director move: ${String(id)}.`);
+  const keyframes = normalizeKeyframes(source.frames);
+  return {
+    id,
+    aspect: source.aspect,
+    label: source.label,
+    duration: keyframes[keyframes.length - 1]!.time,
+    loop: true,
+    keyframes,
+  };
+}
+
+/** Both produced Merry Christmas moves in display order (16:9, then 9:16). */
+export function christmasDirectorMoves(): DirectorCameraMove[] {
+  return CHRISTMAS_DIRECTOR_MOVE_IDS.map(christmasDirectorMove);
+}
+
 /**
  * Replaces the keyframe at `time` (within the tolerance) or inserts a new keyframe there, keeping the remaining
  * keyframes sorted by time. Returns a new array; the input is never mutated.
