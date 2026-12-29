@@ -179,6 +179,7 @@
 - M15（部分）圣诞 demo 第一人称环视：`?demo=christmas` 支持右键按住原地球面环视（捕获指针阻止 OrbitControls 平移与浏览器菜单，俯仰限 ±1.15 rad、保持半径/fov）、`F` 进入/退出 Pointer Lock 并以 `movementX/movementY` 环视、`Esc` 锁定时退出锁定否则暂停步进；暖光开关由 `F` 迁移到 `L`；HUD 与 `window.__gloamingXmas` 暴露 `POINTER LOCK` / `pointerLocked`；viewer E2E 增加右键拖拽位移断言与 `F`/`Esc` 指针锁定流程并通过（本机首测 16.5s）。
 - M15（部分）圣诞 demo 深空环境与穿窗飞行：`?demo=christmas` 新增自研程序化窗景（`xmas-space-stars` 1600 星点、带海洋/大陆/极冠 CanvasTexture 与自发光的地球 `xmas-space-earth`、透明云层 `xmas-space-clouds`、环形山月球 `xmas-space-moon`，逐帧自转，释放时回收 Points 几何/材质/纹理）；`V` 触发 1.6s 过渡 + 10s 360° 舱外环绕飞行并缓动返回原机位，飞行期间暂停 WASD/环视/蹲伏，HUD 显示 `SPACE FLIGHT` 且 `window.__gloamingXmas.spaceFlight` 暴露状态；viewer E2E 增加窗景对象/贴图/星点数量与 `V` 进出机位断言并通过（本机 16.7s）。
 - M15（部分）圣诞 demo 工程点云：`E` 线框模式开启时从 `gloaming-xmas-root` 下全部 Mesh 顶点按步长 3 采样并应用世界矩阵生成 `xmas-point-cloud` Points 叠加层（按高度渐变青蓝/暖色，透明无深度写入），关闭时隐藏、再次开启复用几何；viewer E2E 断言开关时点云类型/可见性/顶点数 >300 并通过（本机 17.9s）。
+- M15（部分）圣诞 demo 床铺褶皱与明信片：`?demo=christmas` 新增 `xmas-bed` 床铺区（胡桃木床架/床头板/4 条床腿、亚麻床垫/枕头、正弦+Gaussian 凹陷位移的 16×20 段针织褶皱毯 `xmas-bed-blanket`）；可点击床角 `xmas-bed-flap` 绕铰链阻尼抬升 1.15 rad 露出 CanvasTexture 明信片 `xmas-postcard`，HUD 显示 `POSTCARD` 且 `postcardRevealed` 暴露，复位闭合；`pickAndBurst` 拾取前刷新世界矩阵并在命中床角时只切换不增加 `BURSTS`；viewer E2E 断言床铺构件/毯面顶点数、暂停下点击床角抬升/明信片与 HUD 并通过（本机 15.6s）。
 
 ### Fixed
 
