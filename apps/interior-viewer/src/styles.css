@@ -291,7 +291,19 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   margin: 4px 0 6px;
   border: 1px solid var(--line);
   background: linear-gradient(90deg, rgba(233, 229, 218, 0.07), rgba(233, 229, 218, 0.02));
+  cursor: crosshair;
   touch-action: none;
+  user-select: none;
+}
+
+.timeline-marquee {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--amber-bright);
+  border-right: 1px solid var(--amber-bright);
+  background: rgba(217, 163, 93, 0.18);
+  pointer-events: none;
 }
 
 .timeline-playhead {

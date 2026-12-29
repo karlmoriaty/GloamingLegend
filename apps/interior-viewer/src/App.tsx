@@ -302,6 +302,7 @@ export function App() {
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineMarks, setTimelineMarks] = useState<Array<{ time: number; easing: CameraEasing }>>([]);
   const [selectedKeyTimes, setSelectedKeyTimes] = useState<number[]>([]);
+  const [keyMarquee, setKeyMarquee] = useState<{ left: number; width: number } | null>(null);
   const [showTimelinePath, setShowTimelinePath] = useState(false);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
@@ -313,6 +314,12 @@ export function App() {
   const timelineRaf = useRef<number | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const keyDragRef = useRef<{ pointerId: number; time: number; moved: boolean } | null>(null);
+  const keyMarqueeRef = useRef<{
+    pointerId: number;
+    startTime: number;
+    currentTime: number;
+    baseSelection: number[];
+  } | null>(null);
   const timelinePathRef = useRef<TimelinePathHandle | null>(null);
   const selectedKeyTimesRef = useRef<number[]>([]);
   selectedKeyTimesRef.current = selectedKeyTimes;
@@ -395,7 +402,9 @@ export function App() {
     setTimelineKeyCount(TIMELINE_KEYFRAMES);
     setTimelineMarks([]);
     setSelectedKeyTimes([]);
+    setKeyMarquee(null);
     keyDragRef.current = null;
+    keyMarqueeRef.current = null;
     setTimelineNote(null);
     setTimelineEasing("ease-in-out");
     setNewKeyTime("0");
@@ -1345,6 +1354,81 @@ export function App() {
     const next = !showTimelinePath;
     setShowTimelinePath(next);
     setTimelineNote(next ? "3D PATH ON" : "3D PATH OFF");
+  };
+  const applyMarqueeSelection = (startTime: number, endTime: number, baseSelection: number[]): number[] => {
+    const timeline = timelineRef.current;
+    if (!timeline) return baseSelection;
+    const low = Math.min(startTime, endTime);
+    const high = Math.max(startTime, endTime);
+    const matched = timeline.keyframes
+      .filter((frame) => frame.time >= low - 0.02 && frame.time <= high + 0.02)
+      .map((frame) => frame.time);
+    const next = [...new Set([...baseSelection, ...matched])].sort((left, right) => left - right);
+    setSelectedKeyTimes(next);
+    return next;
+  };
+  const beginTimelineMarquee = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!ready || keyDragRef.current || keyMarqueeRef.current) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (event.target !== event.currentTarget) return;
+    const track = timelineTrackRef.current;
+    const timeline = timelineRef.current;
+    if (!track || !timeline || timeline.duration <= 0) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const startTime = ratio * timeline.duration;
+    const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+    keyMarqueeRef.current = {
+      pointerId: event.pointerId,
+      startTime,
+      currentTime: startTime,
+      baseSelection: additive ? [...selectedKeyTimesRef.current] : [],
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events may not support pointer capture.
+    }
+    cancelTimelineFrame();
+    timeline.pause();
+    setTimelinePlaying(false);
+    setKeyMarquee({ left: ratio * 100, width: 0 });
+  };
+  const moveTimelineMarquee = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const marquee = keyMarqueeRef.current;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    const track = timelineTrackRef.current;
+    const timeline = timelineRef.current;
+    if (!track || !timeline || timeline.duration <= 0) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const startRatio = Math.max(0, Math.min(1, marquee.startTime / timeline.duration));
+    marquee.currentTime = ratio * timeline.duration;
+    setKeyMarquee({ left: Math.min(startRatio, ratio) * 100, width: Math.abs(ratio - startRatio) * 100 });
+    applyMarqueeSelection(marquee.startTime, marquee.currentTime, marquee.baseSelection);
+  };
+  const endTimelineMarquee = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const marquee = keyMarqueeRef.current;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    keyMarqueeRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture may already be released.
+    }
+    setKeyMarquee(null);
+    const next = applyMarqueeSelection(marquee.startTime, marquee.currentTime, marquee.baseSelection);
+    setTimelineNote(`MARQUEE · ${next.length} SEL`);
+  };
+  const cancelTimelineMarquee = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const marquee = keyMarqueeRef.current;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    keyMarqueeRef.current = null;
+    setKeyMarquee(null);
   };
   const beginKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
     if (!ready || keyDragRef.current) return;
@@ -2340,12 +2424,30 @@ export function App() {
             onChange={(event) => seekTimeline(Number(event.target.value))}
             aria-label="Camera move time"
           />
-          <div className="timeline-track" data-testid="timeline-track" ref={timelineTrackRef} role="group" aria-label="Camera keyframe track">
+          <div
+            className="timeline-track"
+            data-testid="timeline-track"
+            ref={timelineTrackRef}
+            role="group"
+            aria-label="Camera keyframe track"
+            onPointerDown={beginTimelineMarquee}
+            onPointerMove={moveTimelineMarquee}
+            onPointerUp={endTimelineMarquee}
+            onPointerCancel={cancelTimelineMarquee}
+          >
             <span
               className="timeline-playhead"
               style={{ left: `${timelineDuration > 0 ? Math.min(100, Math.max(0, (timelineTime / timelineDuration) * 100)) : 0}%` }}
               aria-hidden="true"
             />
+            {keyMarquee ? (
+              <span
+                className="timeline-marquee"
+                data-testid="timeline-marquee"
+                style={{ left: `${keyMarquee.left}%`, width: `${keyMarquee.width}%` }}
+                aria-hidden="true"
+              />
+            ) : null}
             {timelineMarks.map((mark, index) => (
               <button
                 key={index}
