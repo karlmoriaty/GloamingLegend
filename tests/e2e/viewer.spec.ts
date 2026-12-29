@@ -1020,11 +1020,25 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return host.__gloamingXmas?.bellsRung;
   })).toBe(2);
   await page.keyboard.press("m");
-  await expect(stats).toContainText("MUSIC");
+  await expect(stats).toContainText("MUSIC Jingle Bells");
   expect(await page.evaluate(() => {
-    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean } };
-    return host.__gloamingXmas?.musicOn;
-  })).toBe(true);
+    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean; musicTrack?: number; musicTrackName?: string } };
+    return [host.__gloamingXmas?.musicOn, host.__gloamingXmas?.musicTrack, host.__gloamingXmas?.musicTrackName];
+  })).toEqual([true, 0, "Jingle Bells"]);
+  await page.keyboard.press("n");
+  await expect(stats).toContainText("MUSIC Silent Night");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean; musicTrack?: number } };
+    return [host.__gloamingXmas?.musicOn, host.__gloamingXmas?.musicTrack];
+  })).toEqual([true, 1]);
+  await page.keyboard.press("n");
+  await expect(stats).toContainText("MUSIC Deck the Halls");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { musicOn?: boolean; musicTrack?: number } };
+    return [host.__gloamingXmas?.musicOn, host.__gloamingXmas?.musicTrack];
+  })).toEqual([true, 2]);
+  await page.keyboard.press("n");
+  await expect(stats).toContainText("MUSIC Jingle Bells");
   await page.keyboard.press("m");
   await expect(stats).not.toContainText("MUSIC");
   expect(await page.evaluate(() => {

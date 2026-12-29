@@ -79,6 +79,10 @@ export interface ChristmasDemoSnapshot {
   paused: boolean;
   lightsOn: boolean;
   musicOn: boolean;
+  /** Zero-based index of the selected procedural music track. */
+  musicTrack: number;
+  /** Display name of the selected procedural music track. */
+  musicTrackName: string;
   bellsRung: number;
   /** Open/closed target state of the three desk drawers, top to bottom. */
   drawers: boolean[];
@@ -108,6 +112,8 @@ export interface ChristmasDemoHandle {
   togglePaused(): boolean;
   toggleLights(): boolean;
   toggleMusic(): boolean;
+  /** Selects the next procedural music track, restarting it when music is playing; returns the new index. */
+  cycleMusicTrack(): number;
   /** Shakes the tree/bells for 0.9s and gently jolts gifts/candies; returns the total bell-ring count. */
   shakeTree(): number;
   /** Lifts/lowers the bed blanket corner to reveal/hide the postcard; returns the new revealed state. */
@@ -1296,12 +1302,103 @@ function buildWorld(pbr: PbrLibrary): {
   };
 }
 
-const JINGLE_MELODY = [
-  659.25, 659.25, 659.25, 0,
-  659.25, 659.25, 659.25, 0,
-  659.25, 783.99, 523.25, 587.25,
-  659.25, 0, 0, 0,
-] as const;
+interface MusicTrack {
+  name: string;
+  stepMs: number;
+  melody: readonly number[];
+  bass: readonly number[];
+  harmony: readonly number[];
+}
+
+const MUSIC_TRACKS: readonly MusicTrack[] = [
+  {
+    name: "Jingle Bells",
+    stepMs: 240,
+    melody: [
+      659.25, 659.25, 659.25, 0,
+      659.25, 659.25, 659.25, 0,
+      659.25, 783.99, 523.25, 587.25,
+      659.25, 0, 0, 0,
+    ],
+    bass: [
+      130.81, 0, 0, 0,
+      130.81, 0, 0, 0,
+      174.61, 0, 0, 0,
+      196, 0, 0, 0,
+    ],
+    harmony: [
+      523.25, 0, 0, 0,
+      523.25, 0, 0, 0,
+      392, 0, 0, 0,
+      440, 0, 0, 0,
+    ],
+  },
+  {
+    name: "Silent Night",
+    stepMs: 300,
+    melody: [
+      392, 440, 392, 329.63, 392, 440, 392, 329.63,
+      587.33, 587.33, 493.88, 0, 523.25, 523.25, 392, 0,
+      392, 392, 493.88, 440, 392, 440, 392, 329.63,
+      392, 440, 392, 329.63, 523.25, 493.88, 440, 392,
+    ],
+    bass: [
+      130.81, 0, 0, 0, 130.81, 0, 0, 0,
+      98, 0, 0, 0, 98, 0, 0, 0,
+      130.81, 0, 0, 0, 130.81, 0, 0, 0,
+      98, 0, 0, 0, 130.81, 0, 0, 0,
+    ],
+    harmony: [
+      261.63, 0, 0, 0, 261.63, 0, 0, 0,
+      196, 0, 0, 0, 196, 0, 0, 0,
+      261.63, 0, 0, 0, 261.63, 0, 0, 0,
+      196, 0, 0, 0, 261.63, 0, 0, 0,
+    ],
+  },
+  {
+    name: "Deck the Halls",
+    stepMs: 320,
+    melody: [
+      587.33, 587.33, 587.33, 440, 523.25, 523.25, 523.25, 392,
+      587.33, 587.33, 587.33, 440, 523.25, 523.25, 523.25, 392,
+      440, 493.88, 523.25, 587.33, 523.25, 493.88, 440, 392,
+      440, 493.88, 523.25, 587.33, 523.25, 493.88, 440, 0,
+    ],
+    bass: [
+      196, 0, 0, 0, 196, 0, 0, 0,
+      146.83, 0, 0, 0, 146.83, 0, 0, 0,
+      196, 0, 0, 0, 196, 0, 0, 0,
+      146.83, 0, 0, 0, 196, 0, 0, 0,
+    ],
+    harmony: [
+      293.66, 0, 0, 0, 293.66, 0, 0, 0,
+      220, 0, 0, 0, 220, 0, 0, 0,
+      293.66, 0, 0, 0, 293.66, 0, 0, 0,
+      220, 0, 0, 0, 293.66, 0, 0, 0,
+    ],
+  },
+];
+
+function scheduleVoice(
+  context: AudioContext,
+  frequency: number,
+  type: OscillatorType,
+  peak: number,
+  at: number,
+  decay: number,
+): void {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(peak, at + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(at);
+  oscillator.stop(at + decay + 0.02);
+}
 
 function playChime(): void {
   try {
@@ -1367,6 +1464,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let paused = false;
   let lightsOn = true;
   let musicOn = false;
+  let musicTrackIndex = 0;
   let bellsRung = 0;
   let shakeRemaining = 0;
   let postcardRevealed = false;
@@ -1407,6 +1505,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let musicContext: AudioContext | null = null;
   let musicTimer: number | null = null;
   let musicStep = 0;
+  const currentMusicTrack = (): MusicTrack => MUSIC_TRACKS[musicTrackIndex % MUSIC_TRACKS.length]!;
   const stopMusic = () => {
     musicOn = false;
     if (musicTimer !== null) {
@@ -1418,6 +1517,33 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       musicContext = null;
       void context.close().catch(() => undefined);
     }
+  };
+  const tickMusic = () => {
+    const context = musicContext;
+    if (!context) return;
+    const track = currentMusicTrack();
+    const step = musicStep;
+    musicStep += 1;
+    try {
+      const at = context.currentTime;
+      const melody = track.melody[step % track.melody.length] ?? 0;
+      if (melody > 0) scheduleVoice(context, melody, "triangle", 0.045, at, 0.24);
+      const bass = track.bass[step % track.bass.length] ?? 0;
+      if (bass > 0) scheduleVoice(context, bass, "sine", 0.055, at, 0.7);
+      const harmony = track.harmony[step % track.harmony.length] ?? 0;
+      if (harmony > 0) scheduleVoice(context, harmony, "sine", 0.022, at, 0.32);
+    } catch {
+      // Optional audio enhancement; keep stepping silently on failure.
+    }
+  };
+  const startMusicTimer = () => {
+    if (musicTimer !== null) {
+      window.clearInterval(musicTimer);
+      musicTimer = null;
+    }
+    musicStep = 0;
+    tickMusic();
+    musicTimer = window.setInterval(tickMusic, currentMusicTrack().stepMs);
   };
   let vinylContext: AudioContext | null = null;
   let vinylSource: AudioBufferSourceNode | null = null;
@@ -1582,6 +1708,8 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         paused,
         lightsOn,
         musicOn,
+        musicTrack: musicTrackIndex,
+        musicTrackName: currentMusicTrack().name,
         bellsRung,
         drawers: drawerTargets.map((target) => target > 0.5),
         postcardRevealed,
@@ -1732,37 +1860,18 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         if (context.state === "suspended") void context.resume().catch(() => undefined);
         musicContext = context;
         musicOn = true;
-        musicStep = 0;
-        const tick = () => {
-          const ctx = musicContext;
-          if (!ctx) return;
-          const note = JINGLE_MELODY[musicStep % JINGLE_MELODY.length] ?? 0;
-          musicStep += 1;
-          if (note <= 0) return;
-          try {
-            const at = ctx.currentTime;
-            const oscillator = ctx.createOscillator();
-            const gain = ctx.createGain();
-            oscillator.type = "triangle";
-            oscillator.frequency.value = note;
-            gain.gain.setValueAtTime(0.0001, at);
-            gain.gain.exponentialRampToValueAtTime(0.045, at + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
-            oscillator.connect(gain);
-            gain.connect(ctx.destination);
-            oscillator.start(at);
-            oscillator.stop(at + 0.26);
-          } catch {
-            // Optional audio enhancement; keep stepping silently on failure.
-          }
-        };
-        tick();
-        musicTimer = window.setInterval(tick, 240);
+        startMusicTimer();
       } catch {
         musicOn = false;
         musicContext = null;
       }
       return musicOn;
+    },
+    cycleMusicTrack() {
+      if (disposed) return musicTrackIndex;
+      musicTrackIndex = (musicTrackIndex + 1) % MUSIC_TRACKS.length;
+      if (musicOn) startMusicTimer();
+      return musicTrackIndex;
     },
     shakeTree() {
       if (disposed || resetting) return bellsRung;
