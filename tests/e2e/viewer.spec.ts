@@ -441,6 +441,31 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return ["xmas-desk-top", "xmas-drawer-face-0", "xmas-drawer-face-1", "xmas-drawer-face-2", "xmas-drawer-polaroid", "xmas-drawer-candy-cane", "xmas-drawer-mini-gift"]
       .every((name) => Boolean(scene?.getObjectByName(name)));
   })).toBe(true);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            type?: string;
+            material?: { map?: unknown };
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const earth = scene?.getObjectByName("xmas-space-earth");
+    const moon = scene?.getObjectByName("xmas-space-moon");
+    const clouds = scene?.getObjectByName("xmas-space-clouds");
+    const stars = scene?.getObjectByName("xmas-space-stars");
+    return {
+      earth: Boolean(earth?.material?.map) && earth?.type === "Mesh",
+      moon: Boolean(moon?.material?.map) && moon?.type === "Mesh",
+      clouds: Boolean(clouds?.material?.map) && clouds?.type === "Mesh",
+      stars: stars?.type === "Points",
+      starCount: stars?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  })).toEqual({ earth: true, moon: true, clouds: true, stars: true, starCount: 1600 });
   await page.waitForFunction(() => {
     const host = window as unknown as { __gloamingXmas?: { status?: string; stepIndex?: number; candiesHit?: number } };
     return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
@@ -598,6 +623,45 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     pose.target[2]! - pose.position[2]!,
   );
   expect(Math.abs(lookRadius(lookEnd) - lookRadius(lookStart))).toBeLessThan(0.05);
+
+  // V flies the camera out into deep space for a 360° orbit and toggles back to the saved pose.
+  const flightStart = (await readXmasPose())!;
+  await page.keyboard.press("v");
+  await expect(stats).toContainText("SPACE FLIGHT");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { spaceFlight?: boolean } };
+    return host.__gloamingXmas?.spaceFlight;
+  })).toBe(true);
+  await page.waitForTimeout(1900);
+  const flightPose = (await readXmasPose())!;
+  expect(Math.hypot(
+    flightPose.position[0]! - flightStart.position[0]!,
+    flightPose.position[1]! - flightStart.position[1]!,
+    flightPose.position[2]! - flightStart.position[2]!,
+  )).toBeGreaterThan(3);
+  expect(Math.hypot(flightPose.position[0]!, flightPose.position[2]!)).toBeGreaterThan(12);
+  expect(Math.hypot(
+    flightPose.target[0]! - 0,
+    flightPose.target[1]! - 2,
+    flightPose.target[2]! + 1,
+  )).toBeLessThan(0.6);
+  await page.keyboard.press("v");
+  await expect(stats).not.toContainText("SPACE FLIGHT");
+  const flightRestored = (await readXmasPose())!;
+  expect(Math.hypot(
+    flightRestored.position[0]! - flightStart.position[0]!,
+    flightRestored.position[1]! - flightStart.position[1]!,
+    flightRestored.position[2]! - flightStart.position[2]!,
+  )).toBeLessThan(0.05);
+  expect(Math.hypot(
+    flightRestored.target[0]! - flightStart.target[0]!,
+    flightRestored.target[1]! - flightStart.target[1]!,
+    flightRestored.target[2]! - flightStart.target[2]!,
+  )).toBeLessThan(0.05);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingXmas?: { spaceFlight?: boolean } };
+    return host.__gloamingXmas?.spaceFlight;
+  })).toBe(false);
 
   // F toggles pointer lock; Escape leaves pointer lock without pausing the simulation.
   await page.keyboard.press("f");

@@ -8,15 +8,21 @@
  * R reset, H HUD handled by App) drive a synthesised Web Audio chime and update the exposed snapshot.
  */
 import {
+  AdditiveBlending,
   BoxGeometry,
+  BufferGeometry,
+  CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshStandardMaterial,
   NoColorSpace,
   PointLight,
+  Points,
+  PointsMaterial,
   Raycaster,
   RepeatWrapping,
   SRGBColorSpace,
@@ -25,7 +31,6 @@ import {
   TextureLoader,
   TorusGeometry,
   Vector2,
-  type BufferGeometry,
   type Camera,
   type Scene,
 } from "@gloaminglegend/runtime";
@@ -341,6 +346,211 @@ function createDrawerDesk(pbr: PbrLibrary): DrawerDesk {
   return { group: desk, drawerGroups, pickLookup };
 }
 
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+function createEarthTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const ocean = context.createLinearGradient(0, 0, 0, 256);
+    ocean.addColorStop(0, "#123c68");
+    ocean.addColorStop(0.5, "#1d5b94");
+    ocean.addColorStop(1, "#0d2c50");
+    context.fillStyle = ocean;
+    context.fillRect(0, 0, 512, 256);
+    const random = seededRandom(20261224);
+    const landColors = ["#2f6b3a", "#3f7d45", "#6b7a3a", "#8a7145"];
+    for (let index = 0; index < 26; index += 1) {
+      const cx = random() * 512;
+      const cy = 52 + random() * 152;
+      const rx = 18 + random() * 58;
+      const ry = 12 + random() * 34;
+      context.fillStyle = landColors[index % landColors.length]!;
+      context.beginPath();
+      context.ellipse(cx, cy, rx, ry, random() * Math.PI, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.fillStyle = "rgba(236, 246, 255, 0.9)";
+    context.fillRect(0, 0, 512, 16);
+    context.fillRect(0, 240, 512, 16);
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createCloudTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const random = seededRandom(20261225);
+    for (let index = 0; index < 44; index += 1) {
+      const cx = random() * 512;
+      const cy = 24 + random() * 208;
+      const rx = 20 + random() * 54;
+      const ry = 8 + random() * 20;
+      const alpha = 0.18 + random() * 0.38;
+      const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, Math.max(rx, ry));
+      gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      context.fillStyle = gradient;
+      context.beginPath();
+      context.ellipse(cx, cy, rx, ry, random() * Math.PI, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createMoonTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const base = context.createLinearGradient(0, 0, 0, 128);
+    base.addColorStop(0, "#d7d4cc");
+    base.addColorStop(0.55, "#a9a69e");
+    base.addColorStop(1, "#7d7a73");
+    context.fillStyle = base;
+    context.fillRect(0, 0, 256, 128);
+    const random = seededRandom(19690720);
+    for (let index = 0; index < 34; index += 1) {
+      const cx = random() * 256;
+      const cy = random() * 128;
+      const radius = 2 + random() * 11;
+      context.fillStyle = random() > 0.4 ? "rgba(88, 86, 80, 0.45)" : "rgba(225, 223, 215, 0.4)";
+      context.beginPath();
+      context.arc(cx, cy, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+interface SpaceEnvironment {
+  group: Group;
+  earth: Mesh;
+  clouds: Mesh;
+  moon: Mesh;
+  stars: Points;
+}
+
+function createSpaceEnvironment(): SpaceEnvironment {
+  const group = new Group();
+  group.name = "xmas-space";
+
+  const starCount = 1600;
+  const positions = new Float32Array(starCount * 3);
+  const colors = new Float32Array(starCount * 3);
+  const random = seededRandom(77123);
+  for (let index = 0; index < starCount; index += 1) {
+    const radius = 64 + random() * 46;
+    const theta = random() * Math.PI * 2;
+    const phi = Math.acos(2 * random() - 1);
+    positions[index * 3] = Math.sin(phi) * Math.cos(theta) * radius;
+    positions[index * 3 + 1] = Math.cos(phi) * radius;
+    positions[index * 3 + 2] = Math.sin(phi) * Math.sin(theta) * radius;
+    const warmth = random();
+    colors[index * 3] = 0.72 + warmth * 0.28;
+    colors[index * 3 + 1] = 0.76 + random() * 0.22;
+    colors[index * 3 + 2] = 0.85 + random() * 0.15;
+  }
+  const starGeometry = new BufferGeometry();
+  starGeometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  starGeometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  const stars = new Points(
+    starGeometry,
+    new PointsMaterial({
+      size: 0.55,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    }),
+  );
+  stars.name = "xmas-space-stars";
+  stars.frustumCulled = false;
+  group.add(stars);
+
+  const earthMap = createEarthTexture();
+  const earth = new Mesh(
+    new SphereGeometry(8.2, 48, 32),
+    new MeshStandardMaterial({
+      map: earthMap,
+      emissive: 0x3a5f8f,
+      emissiveMap: earthMap,
+      emissiveIntensity: 0.4,
+      roughness: 0.82,
+      metalness: 0,
+    }),
+  );
+  earth.name = "xmas-space-earth";
+  earth.position.set(12, 6.5, -25);
+  earth.rotation.z = 0.32;
+  group.add(earth);
+
+  const cloudMap = createCloudTexture();
+  const clouds = new Mesh(
+    new SphereGeometry(8.48, 40, 28),
+    new MeshStandardMaterial({
+      map: cloudMap,
+      emissive: 0xffffff,
+      emissiveMap: cloudMap,
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      roughness: 1,
+      metalness: 0,
+    }),
+  );
+  clouds.name = "xmas-space-clouds";
+  clouds.position.copy(earth.position);
+  clouds.rotation.z = 0.32;
+  group.add(clouds);
+
+  const moonMap = createMoonTexture();
+  const moon = new Mesh(
+    new SphereGeometry(3.4, 36, 24),
+    new MeshStandardMaterial({
+      map: moonMap,
+      emissive: 0x8b8a86,
+      emissiveMap: moonMap,
+      emissiveIntensity: 0.32,
+      roughness: 0.95,
+      metalness: 0,
+    }),
+  );
+  moon.name = "xmas-space-moon";
+  moon.position.set(-18, 9, -24);
+  group.add(moon);
+
+  return { group, earth, clouds, moon, stars };
+}
+
 function buildWorld(pbr: PbrLibrary): {
   bodies: WasmReplayBody[];
   visuals: VisualEntry[];
@@ -350,6 +560,7 @@ function buildWorld(pbr: PbrLibrary): {
   lights: PointLight[];
   drawerGroups: Group[];
   drawerPickLookup: Map<Mesh, number>;
+  space: SpaceEnvironment;
 } {
   const bodies: WasmReplayBody[] = [
     { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
@@ -615,6 +826,8 @@ function buildWorld(pbr: PbrLibrary): {
     light.position.set(x, y, z);
     lights.push(light);
   }
+  const space = createSpaceEnvironment();
+  decorGroup.add(space.group);
   return {
     bodies,
     visuals,
@@ -624,6 +837,7 @@ function buildWorld(pbr: PbrLibrary): {
     lights,
     drawerGroups: drawerDesk.drawerGroups,
     drawerPickLookup: drawerDesk.pickLookup,
+    space,
   };
 }
 
@@ -673,7 +887,7 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup } = buildWorld(pbr.sets);
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space } = buildWorld(pbr.sets);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -749,6 +963,10 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     if (disposed) return;
     const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
+    space.earth.rotation.y += delta * 0.02;
+    space.clouds.rotation.y += delta * 0.034;
+    space.moon.rotation.y += delta * 0.012;
+    space.stars.rotation.y += delta * 0.003;
     if (shakeRemaining > 0) {
       shakeRemaining = Math.max(0, shakeRemaining - delta);
       const envelope = shakeRemaining / 0.9;
@@ -1019,7 +1237,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       scene.remove(root);
       const textures = new Set<Texture>();
       root.traverse((object) => {
-        if (object instanceof Mesh) {
+        if (object instanceof Mesh || object instanceof Points) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           for (const material of materials) {

@@ -173,6 +173,7 @@ interface XmasStatus {
   materials?: string[];
   crouch?: boolean;
   pointerLocked?: boolean;
+  spaceFlight?: boolean;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -264,6 +265,11 @@ export function App() {
   const xmasHudVisibleRef = useRef(true);
   const xmasCrouchRef = useRef(false);
   const xmasPointerLockedRef = useRef(false);
+  const xmasSpaceFlightRef = useRef<{ active: boolean; startedAt: number; startPose: CameraPose | null }>({
+    active: false,
+    startedAt: 0,
+    startPose: null,
+  });
   const walkKeysRef = useRef<Set<string>>(new Set());
   const [xmasState, setXmasState] = useState<XmasStatus>({ status: "idle", hudVisible: true });
   const [splatStatus, setSplatStatus] = useState<SplatStatus>({ state: "idle" });
@@ -1391,6 +1397,7 @@ export function App() {
       materials: snapshot.materials,
       crouch: xmasCrouchRef.current,
       pointerLocked: xmasPointerLockedRef.current,
+      spaceFlight: xmasSpaceFlightRef.current.active,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -1406,6 +1413,13 @@ export function App() {
   const resetXmas = () => {
     const handle = xmasRef.current;
     if (!handle) return;
+    const flight = xmasSpaceFlightRef.current;
+    if (flight.active) {
+      flight.active = false;
+      const pose = flight.startPose;
+      flight.startPose = null;
+      if (pose) experience.current?.setCameraPose(pose);
+    }
     void handle.reset().then(() => publishXmas());
   };
 
@@ -1417,6 +1431,7 @@ export function App() {
     let attachedHandle: ChristmasDemoHandle | null = null;
     xmasHudVisibleRef.current = true;
     xmasCrouchRef.current = false;
+    xmasSpaceFlightRef.current = { active: false, startedAt: 0, startPose: null };
     const starting: XmasStatus = { status: "starting", hudVisible: true };
     setXmasState(starting);
     (window as GloamingWindow).__gloamingXmas = starting;
@@ -1426,6 +1441,7 @@ export function App() {
     let lastLookX = 0;
     let lastLookY = 0;
     const applyLookDelta = (dx: number, dy: number) => {
+      if (xmasSpaceFlightRef.current.active) return;
       const current = experience.current;
       if (!current || !xmasRef.current) return;
       const pose = current.getCameraPose();
@@ -1544,6 +1560,7 @@ export function App() {
       document.removeEventListener("pointerlockerror", onPointerLockError);
       if (document.pointerLockElement === canvasElement) document.exitPointerLock();
       xmasPointerLockedRef.current = false;
+      xmasSpaceFlightRef.current = { active: false, startedAt: 0, startPose: null };
       if (xmasPollRef.current !== null) {
         window.clearInterval(xmasPollRef.current);
         xmasPollRef.current = null;
@@ -1590,7 +1607,7 @@ export function App() {
       } else if (key === "c") {
         event.preventDefault();
         const instance = experience.current;
-        if (instance) {
+        if (instance && !xmasSpaceFlightRef.current.active) {
           const pose = instance.getCameraPose();
           const offset = xmasCrouchRef.current ? 0.55 : -0.55;
           const nextPose: CameraPose = {
@@ -1602,6 +1619,25 @@ export function App() {
           xmasCrouchRef.current = !xmasCrouchRef.current;
           publishXmas();
         }
+      } else if (key === "v") {
+        event.preventDefault();
+        const instance = experience.current;
+        if (!instance) return;
+        const flight = xmasSpaceFlightRef.current;
+        if (flight.active) {
+          flight.active = false;
+          const pose = flight.startPose;
+          flight.startPose = null;
+          if (pose) instance.setCameraPose(pose);
+        } else {
+          if (document.pointerLockElement === instance.renderer.domElement) document.exitPointerLock();
+          flight.active = true;
+          flight.startedAt = performance.now();
+          flight.startPose = instance.getCameraPose();
+          walkKeysRef.current.clear();
+          if (timelineRef.current?.isPlaying) pauseTimeline();
+        }
+        publishXmas();
       } else if (key === "f") {
         event.preventDefault();
         if (!canvasElement) return;
@@ -1671,7 +1707,46 @@ export function App() {
       last = now;
       const keys = walkKeysRef.current;
       const instance = experience.current;
-      if (instance && keys.size > 0) {
+      const flight = xmasSpaceFlightRef.current;
+      if (instance && flight.active && flight.startPose) {
+        const elapsed = Math.max(0, (now - flight.startedAt) / 1000);
+        const transition = 1.6;
+        const orbitDuration = 10;
+        if (elapsed >= transition + orbitDuration) {
+          instance.setCameraPose(flight.startPose);
+          flight.active = false;
+          flight.startPose = null;
+          keys.clear();
+          publishXmas();
+        } else {
+          const start = flight.startPose;
+          const center: [number, number, number] = [0, 2, -1];
+          const orbitRadius = 20;
+          const startAngle = Math.atan2(start.position[0] - center[0], start.position[2] - center[2]);
+          const orbitTime = Math.max(0, elapsed - transition);
+          const angle = startAngle + orbitTime * ((Math.PI * 2) / orbitDuration);
+          const orbitPosition: [number, number, number] = [
+            center[0] + Math.sin(angle) * orbitRadius,
+            6.8 + Math.sin(orbitTime * 0.5) * 0.9,
+            center[2] + Math.cos(angle) * orbitRadius,
+          ];
+          const raw = Math.min(1, elapsed / transition);
+          const blend = raw * raw * (3 - 2 * raw);
+          const lerp3 = (from: [number, number, number], to: [number, number, number]): [number, number, number] => [
+            from[0] + (to[0] - from[0]) * blend,
+            from[1] + (to[1] - from[1]) * blend,
+            from[2] + (to[2] - from[2]) * blend,
+          ];
+          const startFov = start.fov ?? 50;
+          const nextPose: CameraPose = {
+            position: lerp3(start.position, orbitPosition),
+            target: lerp3(start.target, center),
+            fov: startFov + (55 - startFov) * blend,
+          };
+          instance.setCameraPose(nextPose);
+        }
+      }
+      if (instance && !flight.active && keys.size > 0) {
         const pose = instance.getCameraPose();
         const forwardX = pose.target[0] - pose.position[0];
         const forwardZ = pose.target[2] - pose.position[2];
@@ -2126,6 +2201,7 @@ export function App() {
                 {` · PBR ${xmasState.materials?.length ?? 0}`}
                 {xmasState.crouch ? " · CROUCH" : ""}
                 {xmasState.pointerLocked ? " · POINTER LOCK" : ""}
+                {xmasState.spaceFlight ? " · SPACE FLIGHT" : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
@@ -2135,7 +2211,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy or drawer · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
