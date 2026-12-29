@@ -178,6 +178,15 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
 
 .xmas-hud[data-hidden="true"] { display: none; }
 
+.xmas-hud[data-contrast="high"] {
+  border: 2px solid #ffd400;
+  background: #000;
+  color: #fff;
+}
+
+.xmas-hud[data-contrast="high"] header { color: #ffd400; }
+.xmas-hud[data-contrast="high"] .xmas-keys { opacity: 1; }
+
 .xmas-hud header {
   display: flex;
   justify-content: space-between;
@@ -199,6 +208,70 @@ h1 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", Georgia, se
   font-size: 11px;
   opacity: 0.78;
 }
+
+.xmas-bindings {
+  margin-top: 8px;
+  pointer-events: auto;
+  font-size: 11px;
+}
+
+.xmas-bindings summary {
+  cursor: pointer;
+  color: var(--amber);
+  letter-spacing: 0.06em;
+}
+
+.xmas-hud[data-contrast="high"] .xmas-bindings summary { color: #ffd400; }
+
+.xmas-bindings-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.xmas-bindings button {
+  display: inline-flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 196, 107, 0.45);
+  background: rgba(255, 196, 107, 0.08);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.xmas-bindings button.is-listening,
+.xmas-bindings button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.xmas-hud[data-contrast="high"] .xmas-bindings button {
+  border-color: #ffd400;
+  background: #111;
+  color: #fff;
+}
+
+.xmas-bindings-status {
+  margin: 6px 0 0;
+  color: var(--amber);
+}
+
+.xmas-bindings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.xmas-bindings kbd {
+  color: var(--amber);
+  font-family: inherit;
+}
+
+.xmas-hud[data-contrast="high"] .xmas-bindings kbd { color: #ffd400; }
 
 .pose-grid {
   display: grid;
