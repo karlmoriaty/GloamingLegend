@@ -31,6 +31,7 @@ import {
   TextureLoader,
   TorusGeometry,
   Vector2,
+  Vector3,
   type Camera,
   type Scene,
 } from "@gloaminglegend/runtime";
@@ -454,6 +455,41 @@ interface SpaceEnvironment {
   clouds: Mesh;
   moon: Mesh;
   stars: Points;
+}
+
+function buildPointCloud(root: Group): Points | null {
+  root.updateMatrixWorld(true);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const point = new Vector3();
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const position = object.geometry.getAttribute("position");
+    if (!position) return;
+    for (let index = 0; index < position.count; index += 3) {
+      point.fromBufferAttribute(position, index).applyMatrix4(object.matrixWorld);
+      positions.push(point.x, point.y, point.z);
+      const mix = Math.max(0, Math.min(1, (point.y + 0.5) / 4.5));
+      colors.push(0.45 + mix * 0.55, 0.75 + mix * 0.2, 0.95);
+    }
+  });
+  if (positions.length === 0) return null;
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  const cloud = new Points(
+    geometry,
+    new PointsMaterial({
+      size: 0.045,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+  );
+  cloud.name = "xmas-point-cloud";
+  return cloud;
 }
 
 function createSpaceEnvironment(): SpaceEnvironment {
@@ -908,6 +944,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let burstCount = 0;
   let zeroGravity = false;
   let wireframe = false;
+  let pointCloud: Points | null = null;
   let paused = false;
   let lightsOn = true;
   let musicOn = false;
@@ -1102,6 +1139,11 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     },
     toggleWireframe() {
       wireframe = !wireframe;
+      if (wireframe && !pointCloud) {
+        pointCloud = buildPointCloud(root);
+        if (pointCloud) root.add(pointCloud);
+      }
+      if (pointCloud) pointCloud.visible = wireframe;
       root.traverse((object) => {
         if (!(object instanceof Mesh)) return;
         const materials = Array.isArray(object.material) ? object.material : [object.material];

@@ -485,6 +485,35 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   })).toBe(true);
   await page.keyboard.press("e");
   await expect(stats).toContainText("WIREFRAME");
+  const readPointCloud = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            type?: string;
+            visible?: boolean;
+            geometry?: { getAttribute?(name: string): { count?: number } | undefined };
+          } | undefined;
+        };
+      };
+    };
+    const cloud = host.__gloamingExperience?.scene.getObjectByName("xmas-point-cloud");
+    return {
+      type: cloud?.type,
+      visible: cloud?.visible,
+      count: cloud?.geometry?.getAttribute?.("position")?.count ?? 0,
+    };
+  });
+  const cloudOn = await readPointCloud();
+  expect(cloudOn.type).toBe("Points");
+  expect(cloudOn.visible).toBe(true);
+  expect(cloudOn.count).toBeGreaterThan(300);
+  await page.keyboard.press("e");
+  await expect(stats).not.toContainText("WIREFRAME");
+  expect((await readPointCloud()).visible).toBe(false);
+  await page.keyboard.press("e");
+  await expect(stats).toContainText("WIREFRAME");
+  expect((await readPointCloud()).visible).toBe(true);
   await page.keyboard.press("h");
   await expect(page.getByTestId("xmas-hud")).toBeHidden();
   await expect(page.getByTestId("xmas-hud")).toHaveAttribute("data-hidden", "true");
