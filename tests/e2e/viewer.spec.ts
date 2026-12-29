@@ -657,6 +657,159 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   await expect(stats).toContainText("LAST drawer-1");
   await expect(stats).toContainText("DRAWERS 1/3");
 
+  // Vinyl player and aft-cabin airlock handwheel: P-07 interactive props.
+  const p07Parts = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            material?: { map?: unknown };
+          } | undefined;
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const names = [
+      "xmas-vinyl-cabinet",
+      "xmas-vinyl-top",
+      "xmas-vinyl-deck",
+      "xmas-vinyl-platter",
+      "xmas-vinyl-record",
+      "xmas-vinyl-grooves",
+      "xmas-vinyl-tonearm",
+      "xmas-vinyl-arm",
+      "xmas-airlock-bulkhead",
+      "xmas-airlock-frame",
+      "xmas-airlock-door",
+      "xmas-airlock-wheel",
+      "xmas-airlock-hub",
+      "xmas-airlock-lamp",
+    ];
+    return {
+      parts: names.every((name) => Boolean(scene?.getObjectByName(name))),
+      vinylFace: Boolean(scene?.getObjectByName("xmas-vinyl-grooves")?.material?.map),
+    };
+  });
+  expect(p07Parts).toEqual({ parts: true, vinylFace: true });
+  const projectXmasObject = (name: string) => page.evaluate((objectName) => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            matrixWorld: { elements: ArrayLike<number> };
+            position: { clone(): { set(x: number, y: number, z: number): { project(camera: unknown): { x: number; y: number } } } };
+          } | undefined;
+        };
+        camera: unknown;
+        renderer: { domElement: HTMLCanvasElement };
+      };
+    };
+    const exp = host.__gloamingExperience;
+    const object = exp?.scene.getObjectByName(objectName);
+    if (!exp || !object) return null;
+    const elements = object.matrixWorld.elements;
+    const projected = object.position.clone().set(elements[12]!, elements[13]!, elements[14]!).project(exp.camera);
+    const rect = exp.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((projected.x + 1) / 2) * rect.width, y: rect.top + ((1 - projected.y) / 2) * rect.height };
+  }, name);
+  const vinylPoint = await projectXmasObject("xmas-vinyl-record");
+  expect(vinylPoint).not.toBeNull();
+  await page.mouse.click(vinylPoint!.x, vinylPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { lastHit?: string | null; vinylPlaying?: boolean };
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): { rotation?: { y: number } } | undefined;
+        };
+      };
+    };
+    const platter = host.__gloamingExperience?.scene.getObjectByName("xmas-vinyl-platter");
+    const tonearm = host.__gloamingExperience?.scene.getObjectByName("xmas-vinyl-tonearm");
+    return host.__gloamingXmas?.lastHit === "vinyl"
+      && host.__gloamingXmas?.vinylPlaying === true
+      && (platter?.rotation?.y ?? 0) > 0.15
+      && (tonearm?.rotation?.y ?? 0) < -0.6;
+  });
+  await expect(stats).toContainText("BURSTS 1");
+  await expect(stats).toContainText("· VINYL");
+  await expect(stats).toContainText("LAST vinyl");
+  const vinylStopPoint = await projectXmasObject("xmas-vinyl-record");
+  expect(vinylStopPoint).not.toBeNull();
+  await page.mouse.click(vinylStopPoint!.x, vinylStopPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { vinylPlaying?: boolean } };
+    return host.__gloamingXmas?.vinylPlaying === false;
+  });
+  await expect(stats).not.toContainText("· VINYL");
+  await expect(stats).toContainText("BURSTS 1");
+
+  const airlockWheelPoint = await projectXmasObject("xmas-airlock-hub");
+  expect(airlockWheelPoint).not.toBeNull();
+  await page.mouse.click(airlockWheelPoint!.x, airlockWheelPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { airlockTurns?: number; airlockOpen?: boolean; lastHit?: string | null };
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { rotation?: { z: number } } | undefined } };
+    };
+    const wheel = host.__gloamingExperience?.scene.getObjectByName("xmas-airlock-wheel");
+    return host.__gloamingXmas?.airlockTurns === 1
+      && host.__gloamingXmas?.airlockOpen === false
+      && host.__gloamingXmas?.lastHit === "airlock"
+      && (wheel?.rotation?.z ?? 0) > 1;
+  });
+  await expect(stats).toContainText("AIRLOCK 1/3");
+  await page.mouse.click(airlockWheelPoint!.x, airlockWheelPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingXmas?: { airlockTurns?: number; airlockOpen?: boolean } };
+    return host.__gloamingXmas?.airlockTurns === 2 && host.__gloamingXmas?.airlockOpen === false;
+  });
+  await expect(stats).toContainText("AIRLOCK 2/3");
+  await page.mouse.click(airlockWheelPoint!.x, airlockWheelPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { airlockTurns?: number; airlockOpen?: boolean };
+      __gloamingExperience?: {
+        scene: { getObjectByName(name: string): { rotation?: { y: number } } | undefined };
+      };
+    };
+    const hinge = host.__gloamingExperience?.scene.getObjectByName("xmas-airlock-hinge");
+    return host.__gloamingXmas?.airlockTurns === 3
+      && host.__gloamingXmas?.airlockOpen === true
+      && (hinge?.rotation?.y ?? 0) < -1.1;
+  });
+  await expect(stats).toContainText("AIRLOCK OPEN");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): {
+            material?: { color?: { getHexString(): string }; emissive?: { getHexString(): string } };
+          } | undefined;
+        };
+      };
+    };
+    const material = host.__gloamingExperience?.scene.getObjectByName("xmas-airlock-lamp")?.material;
+    return { color: material?.color?.getHexString(), emissive: material?.emissive?.getHexString() };
+  })).toEqual({ color: "45d483", emissive: "2ecc71" });
+  const airlockOpenPoint = await projectXmasObject("xmas-airlock-hub");
+  expect(airlockOpenPoint).not.toBeNull();
+  await page.mouse.click(airlockOpenPoint!.x, airlockOpenPoint!.y);
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { airlockTurns?: number; airlockOpen?: boolean };
+      __gloamingExperience?: {
+        scene: { getObjectByName(name: string): { rotation?: { y: number } } | undefined };
+      };
+    };
+    const hinge = host.__gloamingExperience?.scene.getObjectByName("xmas-airlock-hinge");
+    return host.__gloamingXmas?.airlockOpen === false
+      && host.__gloamingXmas?.airlockTurns === 0
+      && (hinge?.rotation?.y ?? -1) > -0.15;
+  });
+  await expect(stats).not.toContainText("AIRLOCK OPEN");
+  await expect(stats).toContainText("BURSTS 1");
+
   // WASD navigation: holding W moves the camera and its look target together without changing orientation.
   const readXmasPose = () => page.evaluate(() => {
     const host = window as unknown as {

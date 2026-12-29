@@ -12,6 +12,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -58,6 +59,12 @@ const DESK_CENTER = { x: 2.65, z: 1.15, yaw: 0.35 };
 const DRAWER_OPEN_DISTANCE = 0.26;
 const DRAWER_SPRING_STIFFNESS = 160;
 const DRAWER_SPRING_DAMPING = 24;
+const VINYL_CENTER = { x: -3.05, z: 1.85, yaw: 0.65 };
+const VINYL_IDLE_ARM = -0.35;
+const VINYL_PLAY_ARM = -0.98;
+const AIRLOCK_CENTER = { x: 0.95, y: 1.5, z: -4.08 };
+const AIRLOCK_CLICKS_TO_OPEN = 3;
+const AIRLOCK_WHEEL_STEP = (Math.PI * 2) / AIRLOCK_CLICKS_TO_OPEN;
 
 export interface ChristmasDemoSnapshot {
   active: boolean;
@@ -77,6 +84,12 @@ export interface ChristmasDemoSnapshot {
   drawers: boolean[];
   /** Whether the bed blanket corner is lifted to reveal the postcard. */
   postcardRevealed: boolean;
+  /** Whether the walnut vinyl record player is spinning and its crackle loop is active. */
+  vinylPlaying: boolean;
+  /** Whether the aft-cabin airlock hatch is swung open. */
+  airlockOpen: boolean;
+  /** Number of 120° handwheel detents turned in the current seal cycle (0..3). */
+  airlockTurns: number;
   /** IDs of procedurally generated PBR texture sets loaded for the diorama. */
   materials: string[];
   /** Last object hit by a pointer pick, e.g. `gift-3`, `candy-7` or `drawer-1`, or null before the first pick. */
@@ -99,6 +112,10 @@ export interface ChristmasDemoHandle {
   shakeTree(): number;
   /** Lifts/lowers the bed blanket corner to reveal/hide the postcard; returns the new revealed state. */
   toggleBedCover(): boolean;
+  /** Starts/stops the vinyl record player and its procedural crackle loop; returns the new playing state. */
+  toggleVinyl(): boolean;
+  /** Turns the airlock handwheel one 120° detent; opens on the third turn and closes on the next click. */
+  turnAirlockWheel(): boolean;
   reset(): Promise<void>;
   dispose(): void;
 }
@@ -642,6 +659,230 @@ function createPostcardTexture(): CanvasTexture {
   return texture;
 }
 
+interface VinylPlayer {
+  group: Group;
+  platter: Group;
+  tonearm: Group;
+  pickLookup: Set<Mesh>;
+}
+
+function createVinylFaceTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = "#141417";
+    context.fillRect(0, 0, 256, 256);
+    for (let radius = 124; radius > 52; radius -= 6) {
+      context.beginPath();
+      context.arc(128, 128, radius, 0, Math.PI * 2);
+      context.strokeStyle = radius % 12 === 0 ? "rgba(105,105,116,0.55)" : "rgba(54,54,62,0.55)";
+      context.lineWidth = 2;
+      context.stroke();
+    }
+    context.beginPath();
+    context.arc(128, 128, 48, 0, Math.PI * 2);
+    context.fillStyle = "#b3262e";
+    context.fill();
+    context.strokeStyle = "#e8c15a";
+    context.lineWidth = 4;
+    context.stroke();
+    context.fillStyle = "#f3d77a";
+    context.beginPath();
+    context.moveTo(128, 96);
+    context.lineTo(134, 110);
+    context.lineTo(149, 112);
+    context.lineTo(138, 122);
+    context.lineTo(141, 137);
+    context.lineTo(128, 129);
+    context.lineTo(115, 137);
+    context.lineTo(118, 122);
+    context.lineTo(107, 112);
+    context.lineTo(122, 110);
+    context.closePath();
+    context.fill();
+    context.font = "bold 13px serif";
+    context.textAlign = "center";
+    context.fillStyle = "#f4e7c3";
+    context.fillText("NOEL", 128, 158);
+    context.beginPath();
+    context.arc(128, 128, 6, 0, Math.PI * 2);
+    context.fillStyle = "#0c0c0e";
+    context.fill();
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createVinylPlayer(pbr: PbrLibrary): VinylPlayer {
+  const group = new Group();
+  group.name = "xmas-vinyl-player";
+  group.position.set(VINYL_CENTER.x, 0, VINYL_CENTER.z);
+  group.rotation.y = VINYL_CENTER.yaw;
+  const pickLookup = new Set<Mesh>();
+  const walnutMat = withPbr(new MeshStandardMaterial({ color: 0x5b3721, roughness: 0.62 }), pbr.walnut);
+  const darkWalnutMat = withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.7 }), pbr.walnut);
+  const brassMat = withPbr(new MeshStandardMaterial({ color: 0xd9a52c, roughness: 0.3, metalness: 0.7 }), pbr.brass, 0xd9a52c);
+  const addBox = (
+    parent: Group,
+    name: string,
+    size: [number, number, number],
+    position: [number, number, number],
+    material: MeshStandardMaterial,
+  ): Mesh => {
+    const mesh = new Mesh(ensureUv1(new BoxGeometry(size[0], size[1], size[2])), material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    parent.add(mesh);
+    return mesh;
+  };
+  addBox(group, "xmas-vinyl-cabinet", [0.98, 0.48, 0.64], [0, 0.3, 0], walnutMat);
+  addBox(group, "xmas-vinyl-top", [1.04, 0.06, 0.7], [0, 0.57, 0], darkWalnutMat);
+  addBox(
+    group,
+    "xmas-vinyl-deck",
+    [0.76, 0.055, 0.54],
+    [0, 0.625, 0],
+    new MeshStandardMaterial({ color: 0x232327, roughness: 0.45, metalness: 0.25 }),
+  );
+  const platter = new Group();
+  platter.name = "xmas-vinyl-platter";
+  platter.position.set(-0.06, 0.665, 0);
+  group.add(platter);
+  const record = new Mesh(
+    ensureUv1(new CylinderGeometry(0.3, 0.3, 0.018, 40)),
+    new MeshStandardMaterial({ color: 0x121215, roughness: 0.32, metalness: 0.15 }),
+  );
+  record.name = "xmas-vinyl-record";
+  platter.add(record);
+  pickLookup.add(record);
+  const faceMap = createVinylFaceTexture();
+  const grooves = new Mesh(
+    new CircleGeometry(0.29, 48),
+    new MeshStandardMaterial({ map: faceMap, roughness: 0.38, metalness: 0.2 }),
+  );
+  grooves.name = "xmas-vinyl-grooves";
+  grooves.rotation.x = -Math.PI / 2;
+  grooves.position.y = 0.0105;
+  platter.add(grooves);
+  pickLookup.add(grooves);
+  const spindle = new Mesh(
+    ensureUv1(new CylinderGeometry(0.014, 0.014, 0.06, 12)),
+    new MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.25, metalness: 0.85 }),
+  );
+  spindle.name = "xmas-vinyl-spindle";
+  spindle.position.y = 0.02;
+  platter.add(spindle);
+  const tonearm = new Group();
+  tonearm.name = "xmas-vinyl-tonearm";
+  tonearm.position.set(0.36, 0.68, -0.23);
+  tonearm.rotation.y = VINYL_IDLE_ARM;
+  group.add(tonearm);
+  const armPivot = new Mesh(
+    ensureUv1(new CylinderGeometry(0.05, 0.055, 0.05, 16)),
+    brassMat,
+  );
+  armPivot.name = "xmas-vinyl-arm-pivot";
+  armPivot.position.y = 0.015;
+  tonearm.add(armPivot);
+  const arm = addBox(
+    tonearm,
+    "xmas-vinyl-arm",
+    [0.022, 0.02, 0.48],
+    [0, 0.03, 0.24],
+    new MeshStandardMaterial({ color: 0xc7ccd3, roughness: 0.3, metalness: 0.8 }),
+  );
+  pickLookup.add(arm);
+  const cartridge = addBox(
+    tonearm,
+    "xmas-vinyl-cartridge",
+    [0.05, 0.028, 0.07],
+    [0, 0.03, 0.5],
+    new MeshStandardMaterial({ color: 0x26262a, roughness: 0.4, metalness: 0.3 }),
+  );
+  pickLookup.add(cartridge);
+  addBox(
+    tonearm,
+    "xmas-vinyl-counterweight",
+    [0.06, 0.045, 0.06],
+    [0, 0.03, -0.05],
+    new MeshStandardMaterial({ color: 0x3b3b40, roughness: 0.35, metalness: 0.5 }),
+  );
+  return { group, platter, tonearm, pickLookup };
+}
+
+interface Airlock {
+  group: Group;
+  hinge: Group;
+  wheel: Group;
+  lamp: Mesh;
+  pickLookup: Set<Mesh>;
+}
+
+function createAirlock(pbr: PbrLibrary): Airlock {
+  const group = new Group();
+  group.name = "xmas-airlock";
+  group.position.set(AIRLOCK_CENTER.x, AIRLOCK_CENTER.y, AIRLOCK_CENTER.z);
+  const pickLookup = new Set<Mesh>();
+  const bulkheadMat = withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.68 }), pbr.walnut);
+  const brassMat = withPbr(new MeshStandardMaterial({ color: 0xc99b4a, roughness: 0.3, metalness: 0.72 }), pbr.brass, 0xc99b4a);
+  const doorMat = new MeshStandardMaterial({ color: 0x59616b, roughness: 0.4, metalness: 0.68 });
+  const frameMat = withPbr(new MeshStandardMaterial({ color: 0xc99b4a, roughness: 0.3, metalness: 0.72 }), pbr.brass, 0xc99b4a);
+  const bulkhead = new Mesh(ensureUv1(new BoxGeometry(1.95, 1.95, 0.08)), bulkheadMat);
+  bulkhead.name = "xmas-airlock-bulkhead";
+  bulkhead.position.z = -0.03;
+  group.add(bulkhead);
+  const frame = new Mesh(new TorusGeometry(0.68, 0.07, 12, 40), frameMat);
+  frame.name = "xmas-airlock-frame";
+  frame.position.z = 0.06;
+  group.add(frame);
+  const hinge = new Group();
+  hinge.name = "xmas-airlock-hinge";
+  hinge.position.set(-0.62, 0, 0.1);
+  group.add(hinge);
+  const door = new Mesh(ensureUv1(new CylinderGeometry(0.62, 0.62, 0.09, 36)), doorMat);
+  door.name = "xmas-airlock-door";
+  door.rotation.x = Math.PI / 2;
+  door.position.set(0.62, 0, 0.02);
+  hinge.add(door);
+  const doorRing = new Mesh(new TorusGeometry(0.5, 0.025, 8, 36), brassMat);
+  doorRing.name = "xmas-airlock-door-ring";
+  doorRing.position.set(0.62, 0, 0.075);
+  hinge.add(doorRing);
+  const wheel = new Group();
+  wheel.name = "xmas-airlock-wheel";
+  wheel.position.set(0.62, 0, 0.13);
+  hinge.add(wheel);
+  const wheelRim = new Mesh(new TorusGeometry(0.3, 0.032, 10, 32), brassMat);
+  wheelRim.name = "xmas-airlock-wheel-rim";
+  wheel.add(wheelRim);
+  pickLookup.add(wheelRim);
+  for (let index = 0; index < 3; index += 1) {
+    const spoke = new Mesh(ensureUv1(new BoxGeometry(0.62, 0.032, 0.032)), brassMat);
+    spoke.name = `xmas-airlock-spoke-${index}`;
+    spoke.rotation.z = (index * Math.PI) / 3;
+    wheel.add(spoke);
+    pickLookup.add(spoke);
+  }
+  const hub = new Mesh(ensureUv1(new CylinderGeometry(0.085, 0.095, 0.06, 20)), doorMat);
+  hub.name = "xmas-airlock-hub";
+  hub.rotation.x = Math.PI / 2;
+  hub.position.z = 0.01;
+  wheel.add(hub);
+  pickLookup.add(hub);
+  const lamp = new Mesh(
+    new SphereGeometry(0.065, 16, 12),
+    new MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff3b30, emissiveIntensity: 1.1, roughness: 0.3 }),
+  );
+  lamp.name = "xmas-airlock-lamp";
+  lamp.position.set(-0.5, 0.85, 0.14);
+  group.add(lamp);
+  return { group, hinge, wheel, lamp, pickLookup };
+}
+
 function createWrinkledPlane(width: number, height: number, seed: number, amplitude: number): PlaneGeometry {
   const geometry = new PlaneGeometry(width, height, 16, 20);
   const position = geometry.getAttribute("position");
@@ -764,6 +1005,8 @@ function buildWorld(pbr: PbrLibrary): {
   drawerPickLookup: Map<Mesh, number>;
   space: SpaceEnvironment;
   bed: BedNook;
+  vinyl: VinylPlayer;
+  airlock: Airlock;
 } {
   const bodies: WasmReplayBody[] = [
     { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
@@ -1033,6 +1276,10 @@ function buildWorld(pbr: PbrLibrary): {
   decorGroup.add(space.group);
   const bed = createBedNook(pbr);
   decorGroup.add(bed.group);
+  const vinyl = createVinylPlayer(pbr);
+  decorGroup.add(vinyl.group);
+  const airlock = createAirlock(pbr);
+  decorGroup.add(airlock.group);
   return {
     bodies,
     visuals,
@@ -1044,6 +1291,8 @@ function buildWorld(pbr: PbrLibrary): {
     drawerPickLookup: drawerDesk.pickLookup,
     space,
     bed,
+    vinyl,
+    airlock,
   };
 }
 
@@ -1093,7 +1342,7 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed } = buildWorld(pbr.sets);
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed, vinyl, airlock } = buildWorld(pbr.sets);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -1122,6 +1371,14 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   let shakeRemaining = 0;
   let postcardRevealed = false;
   let coverLift = 0;
+  let vinylPlaying = false;
+  let vinylSpin = 0;
+  let vinylSpinVelocity = 0;
+  let airlockOpen = false;
+  let airlockTurns = 0;
+  let airlockWheelTarget = 0;
+  let airlockWheelAngle = 0;
+  let airlockOpenProgress = 0;
   let lastHit: string | null = null;
   let disposed = false;
   const drawerTargets = Array.from({ length: DRAWER_COUNT }, () => 0);
@@ -1162,6 +1419,89 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       void context.close().catch(() => undefined);
     }
   };
+  let vinylContext: AudioContext | null = null;
+  let vinylSource: AudioBufferSourceNode | null = null;
+  const stopVinylAudio = () => {
+    const source = vinylSource;
+    const context = vinylContext;
+    vinylSource = null;
+    vinylContext = null;
+    if (source) {
+      try {
+        source.stop();
+      } catch {
+        // Already stopped or never started.
+      }
+      try {
+        source.disconnect();
+      } catch {
+        // Ignore disconnect on a closed context.
+      }
+    }
+    if (context) void context.close().catch(() => undefined);
+  };
+  const startVinylAudio = () => {
+    try {
+      const Ctor = window.AudioContext;
+      if (!Ctor) return;
+      const context = new Ctor();
+      if (context.state === "suspended") void context.resume().catch(() => undefined);
+      const length = Math.floor(context.sampleRate * 2);
+      const buffer = context.createBuffer(1, length, context.sampleRate);
+      const data = buffer.getChannelData(0);
+      let seed = 20261225;
+      for (let index = 0; index < length; index += 1) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const noise = (seed / 4294967295) * 2 - 1;
+        data[index] = noise * (index % 4800 < 8 ? 0.7 : 0.08);
+      }
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 2400;
+      const gain = context.createGain();
+      gain.gain.value = 0.03;
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(context.destination);
+      source.start();
+      vinylContext = context;
+      vinylSource = source;
+    } catch {
+      vinylContext = null;
+      vinylSource = null;
+    }
+  };
+  const toggleVinylState = (): boolean => {
+    if (disposed) return vinylPlaying;
+    vinylPlaying = !vinylPlaying;
+    if (vinylPlaying) startVinylAudio();
+    else stopVinylAudio();
+    return vinylPlaying;
+  };
+  const setAirlockLamp = (open: boolean) => {
+    const material = airlock.lamp.material;
+    if (!(material instanceof MeshStandardMaterial)) return;
+    material.color.setHex(open ? 0x45d483 : 0xff3b30);
+    material.emissive.setHex(open ? 0x2ecc71 : 0xff3b30);
+    material.emissiveIntensity = open ? 1.8 : 1.1;
+  };
+  const turnAirlockWheelState = (): boolean => {
+    if (disposed) return airlockOpen;
+    if (airlockOpen) {
+      airlockOpen = false;
+      airlockTurns = 0;
+      airlockWheelTarget = 0;
+    } else {
+      airlockTurns = Math.min(AIRLOCK_CLICKS_TO_OPEN, airlockTurns + 1);
+      airlockWheelTarget += AIRLOCK_WHEEL_STEP;
+      if (airlockTurns >= AIRLOCK_CLICKS_TO_OPEN) airlockOpen = true;
+    }
+    setAirlockLamp(airlockOpen);
+    return airlockOpen;
+  };
   let resetting = false;
   const candiesHit = new Set<number>();
   let accumulator = 0;
@@ -1192,6 +1532,15 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       for (const bell of bellMeshes) bell.rotation.z = 0;
     }
     updateDrawers(delta);
+    vinylSpinVelocity += ((vinylPlaying ? 3.4 : 0) - vinylSpinVelocity) * Math.min(1, delta * 3.5);
+    vinylSpin += vinylSpinVelocity * delta;
+    vinyl.platter.rotation.y = vinylSpin;
+    const vinylArmTarget = vinylPlaying ? VINYL_PLAY_ARM : VINYL_IDLE_ARM;
+    vinyl.tonearm.rotation.y += (vinylArmTarget - vinyl.tonearm.rotation.y) * Math.min(1, delta * 5);
+    airlockWheelAngle += (airlockWheelTarget - airlockWheelAngle) * Math.min(1, delta * 9);
+    airlock.wheel.rotation.z = airlockWheelAngle;
+    airlockOpenProgress += ((airlockOpen ? 1 : 0) - airlockOpenProgress) * Math.min(1, delta * 4.5);
+    airlock.hinge.rotation.y = -airlockOpenProgress * 1.15;
     if (!resetting && !paused) {
       accumulator += delta;
       let stepped = 0;
@@ -1236,6 +1585,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         bellsRung,
         drawers: drawerTargets.map((target) => target > 0.5),
         postcardRevealed,
+        vinylPlaying,
+        airlockOpen,
+        airlockTurns,
         materials: [...pbr.ids],
         lastHit,
       };
@@ -1251,7 +1603,13 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       );
       const raycaster = new Raycaster();
       raycaster.setFromCamera(pointer, camera);
-      const pickTargets = [...visuals.map((visual) => visual.mesh), ...Array.from(drawerPickLookup.keys()), ...bed.pickLookup];
+      const pickTargets = [
+        ...visuals.map((visual) => visual.mesh),
+        ...Array.from(drawerPickLookup.keys()),
+        ...bed.pickLookup,
+        ...vinyl.pickLookup,
+        ...airlock.pickLookup,
+      ];
       const hits = raycaster.intersectObjects(pickTargets, false);
       const hit = hits[0];
       if (!hit) return null;
@@ -1266,6 +1624,18 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         if (bed.pickLookup.has(hit.object)) {
           postcardRevealed = !postcardRevealed;
           lastHit = "bed-cover";
+          playChime();
+          return lastHit;
+        }
+        if (vinyl.pickLookup.has(hit.object)) {
+          toggleVinylState();
+          lastHit = "vinyl";
+          playChime();
+          return lastHit;
+        }
+        if (airlock.pickLookup.has(hit.object)) {
+          turnAirlockWheelState();
+          lastHit = "airlock";
           playChime();
           return lastHit;
         }
@@ -1420,6 +1790,12 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       postcardRevealed = !postcardRevealed;
       return postcardRevealed;
     },
+    toggleVinyl() {
+      return toggleVinylState();
+    },
+    turnAirlockWheel() {
+      return turnAirlockWheelState();
+    },
     async reset() {
       if (disposed || resetting) return;
       resetting = true;
@@ -1445,6 +1821,22 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         postcardRevealed = false;
         coverLift = 0;
         bed.flapPivot.rotation.x = 0;
+        if (vinylPlaying) {
+          stopVinylAudio();
+          vinylPlaying = false;
+        }
+        vinylSpin = 0;
+        vinylSpinVelocity = 0;
+        vinyl.platter.rotation.y = 0;
+        vinyl.tonearm.rotation.y = VINYL_IDLE_ARM;
+        airlockOpen = false;
+        airlockTurns = 0;
+        airlockWheelTarget = 0;
+        airlockWheelAngle = 0;
+        airlockOpenProgress = 0;
+        airlock.wheel.rotation.z = 0;
+        airlock.hinge.rotation.y = 0;
+        setAirlockLamp(false);
         treeGroup.rotation.z = 0;
         for (const bell of bellMeshes) bell.rotation.z = 0;
         lastHit = null;
@@ -1465,6 +1857,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       if (disposed) return;
       disposed = true;
       stopMusic();
+      stopVinylAudio();
       if (raf !== null) window.cancelAnimationFrame(raf);
       raf = null;
       scene.remove(root);
