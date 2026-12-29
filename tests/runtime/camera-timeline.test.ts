@@ -18,6 +18,7 @@ import {
   setCameraKeyframeEasing,
   setCameraKeyframeEasings,
   setCameraKeyframePose,
+  setCameraKeyframePosition,
   upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
@@ -343,6 +344,26 @@ describe("camera keyframe pose editing", () => {
     expect(() => setCameraKeyframePose(source, 3, { position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
     expect(() => setCameraKeyframePose(source, Number.NaN, { position: [1, 1, 5], target: [0, 0, 0] })).toThrow(/time must be finite/);
     expect(() => setCameraKeyframePose(source, 3, { position: [1, 1, 5], target: [0, 0, 0] }, -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe position editing", () => {
+  it("moves only the position near a time while preserving target, fov, easing and source", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], fov: 45, easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "hold" },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0], easing: "ease-out" },
+    ];
+    const moved = setCameraKeyframePosition(source, 3.01, [4, 3, 7]);
+    expect(moved[1]).toEqual({ time: 3, position: [4, 3, 7], target: [0, 1, 0], fov: 55, easing: "hold" });
+    expect(moved[0]).toEqual(source[0]);
+    expect(moved[2]).toEqual({ time: 6, position: [6, 0, 5], target: [0, 1, 0], fov: 55, easing: "ease-out" });
+    expect(source[1]!.position).toEqual([3, 2, 8]);
+    expect(() => setCameraKeyframePosition(source, 1.5, [4, 3, 7])).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframePosition(source, 3, [0, 1, 0])).toThrow(/must not coincide/);
+    expect(() => setCameraKeyframePosition(source, 3, [Number.NaN, 1, 2])).toThrow(/finite \[x, y, z\]/);
+    expect(() => setCameraKeyframePosition(source, Number.NaN, [4, 3, 7])).toThrow(/time must be finite/);
+    expect(() => setCameraKeyframePosition(source, 3, [4, 3, 7], -1)).toThrow(/tolerance/);
   });
 });
 
