@@ -37,6 +37,7 @@ import {
   setCameraKeyframeEasing,
   setCameraKeyframeEasings,
   setCameraKeyframePose,
+  setCameraKeyframePosition,
   upsertCameraKeyframe,
   XMAS_INPUT_ACTIONS,
   type XmasInputAction,
@@ -61,6 +62,7 @@ import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
 import { attachSplatLayer, parseSplatAssetQuery, parseSplatQuery, resolveSplatOptions, type SplatLayerHandle } from "./splatLayer";
 import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
+import { attachTimelinePathOverlay, type TimelinePathHandle } from "./timelinePath";
 import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
 import { XMAS_PLAYER_RADIUS, XMAS_WALK_BOUNDS, XMAS_WALK_COLLIDERS } from "./xmasWalkColliders";
 
@@ -223,6 +225,14 @@ type GloamingWindow = Window & {
     toggleSection(): void;
     saveBookmark(): void;
   };
+  __gloamingTimelinePath?: {
+    visible: boolean;
+    keyCount: number;
+    selectedCount: number;
+    dragging: boolean;
+    draggingTime: number | null;
+    project(time: number): { x: number; y: number } | null;
+  };
   chrome?: { webview?: { postMessage(message: unknown): void } };
 };
 
@@ -292,6 +302,7 @@ export function App() {
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineMarks, setTimelineMarks] = useState<Array<{ time: number; easing: CameraEasing }>>([]);
   const [selectedKeyTimes, setSelectedKeyTimes] = useState<number[]>([]);
+  const [showTimelinePath, setShowTimelinePath] = useState(false);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const [newKeyTime, setNewKeyTime] = useState("0");
@@ -302,7 +313,26 @@ export function App() {
   const timelineRaf = useRef<number | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const keyDragRef = useRef<{ pointerId: number; time: number; moved: boolean } | null>(null);
+  const timelinePathRef = useRef<TimelinePathHandle | null>(null);
+  const selectedKeyTimesRef = useRef<number[]>([]);
+  selectedKeyTimesRef.current = selectedKeyTimes;
   const isKeySelected = (time: number) => selectedKeyTimes.some((selected) => Math.abs(selected - time) <= 0.02);
+  const syncTimelinePathWindow = () => {
+    const handle = timelinePathRef.current;
+    if (!handle) {
+      delete (window as GloamingWindow).__gloamingTimelinePath;
+      return;
+    }
+    const status = handle.status();
+    (window as GloamingWindow).__gloamingTimelinePath = {
+      visible: true,
+      keyCount: status.keyCount,
+      selectedCount: selectedKeyTimesRef.current.length,
+      dragging: status.dragging,
+      draggingTime: status.draggingTime,
+      project: (time) => handle.project(time),
+    };
+  };
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
@@ -504,6 +534,9 @@ export function App() {
       xmasRef.current?.dispose();
       xmasRef.current = null;
       delete (window as GloamingWindow).__gloamingXmas;
+      timelinePathRef.current?.dispose();
+      timelinePathRef.current = null;
+      delete (window as GloamingWindow).__gloamingTimelinePath;
       if ((window as GloamingWindow).__gloamingExperience === experience.current) {
         delete (window as GloamingWindow).__gloamingExperience;
       }
@@ -512,6 +545,69 @@ export function App() {
       experience.current = null;
     };
   }, [data, cameraId, reloadKey, driftMode]);
+
+  useEffect(() => {
+    if (!showTimelinePath || !ready) return;
+    const instance = experience.current;
+    if (!instance) return;
+    const handle = attachTimelinePathOverlay(instance, {
+      onSelectKeyframe: (time) => {
+        const timeline = timelineRef.current;
+        if (!timeline) return;
+        cancelTimelineFrame();
+        timeline.pause();
+        timeline.seek(time);
+        setTimelinePlaying(false);
+        setTimelineTime(timeline.time);
+        setNewKeyTime(time.toFixed(2));
+        setSelectedKeyTimes([time]);
+        setTimelineNote(`PATH KEY · ${time.toFixed(2)}s`);
+      },
+      onMoveKeyframe: (time, position) => {
+        const timeline = timelineRef.current;
+        if (!timeline) return;
+        let frames;
+        try {
+          frames = setCameraKeyframePosition(timeline.keyframes, time, position);
+        } catch {
+          return;
+        }
+        const cursor = timeline.time;
+        cancelTimelineFrame();
+        const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+        nextTimeline.seek(cursor);
+        timelineRef.current = nextTimeline;
+        setTimelineDuration(nextTimeline.duration);
+        setTimelineKeyCount(nextTimeline.keyframes.length);
+        setTimelineMarks(timelineMarksFrom(nextTimeline));
+        setTimelinePlaying(false);
+        setTimelineTime(nextTimeline.time);
+        setTimelineNote(`PATH POSE · ${time.toFixed(2)}s`);
+      },
+      onDragState: (dragging, time) => {
+        if (!dragging && time !== null) setTimelineNote(`PATH KEY · ${time.toFixed(2)}s`);
+        syncTimelinePathWindow();
+      },
+    });
+    timelinePathRef.current = handle;
+    handle.update(timelineRef.current?.keyframes ?? [], selectedKeyTimesRef.current);
+    syncTimelinePathWindow();
+    return () => {
+      if (timelinePathRef.current === handle) {
+        timelinePathRef.current = null;
+        delete (window as GloamingWindow).__gloamingTimelinePath;
+      }
+      handle.dispose();
+    };
+  }, [showTimelinePath, ready]);
+
+  useEffect(() => {
+    if (!showTimelinePath || !ready) return;
+    const handle = timelinePathRef.current;
+    if (!handle) return;
+    handle.update(timelineRef.current?.keyframes ?? [], selectedKeyTimes);
+    syncTimelinePathWindow();
+  }, [showTimelinePath, ready, timelineMarks, selectedKeyTimes]);
 
   useEffect(() => {
     experience.current?.setQuality(quality);
@@ -1243,6 +1339,12 @@ export function App() {
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
     setTimelineNote(`REMOVED ${removedCount} KEYS`);
+  };
+  const toggleTimelinePath = () => {
+    if (!ready) return;
+    const next = !showTimelinePath;
+    setShowTimelinePath(next);
+    setTimelineNote(next ? "3D PATH ON" : "3D PATH OFF");
   };
   const beginKeyDrag = (event: ReactPointerEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
     if (!ready || keyDragRef.current) return;
@@ -2295,6 +2397,19 @@ export function App() {
               <option value="hold">Hold</option>
             </select>
             <button type="button" className="tool-button" data-testid="timeline-apply-easing" disabled={!ready} onClick={applyTimelineEasing}>APPLY EASE</button>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className={`tool-button${showTimelinePath ? " is-active" : ""}`}
+              data-testid="timeline-path-toggle"
+              aria-pressed={showTimelinePath}
+              disabled={!ready}
+              onClick={toggleTimelinePath}
+            >
+              {showTimelinePath ? "3D PATH ON" : "3D PATH"}
+            </button>
+            <span className="tool-readout" data-testid="timeline-path-status">{showTimelinePath ? "DRAG HANDLE" : "PATH OFF"}</span>
           </div>
           <div className="director-transport">
             <button

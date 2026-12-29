@@ -1643,3 +1643,126 @@ test("batch selects, eases and removes camera keyframes", async ({ page }) => {
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("shows and drags the 3D camera keyframe path", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("timeline-track").scrollIntoViewIfNeeded();
+  const pathToggle = page.getByTestId("timeline-path-toggle");
+  await expect(pathToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("timeline-path-status")).toHaveText("PATH OFF");
+
+  const readKeyframes = async () => {
+    const exportedPromise = page.waitForEvent("download");
+    await page.getByTestId("timeline-export").click();
+    const exportedDoc = JSON.parse(readFileSync((await (await exportedPromise).path())!, "utf8")) as {
+      keyframes: Array<{ time: number; position: number[]; target: number[] }>;
+    };
+    return exportedDoc.keyframes;
+  };
+  const beforeFrames = await readKeyframes();
+
+  await pathToggle.click();
+  await expect(pathToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("timeline-path-status")).toHaveText("DRAG HANDLE");
+  await expect(page.getByTestId("timeline-note")).toHaveText("3D PATH ON");
+  await expect.poll(() => page.evaluate(() => {
+    const status = (window as unknown as {
+      __gloamingTimelinePath?: { visible: boolean; keyCount: number; selectedCount: number };
+    }).__gloamingTimelinePath;
+    return status ? `${status.visible}:${status.keyCount}:${status.selectedCount}` : "missing";
+  })).toBe("true:3:0");
+  expect(await page.evaluate(() => {
+    const win = window as unknown as {
+      __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } };
+    };
+    return Boolean(win.__gloamingExperience?.scene.getObjectByName("gloaming-timeline-path-root"));
+  })).toBe(true);
+
+  // Step back from the anchor pose so all three orbit keyframes and the connecting path fit in view.
+  expect(await page.evaluate(() => {
+    const win = window as unknown as {
+      __gloamingExperience?: {
+        getCameraPose(): { position: number[]; target: number[]; fov?: number };
+        setCameraPose(pose: { position: number[]; target: number[]; fov?: number }): boolean;
+      };
+    };
+    const exp = win.__gloamingExperience;
+    if (!exp) return false;
+    const pose = exp.getCameraPose();
+    const position = [
+      pose.target[0]! + (pose.position[0]! - pose.target[0]!) * 2.4,
+      pose.target[1]! + (pose.position[1]! - pose.target[1]!) * 2.4 + 2.5,
+      pose.target[2]! + (pose.position[2]! - pose.target[2]!) * 2.4,
+    ];
+    return exp.setCameraPose({
+      position,
+      target: pose.target,
+      ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+    });
+  })).toBe(true);
+
+  const start = await page.evaluate(() => {
+    const status = (window as unknown as {
+      __gloamingTimelinePath?: { project(time: number): { x: number; y: number } | null };
+    }).__gloamingTimelinePath;
+    return status?.project(3) ?? null;
+  });
+  expect(start).toBeTruthy();
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? null, start!)).toBe("CANVAS");
+  const canvasBox = await page.getByTestId("scene-canvas").boundingBox();
+  const centerX = (canvasBox?.x ?? 0) + (canvasBox?.width ?? 0) / 2;
+  const dragX = start!.x + (start!.x > centerX ? -45 : 45);
+  const dragY = start!.y + 20;
+
+  await page.mouse.move(start!.x, start!.y);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => {
+    const status = (window as unknown as {
+      __gloamingTimelinePath?: { dragging: boolean; draggingTime: number | null; selectedCount: number };
+    }).__gloamingTimelinePath;
+    return status ? `${status.dragging}:${status.draggingTime}:${status.selectedCount}` : "missing";
+  })).toBe("true:3:1");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-selected", "true");
+  await page.mouse.move(dragX, dragY, { steps: 8 });
+  await expect(page.getByTestId("timeline-note")).toHaveText("PATH POSE · 3.00s");
+  await page.mouse.up();
+  await expect(page.getByTestId("timeline-note")).toHaveText("PATH KEY · 3.00s");
+  await expect.poll(() => page.evaluate(() => {
+    const status = (window as unknown as { __gloamingTimelinePath?: { dragging: boolean } }).__gloamingTimelinePath;
+    return status?.dragging ?? null;
+  })).toBe(false);
+
+  const afterFrames = await readKeyframes();
+  expect(afterFrames.map((frame) => frame.time)).toEqual(beforeFrames.map((frame) => frame.time));
+  expect(afterFrames[0]!.position).toEqual(beforeFrames[0]!.position);
+  const moved = Math.hypot(
+    afterFrames[1]!.position[0]! - beforeFrames[1]!.position[0]!,
+    afterFrames[1]!.position[1]! - beforeFrames[1]!.position[1]!,
+    afterFrames[1]!.position[2]! - beforeFrames[1]!.position[2]!,
+  );
+  expect(moved).toBeGreaterThan(0.05);
+
+  await pathToggle.click();
+  await expect(pathToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("timeline-path-status")).toHaveText("PATH OFF");
+  await expect(page.getByTestId("timeline-note")).toHaveText("3D PATH OFF");
+  expect(await page.evaluate(() => {
+    const win = window as unknown as {
+      __gloamingTimelinePath?: unknown;
+      __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } };
+    };
+    return {
+      status: win.__gloamingTimelinePath ?? null,
+      root: Boolean(win.__gloamingExperience?.scene.getObjectByName("gloaming-timeline-path-root")),
+    };
+  })).toEqual({ status: null, root: false });
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
