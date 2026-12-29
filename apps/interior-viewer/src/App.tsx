@@ -182,6 +182,9 @@ interface XmasStatus {
   pointerLocked?: boolean;
   spaceFlight?: boolean;
   postcardRevealed?: boolean;
+  vinylPlaying?: boolean;
+  airlockOpen?: boolean;
+  airlockTurns?: number;
   lastHit?: string | null;
   hudVisible?: boolean;
   message?: string;
@@ -1413,6 +1416,9 @@ export function App() {
       pointerLocked: xmasPointerLockedRef.current,
       spaceFlight: xmasSpaceFlightRef.current.active,
       postcardRevealed: snapshot.postcardRevealed,
+      vinylPlaying: snapshot.vinylPlaying,
+      airlockOpen: snapshot.airlockOpen,
+      airlockTurns: snapshot.airlockTurns,
       lastHit: snapshot.lastHit,
       hudVisible: xmasHudVisibleRef.current,
     };
@@ -2235,6 +2241,8 @@ export function App() {
                 {xmasState.pointerLocked ? " · POINTER LOCK" : ""}
                 {xmasState.spaceFlight ? " · SPACE FLIGHT" : ""}
                 {xmasState.postcardRevealed ? " · POSTCARD" : ""}
+                {xmasState.vinylPlaying ? " · VINYL" : ""}
+                {xmasState.airlockOpen ? " · AIRLOCK OPEN" : xmasState.airlockTurns ? ` · AIRLOCK ${xmasState.airlockTurns}/3` : ""}
                 {xmasState.lastHit ? ` · LAST ${xmasState.lastHit}` : ""}
               </p>
             )}
@@ -2244,7 +2252,7 @@ export function App() {
             {xmasState.status === "starting" && (
               <p className="xmas-stats" data-testid="xmas-stats">PREPARING DIORAMA…</p>
             )}
-            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer or bed corner · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
+            <p className="xmas-keys">WASD move · SHIFT sprint · C crouch · RMB drag look · F pointer lock · V space flight · CLICK gift, candy, drawer, bed corner, vinyl or airlock wheel · B / SPACE burst · T shake tree · L lights · M music · ESC pause · G zero-G · E wireframe · R reset · H hide HUD</p>
           </section>
         )}
         <div
