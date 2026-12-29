@@ -133,7 +133,7 @@ export interface WasmPhysicsSession {
   readonly bodyCount: number;
   step(): WasmPhysicsStepResult;
   bodies(): WasmBodyState[];
-  /** Applies immediate commands (`setGravity`, `setVelocity`, `applyImpulse`, `setAngularVelocity`, `applyTorque`, `moveKinematic`, `removeBody`). */
+  /** Applies immediate commands (`setGravity`, `setVelocity`, `applyImpulse`, `setAngularVelocity`, `applyTorque`, `moveKinematic`, `removeBody`, constraint add commands). */
   applyCommand(command: WasmReplayCommand): void;
   dispose(): void;
 }
@@ -241,6 +241,131 @@ interface SingleRun {
   steps: number;
   bodies: WasmBodyState[];
   triggerEvents: WasmTriggerEvent[];
+}
+
+type ConstraintApplier = (command: WasmReplayCommand, step: number, bodyIndex: number) => number;
+
+function createConstraintApplier(
+  module: GloamingJoltModule,
+  world: number,
+  allocate: (values: readonly number[]) => number,
+  allocateInts: (values: readonly number[]) => number,
+  bodyIds: readonly number[],
+  removed: readonly boolean[],
+): ConstraintApplier {
+  return (command, step, bodyIndex) => {
+    const bodyB = command.bodyB;
+    if (bodyB === undefined || !Number.isInteger(bodyB) || bodyB < 0 || bodyB >= bodyIds.length || bodyB === bodyIndex) {
+      throw new Error(`Constraint ${command.kind} at step ${step} references invalid bodyB ${String(command.bodyB)}.`);
+    }
+    if (removed[bodyB] === true) throw new Error(`Constraint ${command.kind} at step ${step} targets removed body ${bodyB}.`);
+    const bodyIdA = bodyIds[bodyIndex]!;
+    const bodyIdB = bodyIds[bodyB]!;
+    const pointA = allocate(readVec3Tuple(command.value, "value"));
+    const pointB = allocate(readVec3Tuple(command.pointB, "pointB"));
+    const rejectSpring = (): void => {
+      if (command.springFrequency !== undefined || command.springDamping !== undefined) throw new Error(`${command.kind} does not support springFrequency/springDamping.`);
+    };
+    const readSpring = (): { frequency: number; damping: number } => {
+      const frequency = command.springFrequency;
+      const damping = command.springDamping;
+      if (frequency === undefined || damping === undefined) throw new Error(`${command.kind} spring requires both springFrequency and springDamping.`);
+      if (!isFiniteNumber(frequency) || !isFiniteNumber(damping) || frequency <= 0 || frequency > 100 || damping < 0 || damping > 10) {
+        throw new Error(`${command.kind} spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.`);
+      }
+      return { frequency, damping };
+    };
+    let constraintId = -1;
+    switch (command.kind) {
+      case "addDistanceConstraint": {
+        const minDistance = command.minDistance;
+        const maxDistance = command.maxDistance;
+        if (!isFiniteNumber(minDistance) || !isFiniteNumber(maxDistance) || minDistance < 0 || maxDistance < minDistance) {
+          throw new Error("addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
+        }
+        if (command.springFrequency !== undefined || command.springDamping !== undefined) {
+          const spring = readSpring();
+          constraintId = module._gj_world_add_distance_constraint_spring(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance, spring.frequency, spring.damping);
+        } else {
+          constraintId = module._gj_world_add_distance_constraint(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance);
+        }
+        break;
+      }
+      case "addPointConstraint":
+        rejectSpring();
+        if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) throw new Error("addPointConstraint does not accept axis/limitMin/limitMax.");
+        constraintId = module._gj_world_add_point_constraint(world, bodyIdA, bodyIdB, pointA, pointB);
+        break;
+      case "addHingeConstraint":
+      case "addSliderConstraint": {
+        rejectSpring();
+        const axis = readVec3Tuple(command.axis, "axis");
+        if (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] < 1e-12) throw new Error(`${command.kind} requires a non-zero axis.`);
+        const axisPointer = allocate(axis);
+        if (command.limitMin !== undefined || command.limitMax !== undefined) {
+          const min = command.limitMin;
+          const max = command.limitMax;
+          if (!isFiniteNumber(min) || !isFiniteNumber(max) || min > max) throw new Error(`${command.kind} limitMin/limitMax must be finite and ordered.`);
+          if (command.kind === "addHingeConstraint") {
+            if (min < -Math.PI - 1e-4 || max > Math.PI + 1e-4 || min > 0 || max < 0) throw new Error("addHingeConstraint limits require -pi <= min <= 0 <= max <= pi.");
+            constraintId = module._gj_world_add_hinge_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
+          } else {
+            if (min > 0 || max < 0) throw new Error("addSliderConstraint limits require min <= 0 <= max.");
+            constraintId = module._gj_world_add_slider_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
+          }
+        } else {
+          constraintId = command.kind === "addHingeConstraint"
+            ? module._gj_world_add_hinge_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer)
+            : module._gj_world_add_slider_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer);
+        }
+        break;
+      }
+      case "addSixDofConstraint": {
+        if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) {
+          throw new Error("addSixDofConstraint uses axisX/axisY/axisX2/axisY2/linearLimits/angularLimits.");
+        }
+        const axisX = command.axisX === undefined ? ([1, 0, 0] as [number, number, number]) : readVec3Tuple(command.axisX, "axisX");
+        const axisY = command.axisY === undefined ? ([0, 1, 0] as [number, number, number]) : readVec3Tuple(command.axisY, "axisY");
+        const axisX2 = command.axisX2 === undefined ? axisX : readVec3Tuple(command.axisX2, "axisX2");
+        const axisY2 = command.axisY2 === undefined ? axisY : readVec3Tuple(command.axisY2, "axisY2");
+        if (!isValidFrameTuple(axisX, axisY) || !isValidFrameTuple(axisX2, axisY2)) {
+          throw new Error("addSixDofConstraint requires non-zero, non-collinear frame axes (axisX/axisY and axisX2/axisY2).");
+        }
+        const linearLimits = readAxisLimits(command.linearLimits, "linearLimits", false);
+        const angularLimits = readAxisLimits(command.angularLimits, "angularLimits", true);
+        const combined = [...linearLimits, ...angularLimits];
+        const modesPointer = allocateInts(combined.map((limit) => limit.mode));
+        const minPointer = allocate(combined.map((limit) => limit.min));
+        const maxPointer = allocate(combined.map((limit) => limit.max));
+        const axisXPointer = allocate(axisX);
+        const axisYPointer = allocate(axisY);
+        const axisX2Pointer = allocate(axisX2);
+        const axisY2Pointer = allocate(axisY2);
+        const spring = command.springFrequency !== undefined || command.springDamping !== undefined ? readSpring() : { frequency: 0, damping: 0 };
+        constraintId = module._gj_world_add_six_dof_constraint(
+          world,
+          bodyIdA,
+          bodyIdB,
+          pointA,
+          pointB,
+          axisXPointer,
+          axisYPointer,
+          axisX2Pointer,
+          axisY2Pointer,
+          modesPointer,
+          minPointer,
+          maxPointer,
+          spring.frequency,
+          spring.damping,
+        );
+        break;
+      }
+      default:
+        throw new Error(`Unsupported WASM constraint command '${command.kind}'.`);
+    }
+    if (constraintId < 1) throw new Error(`Jolt WASM constraint creation failed for ${command.kind}: ${lastError(module)}`);
+    return constraintId;
+  };
 }
 
 async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun> {
@@ -385,118 +510,7 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
     snapshot();
     const triggerEvents: WasmTriggerEvent[] = [];
 
-    const applyConstraint = (command: WasmReplayCommand, step: number, bodyIndex: number): void => {
-      const bodyB = command.bodyB;
-      if (bodyB === undefined || !Number.isInteger(bodyB) || bodyB < 0 || bodyB >= bodyIds.length || bodyB === bodyIndex) {
-        throw new Error(`Constraint ${command.kind} at step ${step} references invalid bodyB ${String(command.bodyB)}.`);
-      }
-      if (removed[bodyB] === true) throw new Error(`Constraint ${command.kind} at step ${step} targets removed body ${bodyB}.`);
-      const bodyIdA = bodyIds[bodyIndex]!;
-      const bodyIdB = bodyIds[bodyB]!;
-      const pointA = allocate(readVec3Tuple(command.value, "value"));
-      const pointB = allocate(readVec3Tuple(command.pointB, "pointB"));
-      const rejectSpring = (): void => {
-        if (command.springFrequency !== undefined || command.springDamping !== undefined) throw new Error(`${command.kind} does not support springFrequency/springDamping.`);
-      };
-      const readSpring = (): { frequency: number; damping: number } => {
-        const frequency = command.springFrequency;
-        const damping = command.springDamping;
-        if (frequency === undefined || damping === undefined) throw new Error(`${command.kind} spring requires both springFrequency and springDamping.`);
-        if (!isFiniteNumber(frequency) || !isFiniteNumber(damping) || frequency <= 0 || frequency > 100 || damping < 0 || damping > 10) {
-          throw new Error(`${command.kind} spring requires 0 < springFrequency <= 100 and 0 <= springDamping <= 10.`);
-        }
-        return { frequency, damping };
-      };
-      let constraintId = -1;
-      switch (command.kind) {
-        case "addDistanceConstraint": {
-          const minDistance = command.minDistance;
-          const maxDistance = command.maxDistance;
-          if (!isFiniteNumber(minDistance) || !isFiniteNumber(maxDistance) || minDistance < 0 || maxDistance < minDistance) {
-            throw new Error("addDistanceConstraint requires 0 <= minDistance <= maxDistance.");
-          }
-          if (command.springFrequency !== undefined || command.springDamping !== undefined) {
-            const spring = readSpring();
-            constraintId = module._gj_world_add_distance_constraint_spring(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance, spring.frequency, spring.damping);
-          } else {
-            constraintId = module._gj_world_add_distance_constraint(world, bodyIdA, bodyIdB, pointA, pointB, minDistance, maxDistance);
-          }
-          break;
-        }
-        case "addPointConstraint":
-          rejectSpring();
-          if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) throw new Error("addPointConstraint does not accept axis/limitMin/limitMax.");
-          constraintId = module._gj_world_add_point_constraint(world, bodyIdA, bodyIdB, pointA, pointB);
-          break;
-        case "addHingeConstraint":
-        case "addSliderConstraint": {
-          rejectSpring();
-          const axis = readVec3Tuple(command.axis, "axis");
-          if (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] < 1e-12) throw new Error(`${command.kind} requires a non-zero axis.`);
-          const axisPointer = allocate(axis);
-          if (command.limitMin !== undefined || command.limitMax !== undefined) {
-            const min = command.limitMin;
-            const max = command.limitMax;
-            if (!isFiniteNumber(min) || !isFiniteNumber(max) || min > max) throw new Error(`${command.kind} limitMin/limitMax must be finite and ordered.`);
-            if (command.kind === "addHingeConstraint") {
-              if (min < -Math.PI - 1e-4 || max > Math.PI + 1e-4 || min > 0 || max < 0) throw new Error("addHingeConstraint limits require -pi <= min <= 0 <= max <= pi.");
-              constraintId = module._gj_world_add_hinge_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
-            } else {
-              if (min > 0 || max < 0) throw new Error("addSliderConstraint limits require min <= 0 <= max.");
-              constraintId = module._gj_world_add_slider_constraint_limited(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer, min, max);
-            }
-          } else {
-            constraintId = command.kind === "addHingeConstraint"
-              ? module._gj_world_add_hinge_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer)
-              : module._gj_world_add_slider_constraint(world, bodyIdA, bodyIdB, pointA, pointB, axisPointer);
-          }
-          break;
-        }
-        case "addSixDofConstraint": {
-          if (command.axis !== undefined || command.limitMin !== undefined || command.limitMax !== undefined) {
-            throw new Error("addSixDofConstraint uses axisX/axisY/axisX2/axisY2/linearLimits/angularLimits.");
-          }
-          const axisX = command.axisX === undefined ? ([1, 0, 0] as [number, number, number]) : readVec3Tuple(command.axisX, "axisX");
-          const axisY = command.axisY === undefined ? ([0, 1, 0] as [number, number, number]) : readVec3Tuple(command.axisY, "axisY");
-          const axisX2 = command.axisX2 === undefined ? axisX : readVec3Tuple(command.axisX2, "axisX2");
-          const axisY2 = command.axisY2 === undefined ? axisY : readVec3Tuple(command.axisY2, "axisY2");
-          if (!isValidFrameTuple(axisX, axisY) || !isValidFrameTuple(axisX2, axisY2)) {
-            throw new Error("addSixDofConstraint requires non-zero, non-collinear frame axes (axisX/axisY and axisX2/axisY2).");
-          }
-          const linearLimits = readAxisLimits(command.linearLimits, "linearLimits", false);
-          const angularLimits = readAxisLimits(command.angularLimits, "angularLimits", true);
-          const combined = [...linearLimits, ...angularLimits];
-          const modesPointer = allocateInts(combined.map((limit) => limit.mode));
-          const minPointer = allocate(combined.map((limit) => limit.min));
-          const maxPointer = allocate(combined.map((limit) => limit.max));
-          const axisXPointer = allocate(axisX);
-          const axisYPointer = allocate(axisY);
-          const axisX2Pointer = allocate(axisX2);
-          const axisY2Pointer = allocate(axisY2);
-          const spring = command.springFrequency !== undefined || command.springDamping !== undefined ? readSpring() : { frequency: 0, damping: 0 };
-          constraintId = module._gj_world_add_six_dof_constraint(
-            world,
-            bodyIdA,
-            bodyIdB,
-            pointA,
-            pointB,
-            axisXPointer,
-            axisYPointer,
-            axisX2Pointer,
-            axisY2Pointer,
-            modesPointer,
-            minPointer,
-            maxPointer,
-            spring.frequency,
-            spring.damping,
-          );
-          break;
-        }
-        default:
-          throw new Error(`Unsupported WASM constraint command '${command.kind}'.`);
-      }
-      if (constraintId < 1) throw new Error(`Jolt WASM constraint creation failed for ${command.kind}: ${lastError(module)}`);
-    };
+    const applyConstraint = createConstraintApplier(module, world, allocate, allocateInts, bodyIds, removed);
 
     const applyCommand = (command: WasmReplayCommand, step: number): void => {
       if (command.kind === "setGravity") {
@@ -676,6 +690,13 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
     allocations.push(pointer);
     return pointer;
   };
+  const allocateInts = (values: readonly number[]): number => {
+    const pointer = module._malloc(Math.max(1, values.length) * 4);
+    if (pointer === 0) throw new Error("Jolt WASM out of memory.");
+    module.HEAP32.set(values, pointer >>> 2);
+    allocations.push(pointer);
+    return pointer;
+  };
   let disposed = false;
   let stepIndex = 0;
 
@@ -778,6 +799,7 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
     };
 
     snapshot();
+    const applyConstraint = createConstraintApplier(module, world, allocate, allocateInts, bodyIds, removed);
     const drainTriggers = (): WasmTriggerEvent[] => {
       const events: WasmTriggerEvent[] = [];
       for (;;) {
@@ -813,7 +835,13 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
         || command.kind === "addSliderConstraint"
         || command.kind === "addSixDofConstraint"
       ) {
-        throw new Error(`Live physics session does not support constraint command '${command.kind}'.`);
+        const index = command.body;
+        if (!Number.isInteger(index) || index === undefined || index < 0 || index >= bodyIds.length) {
+          throw new Error(`Live constraint ${command.kind} references invalid body ${String(command.body)}.`);
+        }
+        if (removed[index] === true) throw new Error(`Live constraint ${command.kind} targets removed body ${index}.`);
+        applyConstraint(command, stepIndex, index);
+        return;
       }
       const index = command.body;
       if (!Number.isInteger(index) || index === undefined || index < 0 || index >= bodyIds.length) {

@@ -5,6 +5,7 @@ import {
   createPhysicsSession,
   runReplayWasm,
   type WasmPhysicsSession,
+  type WasmReplayBody,
   type WasmReplayCommand,
   type WasmReplayDefinition,
   type WasmTriggerEvent,
@@ -264,14 +265,7 @@ describe("Jolt WASM live physics session", () => {
       session.bodies()[1]!.linearVelocity.y,
       session.bodies()[1]!.linearVelocity.z,
     )).toBeLessThan(1);
-    expect(() => session.applyCommand({
-      step: 0,
-      kind: "addPointConstraint",
-      body: 0,
-      bodyB: 1,
-      value: { x: 0, y: 5, z: 0 },
-      pointB: { x: 0, y: 5, z: 0 },
-    })).toThrow(/does not support constraint/);
+    expect(() => session.applyCommand({ step: 0, kind: "teleport", body: 1 })).toThrow(/Unsupported live WASM command/);
     session.applyCommand({ step: 0, kind: "removeBody", body: 1 });
     expect(session.step().bodies[1]!.removed).toBe(true);
     expect(() => session.applyCommand({ step: 0, kind: "setVelocity", body: 1, value: { x: 0, y: 0, z: 0 } })).toThrow(/removed body/);
@@ -287,5 +281,97 @@ describe("Jolt WASM live physics session", () => {
       collisionMatrix: asymmetric,
       bodies: [{ shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 1, z: 0 } }],
     })).rejects.toThrow(/symmetric/);
+  });
+
+  it("applies live constraint commands with springs and limits", async () => {
+    const base = { value: { x: 0, y: 3, z: 0 }, pointB: { x: 0, y: 3, z: 0 } };
+    const cases: Array<{
+      label: string;
+      bodies: WasmReplayBody[];
+      command: WasmReplayCommand;
+      steps: number;
+      minY: number;
+      maxY: number;
+    }> = [
+      {
+        label: "distance spring",
+        bodies: [
+          { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 5, z: 0 } },
+          { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+        ],
+        command: { step: 0, kind: "addDistanceConstraint", body: 0, bodyB: 1, ...base, minDistance: 0.5, maxDistance: 1.5, springFrequency: 3, springDamping: 0.7 },
+        steps: 120,
+        minY: 0.5,
+        maxY: 3.6,
+      },
+      {
+        label: "point",
+        bodies: [
+          { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 4, z: 0 } },
+          { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+        ],
+        command: { step: 0, kind: "addPointConstraint", body: 0, bodyB: 1, ...base },
+        steps: 60,
+        minY: 2.4,
+        maxY: 3.6,
+      },
+      {
+        label: "hinge",
+        bodies: [
+          { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 4, z: 0 } },
+          { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+        ],
+        command: { step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, ...base, axis: { x: 0, y: 0, z: 1 }, limitMin: -0.5, limitMax: 0.5 },
+        steps: 60,
+        minY: 2.4,
+        maxY: 3.6,
+      },
+      {
+        label: "six DOF",
+        bodies: [
+          { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 3, z: 0 } },
+          { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 2.5, z: 0 } },
+        ],
+        command: {
+          step: 0,
+          kind: "addSixDofConstraint",
+          body: 0,
+          bodyB: 1,
+          ...base,
+          axisX: { x: 1, y: 0, z: 0 },
+          axisY: { x: 0, y: 1, z: 0 },
+          axisX2: { x: 0, y: 1, z: 0 },
+          axisY2: { x: 0, y: 0, z: 1 },
+          linearLimits: [{ mode: "free" }, { mode: "limited", min: -0.2, max: 0.2 }, { mode: "fixed" }],
+          angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+          springFrequency: 4,
+          springDamping: 0.8,
+        },
+        steps: 90,
+        minY: 1.5,
+        maxY: 3.2,
+      },
+    ];
+    for (const item of cases) {
+      const session = await createPhysicsSession({ gravity: { x: 0, y: -9.81, z: 0 }, bodies: item.bodies });
+      session.applyCommand(item.command);
+      for (let index = 0; index < item.steps; index += 1) session.step();
+      const bob = session.bodies()[1]!;
+      expect(bob.position.y, item.label).toBeGreaterThan(item.minY);
+      expect(bob.position.y, item.label).toBeLessThan(item.maxY);
+      session.dispose();
+    }
+
+    const session = await createPhysicsSession({
+      bodies: [
+        { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 4, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+      ],
+    });
+    expect(() => session.applyCommand({ step: 0, kind: "addPointConstraint", body: 0, bodyB: 5, ...base })).toThrow(/invalid bodyB/);
+    expect(() => session.applyCommand({ step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, ...base, axis: { x: 0, y: 0, z: 1 }, limitMin: 0.5, limitMax: 1 })).toThrow(/limits/);
+    session.applyCommand({ step: 0, kind: "removeBody", body: 1 });
+    expect(() => session.applyCommand({ step: 0, kind: "addDistanceConstraint", body: 0, bodyB: 1, ...base, minDistance: 0.5, maxDistance: 1 })).toThrow(/targets removed body/);
+    session.dispose();
   });
 });
