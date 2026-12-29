@@ -1766,3 +1766,55 @@ test("shows and drags the 3D camera keyframe path", async ({ page }) => {
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+
+test("marquee selects camera keyframes on the timeline track", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const track = page.getByTestId("timeline-track");
+  const key0 = page.getByTestId("timeline-key-0");
+  const key1 = page.getByTestId("timeline-key-1");
+  const key2 = page.getByTestId("timeline-key-2");
+  await track.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("timeline-selection-count")).toHaveText("0 SEL");
+  const box = await track.boundingBox();
+  expect(box).toBeTruthy();
+  const y = box!.y + box!.height / 2;
+
+  await page.mouse.move(box!.x + box!.width * 0.45, y);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width * 0.95, y, { steps: 6 });
+  await expect(page.getByTestId("timeline-marquee")).toBeVisible();
+  await expect(key1).toHaveAttribute("data-selected", "true");
+  await expect(key0).toHaveAttribute("data-selected", "false");
+  await expect(key2).toHaveAttribute("data-selected", "false");
+  await expect(page.getByTestId("timeline-selection-count")).toHaveText("1 SEL");
+  await page.mouse.up();
+  await expect(page.getByTestId("timeline-marquee")).toHaveCount(0);
+  await expect(page.getByTestId("timeline-note")).toHaveText("MARQUEE · 1 SEL");
+
+  await page.keyboard.down("Control");
+  await page.mouse.move(box!.x + box!.width * 0.95, y);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width + 20, y, { steps: 6 });
+  await expect(page.getByTestId("timeline-marquee")).toBeVisible();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(key0).toHaveAttribute("data-selected", "false");
+  await expect(key1).toHaveAttribute("data-selected", "true");
+  await expect(key2).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("timeline-selection-count")).toHaveText("2 SEL");
+  await expect(page.getByTestId("timeline-note")).toHaveText("MARQUEE · 2 SEL");
+
+  await page.getByTestId("timeline-clear-selection").click();
+  await expect(page.getByTestId("timeline-selection-count")).toHaveText("0 SEL");
+  await expect(key1).toHaveAttribute("data-selected", "false");
+  await expect(key2).toHaveAttribute("data-selected", "false");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
