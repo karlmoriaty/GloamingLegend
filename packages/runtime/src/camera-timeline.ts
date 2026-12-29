@@ -525,6 +525,35 @@ export function setCameraKeyframePose(
   }));
 }
 
+/**
+ * Replaces only the position on every keyframe within `tolerance` of `time`, keeping target/fov/timing/easing.
+ * Throws when no keyframe matches or when the new position would coincide with the existing target.
+ */
+export function setCameraKeyframePosition(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  position: CameraVector3,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const nextPosition = readVector(position, "keyframe.position");
+  if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+    throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+  }
+  return normalizeKeyframes(frames.map((frame) => {
+    if (Math.abs(frame.time - time) > tolerance) return { ...frame };
+    const distance = Math.hypot(
+      nextPosition[0] - frame.target[0],
+      nextPosition[1] - frame.target[1],
+      nextPosition[2] - frame.target[2],
+    );
+    if (!(distance > MIN_DISTANCE)) throw new Error("keyframe.position must not coincide with keyframe.target.");
+    return { ...frame, position: nextPosition };
+  }));
+}
+
 /** Removes the keyframe nearest to `time` when more than one keyframe remains; returns the untouched list otherwise. */
 export function removeCameraKeyframe(keyframes: readonly CameraKeyframe[], time: number, tolerance = 0.02): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);
