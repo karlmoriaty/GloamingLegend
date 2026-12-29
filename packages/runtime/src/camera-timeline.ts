@@ -10,7 +10,10 @@
 
 export type CameraVector3 = [number, number, number];
 
-export type CameraEasing = "linear" | "ease-in-out" | "ease-out" | "hold";
+export type CameraEasing = "linear" | "ease-in-out" | "ease-out" | "hold" | "bezier";
+
+/** Cubic bezier control points [x1, y1, x2, y2] with x1/x2 in [0, 1]. */
+export type CameraCubicBezier = [number, number, number, number];
 
 export interface CameraPose {
   position: CameraVector3;
@@ -23,6 +26,8 @@ export interface CameraKeyframe extends CameraPose {
   time: number;
   /** Easing applied on the segment that starts at this keyframe (default ease-in-out). */
   easing?: CameraEasing;
+  /** Custom speed curve used when easing is "bezier". */
+  curve?: CameraCubicBezier;
 }
 
 export interface CameraTimelineSample {
@@ -45,11 +50,47 @@ export interface OrbitCameraTimelineOptions {
   keyframes?: number;
 }
 
-const EASINGS = new Set<CameraEasing>(["linear", "ease-in-out", "ease-out", "hold"]);
+const PRESET_EASINGS = new Set<CameraEasing>(["linear", "ease-in-out", "ease-out", "hold"]);
+const EASINGS = new Set<CameraEasing>(["linear", "ease-in-out", "ease-out", "hold", "bezier"]);
 const MIN_DISTANCE = 1e-6;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+function validateCubicBezier(value: unknown, label: string): CameraCubicBezier {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every(isFiniteNumber)) {
+    throw new Error(`${label} must be a finite [x1, y1, x2, y2] tuple.`);
+  }
+  const [x1, y1, x2, y2] = value as [number, number, number, number];
+  if (x1 < 0 || x1 > 1 || x2 < 0 || x2 > 1) {
+    throw new Error(`${label} x control points must be within [0, 1].`);
+  }
+  return [x1, y1, x2, y2];
+}
+
+function cubicBezierComponent(s: number, p1: number, p2: number): number {
+  const inverse = 1 - s;
+  return 3 * inverse * inverse * s * p1 + 3 * inverse * s * s * p2 + s * s * s;
+}
+
+function easeCubicBezier(curve: CameraCubicBezier, t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const [x1, y1, x2, y2] = curve;
+  let lower = 0;
+  let upper = 1;
+  for (let index = 0; index < 32; index += 1) {
+    const middle = (lower + upper) / 2;
+    if (cubicBezierComponent(middle, x1, x2) < t) lower = middle;
+    else upper = middle;
+  }
+  return cubicBezierComponent((lower + upper) / 2, y1, y2);
+}
+
+function withPresetEasing(frame: CameraKeyframe, easing: CameraEasing): CameraKeyframe {
+  const { curve: _curve, ...rest } = frame;
+  return { ...rest, easing };
 }
 
 function readVector(value: unknown, label: string): CameraVector3 {
@@ -101,7 +142,14 @@ function normalizeKeyframes(keyframes: readonly CameraKeyframe[]): CameraKeyfram
     if (!isFiniteNumber(frame.time) || frame.time < 0) throw new Error(`${label}.time must be a finite number >= 0.`);
     if (index > 0 && !(frame.time > previousTime)) throw new Error(`${label}.time must be strictly increasing.`);
     const easing = frame.easing ?? "ease-in-out";
-    if (!EASINGS.has(easing)) throw new Error(`${label}.easing must be linear, ease-in-out, ease-out or hold.`);
+    if (!EASINGS.has(easing)) throw new Error(`${label}.easing must be linear, ease-in-out, ease-out, hold or bezier.`);
+    let curve: CameraCubicBezier | undefined;
+    if (easing === "bezier") {
+      if (frame.curve === undefined) throw new Error(`${label}.curve is required when easing is bezier.`);
+      curve = validateCubicBezier(frame.curve, `${label}.curve`);
+    } else if (frame.curve !== undefined) {
+      throw new Error(`${label}.curve requires easing "bezier".`);
+    }
     const pose = normalizePose(frame, label);
     if (pose.fov !== undefined) inheritedFov = pose.fov;
     const resolved: CameraKeyframe = {
@@ -110,6 +158,7 @@ function normalizeKeyframes(keyframes: readonly CameraKeyframe[]): CameraKeyfram
       target: pose.target,
       easing,
     };
+    if (curve !== undefined) resolved.curve = curve;
     if (inheritedFov !== undefined) resolved.fov = inheritedFov;
     normalized.push(resolved);
     previousTime = frame.time;
@@ -117,7 +166,7 @@ function normalizeKeyframes(keyframes: readonly CameraKeyframe[]): CameraKeyfram
   return normalized;
 }
 
-function easeFactor(t: number, easing: CameraEasing): number {
+function easeFactor(t: number, easing: CameraEasing, curve?: CameraCubicBezier): number {
   switch (easing) {
     case "linear":
       return t;
@@ -125,6 +174,8 @@ function easeFactor(t: number, easing: CameraEasing): number {
       return 1 - (1 - t) * (1 - t);
     case "hold":
       return 0;
+    case "bezier":
+      return easeCubicBezier(curve ?? [0.42, 0, 0.58, 1], t);
     case "ease-in-out":
     default:
       return t * t * (3 - 2 * t);
@@ -171,7 +222,7 @@ function sampleNormalized(frames: readonly CameraKeyframe[], time: number): Came
   const to = frames[index + 1]!;
   const span = to.time - from.time;
   const local = span > 0 ? (clamped - from.time) / span : 1;
-  const factor = easeFactor(Math.max(0, Math.min(1, local)), from.easing ?? "ease-in-out");
+  const factor = easeFactor(Math.max(0, Math.min(1, local)), from.easing ?? "ease-in-out", from.curve);
   const sample: CameraTimelineSample = {
     time: clamped,
     position: lerpTuple(from.position, to.position, factor),
@@ -392,7 +443,7 @@ export function upsertCameraKeyframe(
   if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
   const validated = validateCameraPose(pose, "keyframe");
   const easing = options.easing ?? "ease-in-out";
-  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  if (!PRESET_EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
   const frame: CameraKeyframe = {
     time,
     position: validated.position,
@@ -427,12 +478,12 @@ export function setCameraKeyframeEasing(
 ): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);
   if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
-  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  if (!PRESET_EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
   if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
   const matches = frames.filter((frame) => Math.abs(frame.time - time) <= tolerance);
   if (matches.length === 0) throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
   return normalizeKeyframes(frames.map((frame) => (
-    Math.abs(frame.time - time) <= tolerance ? { ...frame, easing } : { ...frame }
+    Math.abs(frame.time - time) <= tolerance ? withPresetEasing(frame, easing) : { ...frame }
   )));
 }
 
@@ -448,7 +499,7 @@ export function setCameraKeyframeEasings(
 ): CameraKeyframe[] {
   const frames = normalizeKeyframes(keyframes);
   const targets = validateKeyframeTimes(times);
-  if (!EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
+  if (!PRESET_EASINGS.has(easing)) throw new Error("Camera keyframe easing must be linear, ease-in-out, ease-out or hold.");
   if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
   for (const time of targets) {
     if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
@@ -456,7 +507,50 @@ export function setCameraKeyframeEasings(
     }
   }
   return normalizeKeyframes(frames.map((frame) => (
-    targets.some((time) => Math.abs(frame.time - time) <= tolerance) ? { ...frame, easing } : { ...frame }
+    targets.some((time) => Math.abs(frame.time - time) <= tolerance) ? withPresetEasing(frame, easing) : { ...frame }
+  )));
+}
+
+/** Replaces the speed curve with a cubic bezier on keyframes within `tolerance` of `time`, keeping pose/timing unchanged. */
+export function setCameraKeyframeCurve(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  curve: CameraCubicBezier,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const validated = validateCubicBezier(curve, "Camera keyframe curve");
+  if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+    throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+  }
+  return normalizeKeyframes(frames.map((frame) => (
+    Math.abs(frame.time - time) <= tolerance ? { ...frame, easing: "bezier", curve: validated } : { ...frame }
+  )));
+}
+
+/**
+ * Replaces the speed curve with a cubic bezier on every keyframe matched by any of `times` (within `tolerance`),
+ * keeping pose/timing unchanged. Throws when any requested time has no matching keyframe. Returns a new array.
+ */
+export function setCameraKeyframeCurves(
+  keyframes: readonly CameraKeyframe[],
+  times: readonly number[],
+  curve: CameraCubicBezier,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  const targets = validateKeyframeTimes(times);
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const validated = validateCubicBezier(curve, "Camera keyframe curve");
+  for (const time of targets) {
+    if (!frames.some((frame) => Math.abs(frame.time - time) <= tolerance)) {
+      throw new Error(`No camera keyframe exists within ${tolerance}s of ${time}s.`);
+    }
+  }
+  return normalizeKeyframes(frames.map((frame) => (
+    targets.some((time) => Math.abs(frame.time - time) <= tolerance) ? { ...frame, easing: "bezier", curve: validated } : { ...frame }
   )));
 }
 
@@ -519,6 +613,7 @@ export function setCameraKeyframePose(
       target: validated.target,
       easing: frame.easing ?? "ease-in-out",
     };
+    if (frame.easing === "bezier" && frame.curve !== undefined) updated.curve = [...frame.curve];
     const fov = validated.fov ?? frame.fov;
     if (fov !== undefined) updated.fov = fov;
     return updated;
@@ -610,6 +705,7 @@ export function serializeCameraTimeline(keyframes: readonly CameraKeyframe[], op
         target: [frame.target[0], frame.target[1], frame.target[2]],
         easing: frame.easing ?? "ease-in-out",
       };
+      if (frame.curve !== undefined) keyframe.curve = [...frame.curve];
       if (frame.fov !== undefined) keyframe.fov = frame.fov;
       return keyframe;
     }),
@@ -646,7 +742,7 @@ export function parseCameraTimelineDocument(input: unknown): { keyframes: Camera
     );
     const easing = raw.easing ?? "ease-in-out";
     if (typeof easing !== "string" || !EASINGS.has(easing as CameraEasing)) {
-      throw new Error(`Camera move keyframe[${index}].easing must be linear, ease-in-out, ease-out or hold.`);
+      throw new Error(`Camera move keyframe[${index}].easing must be linear, ease-in-out, ease-out, hold or bezier.`);
     }
     const frame: CameraKeyframe = {
       time: raw.time,
@@ -654,6 +750,9 @@ export function parseCameraTimelineDocument(input: unknown): { keyframes: Camera
       target: pose.target,
       easing: easing as CameraEasing,
     };
+    if (raw.curve !== undefined) {
+      frame.curve = validateCubicBezier(raw.curve, `Camera move keyframe[${index}].curve`);
+    }
     if (pose.fov !== undefined) frame.fov = pose.fov;
     return frame;
   });
