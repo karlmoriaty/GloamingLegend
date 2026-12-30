@@ -2,7 +2,7 @@
 
 - 日期：2026-12-29
 - 分支：`feat/m13-jolt-core` 及后续 `feat/m13-replay-cli` / `feat/m13-distance-constraint` / `feat/m13-physics-schema` 等
-- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、接触碰撞事件、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配、实时会话约束命令与编辑器物理面板/碰撞线框**
+- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、接触碰撞事件、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配与编辑器物理面板/碰撞线框**
 - 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
 
 ## 1. 交付物
@@ -30,7 +30,7 @@
 
 1. **M13-B**：凸包/三角网格碰撞体、角色控制器、接触点/冲量碰撞事件（当前仅触发器 enter/exit）与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器与 solver 参数已交付。
 2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，也无暂停/单步控制；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
-3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话的 `applyCommand` 不支持约束命令（约束命令仅回放），三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
+3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
 5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
 
@@ -106,6 +106,8 @@ WASM 约束回放扩展（同分支）：`gloaming_jolt.d.ts` 补全约束导出
 
 M13-E 礼盒碎粒 / 糖果珠 / 零重力物理演示（同分支）：新增 `samples/MerryChristmas/merry-christmas.scene.json`（Schema v2，45 节点 / 17 材质 / 38 个可映射刚体：6 礼盒、12 糖果珠、2 黄铜铃、舱体/冷杉树/床/抽屉书桌静态体，`physics.solver` 自定义），`replays/gift-burst.replay.json`（120 步、20 刚体、25 命令：step 0 径向速度+力矩、step 20 切零重力；静态传感器触发器产生 36 个 enter/exit 事件，确定性哈希）与 `replays/zero-gravity-candies.replay.json`（90 步、16 糖果球、32 线/角速度命令，零重力不坠落）。`tools/validate-scene.mjs` 0 errors；新增 `MerryChristmasDemoTests` 验证场景 `physics scene --emit-replay --steps 30` 输出 38 刚体并确定性仿真、gift-burst 的 25 命令/20 刚体/触发器 enter 事件、zero-gravity 的 32 命令/16 刚体/最小 y>0.4，Cli 测试 **74/74**；新增 `samples/MerryChristmas/README.md` 与 `docs/milestones/M15-MerryChristmas-Progress-v0.1.md` 如实记录 1:1 视觉/交互/音频/基准资产仍缺。
 
-WASM 实时会话与 viewer Physics PIE：`physics-wasm.ts` 新增 `WasmPhysicsWorldDefinition`/`WasmPhysicsStepResult`/`WasmPhysicsSession`/`createPhysicsSession`（持久世界 `step()`、`bodies()`、即时 `applyCommand`、触发器事件、`dispose()`；约束命令仍仅回放）。测试 `tests/runtime/physics-wasm.test.ts` 增至 10 项，runtime **91/91**。viewer 新增 `apps/interior-viewer/src/physicsPie.ts`（19 刚体：地面 + 12 球 + 6 盒，60Hz 固定步进、BURST 径向速度、ZERO-G 重力切换、STOP 释放网格与 WASM 世界）与 Director `Physics PIE` 控件；Vite/tsconfig 接入 `@gloaminglegend/runtime/physics-wasm` 子路径（WASM 1,286,365 B 独立资源懒加载）。viewer E2E 断言启动 19 刚体步进、`gloaming-pie-root` 出现、BURST/ZERO-G 切换、STOP 清理归 idle，本机 viewer.spec 10.8s 通过。缺口：PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，实时会话不含约束命令。
+WASM 实时会话与 viewer Physics PIE：`physics-wasm.ts` 新增 `WasmPhysicsWorldDefinition`/`WasmPhysicsStepResult`/`WasmPhysicsSession`/`createPhysicsSession`（持久世界 `step()`、`bodies()`、即时 `applyCommand`、触发器事件、`dispose()`；约束命令仍仅回放）。测试 `tests/runtime/physics-wasm.test.ts` 增至 10 项，runtime **91/91**。viewer 新增 `apps/interior-viewer/src/physicsPie.ts`（19 刚体：地面 + 12 球 + 6 盒，60Hz 固定步进、BURST 径向速度、ZERO-G 重力切换、STOP 释放网格与 WASM 世界）与 Director `Physics PIE` 控件；Vite/tsconfig 接入 `@gloaminglegend/runtime/physics-wasm` 子路径（WASM 1,286,365 B 独立资源懒加载）。viewer E2E 断言启动 19 刚体步进、`gloaming-pie-root` 出现、BURST/ZERO-G 切换、STOP 清理归 idle，本机 viewer.spec 10.8s 通过。缺口：PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`。
 
-缺口：触发器仅 enter/exit（无 stay/接触点/冲量）；6DOF 角限位无软弹簧与马达/摩擦参数；`_col_*` 自动映射、场景组件到编辑器/PIE 的物理装配尚未消费。
+WASM 实时会话约束命令：抽取共享 `createConstraintApplier`（回放与实时会话复用 distance/spring、point、hinge/slider 限位、sixdof 帧/限位/弹簧参数校验与创建），`createPhysicsSession.applyCommand` 现支持 `addDistanceConstraint`（含弹簧）、`addPointConstraint`、`addHingeConstraint`/`addSliderConstraint`（含限位）与 `addSixDofConstraint`（帧/限位/平移弹簧），复用非法 body/bodyB、已移除刚体、限位与弹簧校验并仍拒绝未知命令；`tests/runtime/physics-wasm.test.ts` 增至 11 项（实时会话 distance 弹簧/point/hinge 限位/sixdof 驱动 60–120 步稳定，非法 bodyB、非法 hinge 限位与已移除刚体拒绝），`npm run test:runtime` **143/143**。
+
+缺口：触发器仅 enter/exit（无 stay/接触点/冲量）；6DOF 角限位无软弹簧与马达/摩擦参数；实时会话暂未暴露约束移除/计数查询；`_col_*` 自动映射、场景组件到编辑器/PIE 的物理装配尚未消费。
