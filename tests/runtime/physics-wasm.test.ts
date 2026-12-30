@@ -35,6 +35,17 @@ describe("Jolt WASM replay runtime", () => {
     expect(sphere.position.y).toBeLessThan(0.65);
     expect(sphere.linearVelocity.y).toBeLessThan(1);
     expect(result.triggerEvents).toEqual([]);
+    expect(result.contactEvents.length).toBeGreaterThan(0);
+    expect(result.contactEvents).toContainEqual(expect.objectContaining({ step: expect.any(Number), type: "enter", bodyA: 0, bodyB: 1 }));
+    expect(result.contactEvents).toContainEqual(expect.objectContaining({ step: expect.any(Number), type: "stay", bodyA: 0, bodyB: 1 }));
+    expect(result.contactEvents.some((event) => event.type === "solved" && event.linearImpulse.y > 1)).toBe(true);
+    for (const event of result.contactEvents) {
+      expect(event.step).toBeGreaterThanOrEqual(0);
+      expect(event.step).toBeLessThan(120);
+      expect(Number.isFinite(event.penetration)).toBe(true);
+      expect(Number.isFinite(event.point.y)).toBe(true);
+      expect(Number.isFinite(event.normal.y)).toBe(true);
+    }
   });
 
   it("reports trigger enter and exit events for a sensor box", async () => {
@@ -55,6 +66,7 @@ describe("Jolt WASM replay runtime", () => {
     const exit = result.triggerEvents.find((event) => event.type === "exit");
     expect(enter?.step ?? -1).toBeGreaterThanOrEqual(0);
     expect(exit?.step ?? 0).toBeGreaterThan(enter?.step ?? 0);
+    expect(result.contactEvents).toEqual([]);
     // Sensors do not stop the sphere.
     expect(result.bodies[1]!.position.y).toBeLessThan(0);
   });
