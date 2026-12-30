@@ -193,6 +193,9 @@ interface XmasStatus {
   gifts?: number;
   candies?: number;
   candiesHit?: number;
+  triggerEnterCount?: number;
+  triggerStayCount?: number;
+  triggerExitCount?: number;
   burstCount?: number;
   zeroGravity?: boolean;
   wireframe?: boolean;
@@ -1805,6 +1808,9 @@ export function App() {
       gifts: snapshot.gifts,
       candies: snapshot.candies,
       candiesHit: snapshot.candiesHit,
+      triggerEnterCount: snapshot.triggerEnterCount,
+      triggerStayCount: snapshot.triggerStayCount,
+      triggerExitCount: snapshot.triggerExitCount,
       burstCount: snapshot.burstCount,
       zeroGravity: snapshot.zeroGravity,
       wireframe: snapshot.wireframe,

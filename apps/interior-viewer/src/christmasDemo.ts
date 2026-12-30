@@ -73,6 +73,9 @@ export interface ChristmasDemoSnapshot {
   gifts: number;
   candies: number;
   candiesHit: number;
+  triggerEnterCount: number;
+  triggerStayCount: number;
+  triggerExitCount: number;
   burstCount: number;
   zeroGravity: boolean;
   wireframe: boolean;
@@ -1630,6 +1633,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   };
   let resetting = false;
   const candiesHit = new Set<number>();
+  let triggerEnterCount = 0;
+  let triggerStayCount = 0;
+  let triggerExitCount = 0;
   let accumulator = 0;
   let last = performance.now();
   let raf: number | null = null;
@@ -1676,6 +1682,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
           stepIndex = result.step + 1;
           elapsedSeconds = stepIndex * FIXED_DELTA;
           for (const event of result.triggerEvents) {
+            if (event.type === "enter") triggerEnterCount += 1;
+            else if (event.type === "stay") triggerStayCount += 1;
+            else if (event.type === "exit") triggerExitCount += 1;
             if (event.type !== "enter") continue;
             const other = event.bodyA === SENSOR_INDEX ? event.bodyB : event.bodyB === SENSOR_INDEX ? event.bodyA : null;
             if (other !== null && other >= CANDY_START && other < CANDY_START + XMAS_CANDY_COUNT) candiesHit.add(other);
@@ -1702,6 +1711,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         gifts: XMAS_GIFT_COUNT,
         candies: XMAS_CANDY_COUNT,
         candiesHit: candiesHit.size,
+        triggerEnterCount,
+        triggerStayCount,
+        triggerExitCount,
         burstCount,
         zeroGravity,
         wireframe,
@@ -1950,6 +1962,9 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         for (const bell of bellMeshes) bell.rotation.z = 0;
         lastHit = null;
         candiesHit.clear();
+        triggerEnterCount = 0;
+        triggerStayCount = 0;
+        triggerExitCount = 0;
         for (let index = 0; index < DRAWER_COUNT; index += 1) {
           drawerTargets[index] = 0;
           drawerPositions[index] = 0;
