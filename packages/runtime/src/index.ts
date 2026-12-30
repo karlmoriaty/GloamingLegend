@@ -1307,7 +1307,11 @@ export interface ScenePhysicsBodySettings {
   angularDamping: number;
   collisionLayer: number;
   trigger: boolean;
+  shape?: ScenePhysicsShape;
+  params?: number[];
 }
+
+export type ScenePhysicsShape = "box" | "sphere" | "plane";
 
 export type ScenePhysicsJointKind = "distance" | "point" | "hinge" | "slider" | "sixdof";
 export type ScenePhysicsAxisMode = "fixed" | "free" | "limited";
@@ -1529,7 +1533,7 @@ export function readPhysicsBody(object: THREE.Object3D): ScenePhysicsBodySetting
     typeof body.collisionLayer === "number" && Number.isInteger(body.collisionLayer) && body.collisionLayer >= 0 && body.collisionLayer <= 31
       ? body.collisionLayer
       : 0;
-  return {
+  const result: ScenePhysicsBodySettings = {
     motion,
     friction,
     restitution,
@@ -1538,6 +1542,20 @@ export function readPhysicsBody(object: THREE.Object3D): ScenePhysicsBodySetting
     collisionLayer,
     trigger: body.trigger === true,
   };
+  const shape = body.shape;
+  if (shape === "box" || shape === "sphere" || shape === "plane") {
+    const expected = shape === "box" ? 3 : shape === "sphere" ? 1 : 0;
+    const params = Array.isArray(body.params) ? body.params : null;
+    if (
+      params !== null &&
+      params.length === expected &&
+      params.every((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
+    ) {
+      result.shape = shape;
+      result.params = [...params];
+    }
+  }
+  return result;
 }
 
 export function readToneMapping(value: unknown): THREE.ToneMapping {

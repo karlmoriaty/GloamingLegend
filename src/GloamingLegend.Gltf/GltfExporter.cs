@@ -471,6 +471,24 @@ public static class GltfExporter
             if (physicsBody.AngularDamping != 0.05) body["angularDamping"] = physicsBody.AngularDamping;
             if (physicsBody.CollisionLayer != 0) body["collisionLayer"] = physicsBody.CollisionLayer;
             if (physicsBody.Trigger) body["trigger"] = true;
+            if (node.Geometry is { } geometry)
+            {
+                switch (geometry.Kind)
+                {
+                    case GeometryKind.Box when geometry.Size is { Count: 3 } size:
+                        body["shape"] = "box";
+                        body["params"] = NumberArray([size[0] / 2, size[1] / 2, size[2] / 2]);
+                        break;
+                    case GeometryKind.Sphere when geometry.Radius is { } radius:
+                        body["shape"] = "sphere";
+                        body["params"] = NumberArray([radius]);
+                        break;
+                    case GeometryKind.Plane:
+                        body["shape"] = "plane";
+                        body["params"] = new JsonArray();
+                        break;
+                }
+            }
             legend["physicsBody"] = body;
         }
 
