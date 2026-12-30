@@ -156,7 +156,7 @@ export const TOOLS = [
   {
     name: "physics_validate",
     description:
-      "Map a scene's physics bodies and joints to a deterministic Jolt replay, simulate it twice and return steps, body count, commands, state hash and trigger events.",
+      "Map a scene's physics bodies and joints to a deterministic Jolt replay, simulate it twice and return steps, body count, commands, state hash, trigger events and contact events.",
     inputSchema: {
       type: "object",
       properties: {
@@ -519,6 +519,7 @@ async function scenePhysicsValidate(context, args) {
       deterministic: simulation.deterministic,
       stateHash: simulation.stateHash,
       triggerEvents: Array.isArray(simulation.triggerEvents) ? simulation.triggerEvents : [],
+      contactEvents: Array.isArray(simulation.contactEvents) ? simulation.contactEvents : [],
     };
   } finally {
     rmSync(temporary, { force: true });
