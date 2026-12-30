@@ -6,7 +6,11 @@
  */
 import {
   BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
   Group,
+  Line,
+  LineBasicMaterial,
   Mesh,
   MeshStandardMaterial,
   SphereGeometry,
@@ -38,6 +42,7 @@ export interface PhysicsPieSnapshot {
   triggerStayCount: number;
   triggerExitCount: number;
   activeContactMarkers: number;
+  activeContactVectors: number;
   maxContactImpulse: number;
 }
 
@@ -200,12 +205,33 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   const CONTACT_MARKER_LIFETIME = 0.25;
   const contactMarkers: Mesh[] = [];
   const markerLife: number[] = [];
+  const contactNormalLines: Line[] = [];
+  const contactImpulseLines: Line[] = [];
+  const createVectorLine = (name: string, color: number): Line => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(new Float32Array(6), 3));
+    const line = new Line(geometry, new LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+    line.name = name;
+    line.visible = false;
+    line.frustumCulled = false;
+    group.add(line);
+    return line;
+  };
+  const setVectorLine = (line: Line, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+    const attribute = line.geometry.getAttribute("position") as Float32BufferAttribute;
+    attribute.setXYZ(0, x0, y0, z0);
+    attribute.setXYZ(1, x1, y1, z1);
+    attribute.needsUpdate = true;
+    line.visible = true;
+  };
   for (let index = 0; index < CONTACT_MARKER_POOL; index += 1) {
     const marker = new Mesh(markerGeometry, markerMaterial);
     marker.name = `pie-contact-marker-${index}`;
     marker.visible = false;
     group.add(marker);
     contactMarkers.push(marker);
+    contactNormalLines.push(createVectorLine(`pie-contact-normal-${index}`, 0x4dd0e1));
+    contactImpulseLines.push(createVectorLine(`pie-contact-impulse-${index}`, 0xffb703));
     markerLife.push(0);
   }
   let nextMarker = 0;
@@ -254,6 +280,31 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
           marker.scale.setScalar(Math.min(2.2, 0.8 + Math.min(impulse, 8) * 0.15));
           marker.visible = true;
           markerLife[markerIndex] = CONTACT_MARKER_LIFETIME;
+          const { x: px, y: py, z: pz } = event.point;
+          const { x: nx, y: ny, z: nz } = event.normal;
+          const normalLength = Math.hypot(nx, ny, nz);
+          if (Number.isFinite(normalLength) && normalLength > 1e-6) {
+            setVectorLine(
+              contactNormalLines[markerIndex]!,
+              px + (nx / normalLength) * 0.02,
+              py + (ny / normalLength) * 0.02,
+              pz + (nz / normalLength) * 0.02,
+              px + (nx / normalLength) * 0.3,
+              py + (ny / normalLength) * 0.3,
+              pz + (nz / normalLength) * 0.3,
+            );
+          }
+          const { x: ix, y: iy, z: iz } = event.linearImpulse;
+          const vectorLength = Math.min(1.1, 0.14 + Math.min(impulse, 8) * 0.1);
+          setVectorLine(
+            contactImpulseLines[markerIndex]!,
+            px,
+            py,
+            pz,
+            px + (ix / impulse) * vectorLength,
+            py + (iy / impulse) * vectorLength,
+            pz + (iz / impulse) * vectorLength,
+          );
         }
       }
     }
@@ -277,6 +328,8 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
           if (markerLife[index]! <= 0) {
             markerLife[index] = 0;
             contactMarkers[index]!.visible = false;
+            contactNormalLines[index]!.visible = false;
+            contactImpulseLines[index]!.visible = false;
           }
         }
       }
@@ -314,6 +367,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         triggerStayCount,
         triggerExitCount,
         activeContactMarkers,
+        activeContactVectors: contactNormalLines.reduce((count, line) => count + (line.visible ? 1 : 0), 0),
         maxContactImpulse,
       };
     },
@@ -358,7 +412,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       raf = null;
       scene.remove(group);
       group.traverse((object) => {
-        if (object instanceof Mesh) {
+        if (object instanceof Mesh || object instanceof Line) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           for (const material of materials) material.dispose();
