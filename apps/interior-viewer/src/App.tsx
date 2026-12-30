@@ -176,6 +176,8 @@ interface PieStatus {
   contactEventCount?: number;
   contactSolveCount?: number;
   triggerEventCount?: number;
+  activeContactMarkers?: number;
+  maxContactImpulse?: number;
   message?: string;
 }
 
@@ -886,6 +888,8 @@ export function App() {
           contactEventCount: snapshot.contactEventCount,
           contactSolveCount: snapshot.contactSolveCount,
           triggerEventCount: snapshot.triggerEventCount,
+          activeContactMarkers: snapshot.activeContactMarkers,
+          maxContactImpulse: snapshot.maxContactImpulse,
         };
         (window as GloamingWindow).__gloamingPie = next;
         setPieState(next);

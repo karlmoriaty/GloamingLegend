@@ -388,25 +388,57 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("pie-status")).toContainText("PIE · 19 BODIES");
   await page.waitForFunction(() => {
     const host = window as unknown as {
-      __gloamingPie?: { status?: string; stepIndex?: number; contactEventCount?: number; contactSolveCount?: number; triggerEventCount?: number };
+      __gloamingPie?: {
+        status?: string;
+        stepIndex?: number;
+        contactEventCount?: number;
+        contactSolveCount?: number;
+        triggerEventCount?: number;
+        activeContactMarkers?: number;
+        maxContactImpulse?: number;
+      };
     };
     return host.__gloamingPie?.status === "running"
       && (host.__gloamingPie.stepIndex ?? 0) >= 10
-      && (host.__gloamingPie.contactSolveCount ?? 0) > 0;
+      && (host.__gloamingPie.contactSolveCount ?? 0) > 0
+      && (host.__gloamingPie.activeContactMarkers ?? 0) > 0
+      && (host.__gloamingPie.maxContactImpulse ?? 0) > 0;
   }, undefined, { timeout: 30_000 });
   const pieEvents = await page.evaluate(() => {
     const host = window as unknown as {
-      __gloamingPie?: { contactEventCount?: number; contactSolveCount?: number; triggerEventCount?: number };
+      __gloamingPie?: {
+        contactEventCount?: number;
+        contactSolveCount?: number;
+        triggerEventCount?: number;
+        activeContactMarkers?: number;
+        maxContactImpulse?: number;
+      };
     };
     return {
       events: host.__gloamingPie?.contactEventCount ?? 0,
       solves: host.__gloamingPie?.contactSolveCount ?? 0,
       triggers: host.__gloamingPie?.triggerEventCount ?? 0,
+      markers: host.__gloamingPie?.activeContactMarkers ?? 0,
+      maxImpulse: host.__gloamingPie?.maxContactImpulse ?? 0,
     };
   });
   expect(pieEvents.events).toBeGreaterThan(0);
   expect(pieEvents.solves).toBeGreaterThan(0);
   expect(pieEvents.triggers).toBe(0);
+  expect(pieEvents.markers).toBeGreaterThan(0);
+  expect(pieEvents.maxImpulse).toBeGreaterThan(0);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: { traverse(callback: (object: { name?: string; visible?: boolean }) => void): void };
+      };
+    };
+    let visibleMarkers = 0;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      if (object.visible && object.name?.startsWith("pie-contact-marker-")) visibleMarkers += 1;
+    });
+    return visibleMarkers;
+  })).toBeGreaterThan(0);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* CONTACTS \([1-9]\d* SOLVED\)/);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
