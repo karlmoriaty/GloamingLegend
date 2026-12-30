@@ -57,6 +57,27 @@ public enum PhysicsTriggerEventKind
 
 public readonly record struct PhysicsTriggerEvent(PhysicsTriggerEventKind Kind, int BodyA, int BodyB);
 
+public enum PhysicsContactEventKind
+{
+    Enter,
+    Stay,
+    Exit,
+    Solved,
+}
+
+/// <summary>
+/// Non-sensor contact lifecycle event from the most recent step. Exit events carry only body ids; other kinds include
+/// manifold contact data (friction point/normal/linear impulse for Solved) and penetration depth.
+/// </summary>
+public readonly record struct PhysicsContactEvent(
+    PhysicsContactEventKind Kind,
+    int BodyA,
+    int BodyB,
+    Vec3 Point,
+    Vec3 Normal,
+    float Penetration,
+    Vec3 LinearImpulse);
+
 public sealed record PhysicsSolverSettings
 {
     public int VelocitySteps { get; init; } = 10;
@@ -247,6 +268,48 @@ public sealed class PhysicsWorld : IDisposable
             for (var index = 0; index < count; index++)
             {
                 result.Add(new PhysicsTriggerEvent(types[index] == 0 ? PhysicsTriggerEventKind.Enter : PhysicsTriggerEventKind.Exit, bodyA[index], bodyB[index]));
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Returns and clears non-sensor contact events recorded during the most recent Step. Enter/Stay/Solved events carry
+        /// manifold contact points, normals, penetration depths and solver impulses; Exit events carry only body ids.
+        /// </summary>
+        public IReadOnlyList<PhysicsContactEvent> DrainContactEvents(int maxEvents = 256)
+        {
+            var handle = RequireHandle();
+            if (maxEvents <= 0)
+            {
+                return [];
+            }
+            var types = new int[maxEvents];
+            var bodyA = new int[maxEvents];
+            var bodyB = new int[maxEvents];
+            var points = new float[maxEvents * 3];
+            var normals = new float[maxEvents * 3];
+            var penetrations = new float[maxEvents];
+            var impulses = new float[maxEvents * 3];
+            var count = PhysicsNative.gj_world_get_contact_events(handle, types, bodyA, bodyB, points, normals, penetrations, impulses, maxEvents);
+            var result = new List<PhysicsContactEvent>(count);
+            for (var index = 0; index < count; index++)
+            {
+                var kind = types[index] switch
+                {
+                    0 => PhysicsContactEventKind.Enter,
+                    1 => PhysicsContactEventKind.Stay,
+                    2 => PhysicsContactEventKind.Exit,
+                    _ => PhysicsContactEventKind.Solved,
+                };
+                var pointOffset = index * 3;
+                result.Add(new PhysicsContactEvent(
+                    kind,
+                    bodyA[index],
+                    bodyB[index],
+                    new Vec3(points[pointOffset], points[pointOffset + 1], points[pointOffset + 2]),
+                    new Vec3(normals[pointOffset], normals[pointOffset + 1], normals[pointOffset + 2]),
+                    penetrations[index],
+                    new Vec3(impulses[pointOffset], impulses[pointOffset + 1], impulses[pointOffset + 2])));
             }
             return result;
         }

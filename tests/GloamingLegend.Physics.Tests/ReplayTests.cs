@@ -122,6 +122,41 @@ public sealed class ReplayTests
     }
 
     [Fact]
+    public void ReplayCollectsContactEventsAndWritesThem()
+    {
+        const string colliding = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 90,
+          "gravity": { "x": 0, "y": -9.81, "z": 0 },
+          "bodies": [
+            { "shape": "plane", "motion": "static", "params": [], "position": { "x": 0, "y": 0, "z": 0 } },
+            { "shape": "sphere", "motion": "dynamic", "params": [0.5], "position": { "x": 0, "y": 2, "z": 0 } }
+          ]
+        }
+        """;
+        var result = ReplayRunner.RunVerified(ReplayJson.Parse(colliding));
+        Assert.True(result.Deterministic);
+        Assert.Empty(result.TriggerEvents);
+        Assert.NotEmpty(result.ContactEvents);
+        Assert.Contains(result.ContactEvents, item => item.Kind == PhysicsContactEventKind.Enter && item.BodyA == 0 && item.BodyB == 1);
+        Assert.Contains(result.ContactEvents, item => item.Kind == PhysicsContactEventKind.Stay && item.BodyA == 0 && item.BodyB == 1);
+        Assert.Contains(result.ContactEvents, item => item.Kind == PhysicsContactEventKind.Solved && item.LinearImpulse.Y > 1f);
+        Assert.All(result.ContactEvents, item =>
+        {
+            Assert.InRange(item.Step, 0, 89);
+            Assert.InRange(item.BodyA, 0, 1);
+            Assert.InRange(item.BodyB, 0, 1);
+            Assert.True(float.IsFinite(item.Penetration));
+        });
+        var json = ReplayJson.WriteResult(result);
+        Assert.Contains("\"contactEvents\":[", json, StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"enter\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"solved\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"linearImpulse\":{", json, StringComparison.Ordinal);
+        Assert.Contains("\"triggerEvents\":[]", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReplayCanCreateDistanceAndPointConstraints()
     {
         const string rope = """

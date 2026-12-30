@@ -2,7 +2,7 @@
 
 - 日期：2026-12-29
 - 分支：`feat/m13-jolt-core` 及后续 `feat/m13-replay-cli` / `feat/m13-distance-constraint` / `feat/m13-physics-schema` 等
-- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、托管接触碰撞事件、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配与编辑器物理面板/碰撞线框**
+- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配与编辑器物理面板/碰撞线框**
 - 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
 
 ## 1. 交付物
@@ -28,7 +28,7 @@
 
 ## 3. 当前限制与未完成（2026-12-29 同步）
 
-1. **M13-B**：凸包/三角网格碰撞体、角色控制器、托管 `PhysicsWorld` 接触点/冲量碰撞事件（WASM 实时会话已提供非传感器 `contactEvents`）与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器与 solver 参数已交付。
+1. **M13-B**：凸包/三角网格碰撞体、角色控制器与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器、接触碰撞事件与 solver 参数已交付。
 2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，也无暂停/单步控制；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
 3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
@@ -114,4 +114,6 @@ WASM 实时会话分层射线查询：`gloaming_jolt.d.ts` 补全 `_gj_world_cas
 
 WASM 实时会话接触碰撞事件：原生 `ContactListener` 扩展为对非传感器接触对记录 enter(0)/stay(1)/exit(2)/solved(3)，enter/stay 取 `ContactManifold` 首接触点/法线/穿透深度，solved 取 `SolvedContactManifold` 摩擦点/法线/线冲量（`mReportContactSolved = true`），传感器接触仍只进入触发器队列；新增导出 `gj_world_get_contact_events(world, types, bodyA, bodyB, points, normals, penetrations, impulses, maxEvents)`，每次 step 开始清空、每步上限 256 条。重建 WASM（本机无外网下载 emdawnwebgpu port，CMake 以 `-DJPH_USE_WGPU=OFF` 完成；刚体模拟不使用计算着色器）：`gloaming_jolt.wasm` 1,287,808 bytes / SHA-256 `fc897302526cbb10e1fe2d4a6352efde03c7f4d27df6732b0e8aa158972a23a2`，`gloaming_jolt.js` 12,778 bytes / SHA-256 `9771a704ac1b98a1b5b8bbbd7e23c2e8d1d7493dc2f4e443acb1aca9f8d7bfad`（35 个 `_gj_*` 导出）。`gloaming_jolt.d.ts` 补全声明；`WasmPhysicsStepResult` 新增 `contactEvents: WasmContactEvent[]`（`step/type/bodyA/bodyB/point/normal/penetration/linearImpulse`，A/B 映射为会话刚体索引），`createPhysicsSession().step()` 每步读取并清空。`tests/runtime/physics-wasm.test.ts` 增至 13 项（落体 enter 法线/接触点/步号、stay 与 solved 冲量峰值、传感器会话仅触发事件无接触事件），`npm run test:runtime` **145/145**。
 
-缺口：触发器仅 enter/exit（无 stay 持续事件、传感器过滤脚本）；接触点/冲量仅实时 WASM 会话暴露（回放结果、托管 `PhysicsWorld`/CLI 与 viewer 尚未消费）；6DOF 角限位无软弹簧与马达/摩擦参数；`_col_*` 自动映射、场景组件到编辑器/PIE 的物理装配尚未消费。
+缺口：触发器仅 enter/exit（无 stay 持续事件、传感器过滤脚本）；viewer 尚未消费接触点/冲量事件；6DOF 角限位无软弹簧与马达/摩擦参数；`_col_*` 自动映射、场景组件到编辑器/PIE 的物理装配尚未消费。
+
+托管/回放接触碰撞事件（同分支）：本地重建原生 DLL（`gloaming_jolt.dll` 1,453,568 bytes / SHA-256 `23aa0bd8b4ecf01d08a0cb189d047ca46d06c0d1a2acbfcc6aa2f6cd276807b3`）。`PhysicsNative` 补 `gj_world_get_contact_events` 声明；`PhysicsWorld` 新增 `PhysicsContactEventKind`/`PhysicsContactEvent` 与 `DrainContactEvents(maxEvents=256)`（读取并清空每步非传感器接触事件，A/B 为托管 body id）；`PhysicsReplay` 新增 `ReplayContactEvent`、`ReplayResult.ContactEvents`、`RunVerified` 接触事件序列确定性比对（不一致 `PHY2001`）与 `WriteResult` 的 `contactEvents` 输出（CLI `physics simulate --json` 自动携带）。`PhysicsWorldTests` 新增 `ContactEventsReportManifoldDataAndExcludeSensors`（落体 enter/stay/solved 接触点、法线与线冲量峰值，传感器会话仅触发事件无接触事件），`ReplayTests` 新增 `ReplayCollectsContactEventsAndWritesThem`（90 步回放事件映射与 JSON 输出），`GloamingLegend.Physics.Tests` **42/42**、`PhysicsCliTests` **14/14** 通过。
