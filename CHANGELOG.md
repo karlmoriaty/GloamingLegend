@@ -202,6 +202,7 @@
 - M13-B/C/D（触发器 stay 持续事件）：原生 `OnContactPersisted` 对传感器接触对补充 stay(2) 事件并重建 `gloaming_jolt.dll`/`gloaming_jolt.wasm`，托管 `PhysicsTriggerEventKind.Stay`、`ReplayTriggerEvent.Kind` 与 `physics simulate --json` 输出 `"type":"stay"`，WASM `WasmTriggerEvent.type` 扩展为 `enter|stay|exit`（回放与实时会话共用映射）；Physics 42/42、PhysicsCliTests 14/14、runtime 145/145，同步更新 M13 契约与验收报告。
 - M13-D（viewer Physics PIE 暂停与单步）：`PhysicsPieHandle` 新增 `setPaused`/`stepOnce` 与快照 `paused`，Director `Physics PIE` 新增 `PAUSE`/`RESUME`/`STEP` 控件且暂停时冻结步进与标记生命周期、状态行显示 `PAUSED`；viewer E2E 覆盖暂停停步、单步推进 1 步与恢复继续（本机 20.9s），同步更新 M13 验收报告。
 - M13-D（viewer Physics PIE 触发器感应区）：PIE 新增静态传感器盒 `pie-trigger-zone`（半透明青色，BURST 跳过 static 刚体），刚体数增至 20；快照/`window.__gloamingPie` 新增 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`，状态行显示 `N TRIGGERS (M STAY)`；viewer E2E 断言感应区网格与 enter/stay/exit 计数非零及状态行格式（本机 20.6s），同步更新 M13 验收报告。
+- M13-D（viewer Physics PIE 接触法线与冲量线段）：为 16 个接触标记槽位增加 `pie-contact-normal-*` 法线与 `pie-contact-impulse-*` 冲量方向 `Line` 线段（共享 0.25s 生命周期、dispose 释放），快照新增 `activeContactVectors`；viewer E2E 断言可见线段与活动矢量计数（本机 21.9s），同步更新 M13 验收报告。
 
 ### Fixed
 
