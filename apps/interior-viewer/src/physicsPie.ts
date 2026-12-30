@@ -34,6 +34,9 @@ export interface PhysicsPieSnapshot {
   contactEventCount: number;
   contactSolveCount: number;
   triggerEventCount: number;
+  triggerEnterCount: number;
+  triggerStayCount: number;
+  triggerExitCount: number;
   activeContactMarkers: number;
   maxContactImpulse: number;
 }
@@ -48,7 +51,7 @@ export interface PhysicsPieHandle {
 }
 
 interface PieItem {
-  kind: "ground" | "box" | "sphere";
+  kind: "ground" | "trigger" | "box" | "sphere";
   color: number;
   body: WasmReplayBody;
 }
@@ -64,6 +67,17 @@ function createLayout(): PieItem[] {
       kind: "ground",
       color: 0x3a3f45,
       body: { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 }, friction: 0.65, restitution: 0.15 },
+    },
+    {
+      kind: "trigger",
+      color: 0x4dd0e1,
+      body: {
+        shape: "box",
+        motion: "static",
+        params: [1.05, 0.16, 1.05],
+        position: { x: 0, y: 2.05, z: 0 },
+        trigger: true,
+      },
     },
   ];
   const palette = [0xd9534f, 0xf0ad4e, 0x5cb85c, 0x5bc0de, 0xf5efe0];
@@ -143,18 +157,31 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       return;
     }
     let geometry: BoxGeometry | SphereGeometry;
-    if (item.kind === "box") {
+    if (item.kind === "box" || item.kind === "trigger") {
       geometry = new BoxGeometry(item.body.params[0]! * 2, item.body.params[1]! * 2, item.body.params[2]! * 2);
     } else {
       geometry = new SphereGeometry(item.body.params[0]!, 16, 12);
     }
-    const material = new MeshStandardMaterial({
-      color: item.color,
-      roughness: item.kind === "box" ? 0.48 : 0.36,
-      metalness: item.kind === "box" ? 0.22 : 0.05,
-    });
+    const material = new MeshStandardMaterial(
+      item.kind === "trigger"
+        ? {
+            color: item.color,
+            emissive: item.color,
+            emissiveIntensity: 0.45,
+            roughness: 0.4,
+            metalness: 0,
+            transparent: true,
+            opacity: 0.18,
+            depthWrite: false,
+          }
+        : {
+            color: item.color,
+            roughness: item.kind === "box" ? 0.48 : 0.36,
+            metalness: item.kind === "box" ? 0.22 : 0.05,
+          },
+    );
     const mesh = new Mesh(geometry, material);
-    mesh.name = `pie-body-${index}`;
+    mesh.name = item.kind === "trigger" ? "pie-trigger-zone" : `pie-body-${index}`;
     const state = initialStates[index];
     if (state) applyState(mesh, state);
     group.add(mesh);
@@ -191,6 +218,9 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let contactEventCount = 0;
   let contactSolveCount = 0;
   let triggerEventCount = 0;
+  let triggerEnterCount = 0;
+  let triggerStayCount = 0;
+  let triggerExitCount = 0;
   let maxContactImpulse = 0;
   let disposed = false;
   let accumulator = 0;
@@ -228,6 +258,11 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       }
     }
     triggerEventCount += result.triggerEvents.length;
+    for (const event of result.triggerEvents) {
+      if (event.type === "enter") triggerEnterCount += 1;
+      else if (event.type === "stay") triggerStayCount += 1;
+      else if (event.type === "exit") triggerExitCount += 1;
+    }
     applyBodies(latest);
   };
 
@@ -275,6 +310,9 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         contactEventCount,
         contactSolveCount,
         triggerEventCount,
+        triggerEnterCount,
+        triggerStayCount,
+        triggerExitCount,
         activeContactMarkers,
         maxContactImpulse,
       };
@@ -282,6 +320,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
     burst() {
       if (disposed) return;
       for (let index = 1; index < items.length; index += 1) {
+        if (items[index]!.body.motion !== "dynamic") continue;
         const angle = index * 2.399963;
         const horizontal = 2.2 + (index % 4) * 0.5;
         const upward = 3.3 + (index % 5) * 0.42;

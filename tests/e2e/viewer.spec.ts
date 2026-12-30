@@ -385,7 +385,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
   await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
-  await expect(page.getByTestId("pie-status")).toContainText("PIE · 19 BODIES");
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · 20 BODIES");
   await page.waitForFunction(() => {
     const host = window as unknown as {
       __gloamingPie?: {
@@ -394,6 +394,9 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         contactEventCount?: number;
         contactSolveCount?: number;
         triggerEventCount?: number;
+        triggerEnterCount?: number;
+        triggerStayCount?: number;
+        triggerExitCount?: number;
         activeContactMarkers?: number;
         maxContactImpulse?: number;
       };
@@ -401,6 +404,9 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     return host.__gloamingPie?.status === "running"
       && (host.__gloamingPie.stepIndex ?? 0) >= 10
       && (host.__gloamingPie.contactSolveCount ?? 0) > 0
+      && (host.__gloamingPie.triggerEnterCount ?? 0) > 0
+      && (host.__gloamingPie.triggerStayCount ?? 0) > 0
+      && (host.__gloamingPie.triggerExitCount ?? 0) > 0
       && (host.__gloamingPie.activeContactMarkers ?? 0) > 0
       && (host.__gloamingPie.maxContactImpulse ?? 0) > 0;
   }, undefined, { timeout: 30_000 });
@@ -410,6 +416,9 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         contactEventCount?: number;
         contactSolveCount?: number;
         triggerEventCount?: number;
+        triggerEnterCount?: number;
+        triggerStayCount?: number;
+        triggerExitCount?: number;
         activeContactMarkers?: number;
         maxContactImpulse?: number;
       };
@@ -418,19 +427,28 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       events: host.__gloamingPie?.contactEventCount ?? 0,
       solves: host.__gloamingPie?.contactSolveCount ?? 0,
       triggers: host.__gloamingPie?.triggerEventCount ?? 0,
+      triggerEnter: host.__gloamingPie?.triggerEnterCount ?? 0,
+      triggerStay: host.__gloamingPie?.triggerStayCount ?? 0,
+      triggerExit: host.__gloamingPie?.triggerExitCount ?? 0,
       markers: host.__gloamingPie?.activeContactMarkers ?? 0,
       maxImpulse: host.__gloamingPie?.maxContactImpulse ?? 0,
     };
   });
   expect(pieEvents.events).toBeGreaterThan(0);
   expect(pieEvents.solves).toBeGreaterThan(0);
-  expect(pieEvents.triggers).toBe(0);
+  expect(pieEvents.triggers).toBeGreaterThan(0);
+  expect(pieEvents.triggerEnter).toBeGreaterThan(0);
+  expect(pieEvents.triggerStay).toBeGreaterThan(0);
+  expect(pieEvents.triggerExit).toBeGreaterThan(0);
   expect(pieEvents.markers).toBeGreaterThan(0);
   expect(pieEvents.maxImpulse).toBeGreaterThan(0);
   expect(await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: {
-        scene: { traverse(callback: (object: { name?: string; visible?: boolean }) => void): void };
+        scene: {
+          getObjectByName(name: string): { visible?: boolean } | null | undefined;
+          traverse(callback: (object: { name?: string; visible?: boolean }) => void): void;
+        };
       };
     };
     let visibleMarkers = 0;
@@ -439,7 +457,14 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     });
     return visibleMarkers;
   })).toBeGreaterThan(0);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { visible?: boolean } | null | undefined } };
+    };
+    return host.__gloamingExperience?.scene.getObjectByName("pie-trigger-zone")?.visible === true;
+  })).toBe(true);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* CONTACTS \([1-9]\d* SOLVED\)/);
+  expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* TRIGGERS \([1-9]\d* STAY\)/);
   await page.getByTestId("pie-pause").click();
   await expect(page.getByTestId("pie-pause")).toContainText("RESUME");
   await expect(page.getByTestId("pie-status")).toContainText("PAUSED");
