@@ -2,7 +2,7 @@
 
 - 日期：2026-12-29
 - 分支：`feat/m13-jolt-core` 及后续 `feat/m13-replay-cli` / `feat/m13-distance-constraint` / `feat/m13-physics-schema` 等
-- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配与编辑器物理面板/碰撞线框**
+- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺角色控制器、凸包/网格碰撞体、`_col_*` 碰撞代理自动装配与编辑器物理面板/编辑态碰撞线框（viewer PIE 已支持碰撞线框开关）**
 - 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
 
 ## 1. 交付物
@@ -29,8 +29,8 @@
 ## 3. 当前限制与未完成（2026-12-29 同步）
 
 1. **M13-B**：凸包/三角网格碰撞体、角色控制器与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器、接触碰撞事件与 solver 参数已交付。
-2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆（支持暂停/单步），尚未映射场景 `physicsBody`/`joints`；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
-3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
+2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆（支持暂停/单步与碰撞线框开关），尚未映射场景 `physicsBody`/`joints`；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
+3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；同体叠加 point+hinge+slider 约束已验证确定性（见第 4 节末尾追加记录）。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
 5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
 
@@ -139,3 +139,5 @@ viewer Physics PIE 铰链摆锤（同分支）：`createLayout` 追加静态锚�
 MCP `physics_validate` 触发器 stay 事件（同分支）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景（地面 + 静态 trigger box + 动态球）并调用 `physics_validate` 90 步，断言 `bodies=3`、`deterministic=true` 且 `triggerEvents` 同时含 enter/stay/exit 并满足 enter < stay < exit 顺序；`docs/mcp.md` 同步注明 `triggerEvents` 含 enter/stay/exit，MCP 测试 20/20 通过。
 
 WASM 同体叠加约束验证（同分支）：`tests/runtime/physics-wasm.test.ts` 新增同一刚体对（静态盒 + 动态球）叠加 point + hinge（±0.5 rad 限位）+ slider（0..0.5m 限位）约束用例，校验 60 步回放确定性且球体受约束在 y≈2.42，实时会话 `applyCommand` 返回约束 id `[1,2,3]`、`constraintCount=3` 且 60 步位置与回放一致（`toBeCloseTo` 5 位），逐个调用 `removeConstraint` 后约束数递减至 0；runtime **146/146** 通过，同步更新 M13 契约缺口说明。
+
+viewer Physics PIE 碰撞线框（同分支）：`physicsPie.ts` 为每个 PIE 刚体网格挂接子级 `LineSegments`（`pie-wire-*`，盒体 `EdgesGeometry`、球体 `WireframeGeometry`，青色半透明共享材质、关闭深度测试、默认隐藏），`PhysicsPieHandle` 新增 `setWireframe(enabled)`，快照与 `window.__gloamingPie` 新增 `wireframe`/`wireframeBodyCount`；Director `Physics PIE` 新增 `WIRE`/`WIRE ON` 切换控件（`pie-wire`）且状态行追加 `WIRE` 标记；viewer E2E 断言切换后 `aria-pressed`、状态行、窗口快照 `wireframeBodyCount >= 21`、场景中可见 `pie-wire-*` 数量与再次关闭后归零，本机 viewer.spec 1/1 通过（22.1s）；同步更新 M13 契约与验收报告。
