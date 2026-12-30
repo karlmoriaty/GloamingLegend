@@ -181,6 +181,7 @@ interface PieStatus {
   triggerStayCount?: number;
   triggerExitCount?: number;
   activeContactMarkers?: number;
+  activeContactVectors?: number;
   maxContactImpulse?: number;
   constraintCount?: number;
   maxPendulumSwing?: number;
@@ -899,6 +900,7 @@ export function App() {
           triggerStayCount: snapshot.triggerStayCount,
           triggerExitCount: snapshot.triggerExitCount,
           activeContactMarkers: snapshot.activeContactMarkers,
+          activeContactVectors: snapshot.activeContactVectors,
           maxContactImpulse: snapshot.maxContactImpulse,
           constraintCount: snapshot.constraintCount,
           maxPendulumSwing: snapshot.maxPendulumSwing,
