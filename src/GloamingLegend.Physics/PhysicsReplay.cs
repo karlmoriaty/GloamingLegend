@@ -84,7 +84,7 @@ public sealed class ReplayDefinition
 
 public sealed record ReplayBodyState(int Index, Vec3 Position, Quat Rotation, Vec3 LinearVelocity, bool Active, bool Removed);
 
-public sealed record ReplayTriggerEvent(int Step, int BodyA, int BodyB, bool Enter);
+public sealed record ReplayTriggerEvent(int Step, int BodyA, int BodyB, PhysicsTriggerEventKind Kind);
 
 public sealed record ReplayContactEvent(
     int Step,
@@ -189,7 +189,7 @@ public static class ReplayRunner
                 {
                     if (bodyIndexById.TryGetValue(triggerEvent.BodyA, out var indexA) && bodyIndexById.TryGetValue(triggerEvent.BodyB, out var indexB))
                     {
-                        triggerEvents.Add(new ReplayTriggerEvent(step, indexA, indexB, triggerEvent.Kind == PhysicsTriggerEventKind.Enter));
+                        triggerEvents.Add(new ReplayTriggerEvent(step, indexA, indexB, triggerEvent.Kind));
                     }
                 }
                 foreach (var contactEvent in world.DrainContactEvents())
@@ -797,7 +797,12 @@ public static class ReplayJson
             triggerEvents.Add((JsonNode)new JsonObject
             {
                 ["step"] = triggerEvent.Step,
-                ["type"] = triggerEvent.Enter ? "enter" : "exit",
+                ["type"] = triggerEvent.Kind switch
+                {
+                    PhysicsTriggerEventKind.Enter => "enter",
+                    PhysicsTriggerEventKind.Stay => "stay",
+                    _ => "exit",
+                },
                 ["bodyA"] = triggerEvent.BodyA,
                 ["bodyB"] = triggerEvent.BodyB,
             });

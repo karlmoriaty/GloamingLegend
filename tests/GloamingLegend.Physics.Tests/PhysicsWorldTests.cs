@@ -200,6 +200,10 @@ public sealed class PhysicsWorldTests
         }
         Assert.NotEmpty(triggers);
         Assert.Contains(triggers, item => item.Kind == PhysicsTriggerEventKind.Enter && item.BodyA == trigger && item.BodyB == falling);
+        Assert.Contains(triggers, item => item.Kind == PhysicsTriggerEventKind.Stay && item.BodyA == trigger && item.BodyB == falling);
+        Assert.Contains(triggers, item => item.Kind == PhysicsTriggerEventKind.Exit && item.BodyA == trigger && item.BodyB == falling);
+        Assert.True(triggers.FindIndex(item => item.Kind == PhysicsTriggerEventKind.Stay) > triggers.FindIndex(item => item.Kind == PhysicsTriggerEventKind.Enter));
+        Assert.True(triggers.FindIndex(item => item.Kind == PhysicsTriggerEventKind.Exit) > triggers.FindIndex(item => item.Kind == PhysicsTriggerEventKind.Stay));
     }
 
     [Fact]

@@ -210,7 +210,10 @@ struct TriggerContactListener final : public ContactListener {
 	void OnContactPersisted(const Body &inBody1, const Body &inBody2, const ContactManifold &inManifold, ContactSettings &ioSettings) override {
 		uint32_t a = inBody1.GetID().GetIndexAndSequenceNumber();
 		uint32_t b = inBody2.GetID().GetIndexAndSequenceNumber();
-		if (is_sensor_pair(a, b)) return;
+		if (is_sensor_pair(a, b)) {
+			mEvents->push_back({2, static_cast<int32_t>(a), static_cast<int32_t>(b)});
+			return;
+		}
 		ioSettings.mReportContactSolved = true;
 		push_contact(a, b, inManifold, 1);
 	}

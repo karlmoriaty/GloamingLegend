@@ -53,6 +53,7 @@ public enum PhysicsTriggerEventKind
 {
     Enter,
     Exit,
+    Stay,
 }
 
 public readonly record struct PhysicsTriggerEvent(PhysicsTriggerEventKind Kind, int BodyA, int BodyB);
@@ -250,8 +251,8 @@ public sealed class PhysicsWorld : IDisposable
         }
 
         /// <summary>
-        /// Returns and clears trigger enter/exit events recorded during the most recent Step. Only contacts involving a sensor
-        /// (trigger) body are reported; BodyA/BodyB are sorted and are raw body ids.
+        /// Returns and clears trigger enter/stay/exit events recorded during the most recent Step. Only contacts involving a
+        /// sensor (trigger) body are reported; BodyA/BodyB are sorted and are raw body ids.
         /// </summary>
         public IReadOnlyList<PhysicsTriggerEvent> DrainTriggerEvents(int maxEvents = 256)
         {
@@ -267,7 +268,13 @@ public sealed class PhysicsWorld : IDisposable
             var result = new List<PhysicsTriggerEvent>(count);
             for (var index = 0; index < count; index++)
             {
-                result.Add(new PhysicsTriggerEvent(types[index] == 0 ? PhysicsTriggerEventKind.Enter : PhysicsTriggerEventKind.Exit, bodyA[index], bodyB[index]));
+                var kind = types[index] switch
+                {
+                    0 => PhysicsTriggerEventKind.Enter,
+                    2 => PhysicsTriggerEventKind.Stay,
+                    _ => PhysicsTriggerEventKind.Exit,
+                };
+                result.Add(new PhysicsTriggerEvent(kind, bodyA[index], bodyB[index]));
             }
             return result;
         }
