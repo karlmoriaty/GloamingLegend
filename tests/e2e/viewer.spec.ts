@@ -385,7 +385,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
   await page.getByTestId("pie-toggle").click();
   await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
-  await expect(page.getByTestId("pie-status")).toContainText("PIE · 20 BODIES");
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · 22 BODIES");
   await page.waitForFunction(() => {
     const host = window as unknown as {
       __gloamingPie?: {
@@ -399,6 +399,8 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         triggerExitCount?: number;
         activeContactMarkers?: number;
         maxContactImpulse?: number;
+        constraintCount?: number;
+        maxPendulumSwing?: number;
       };
     };
     return host.__gloamingPie?.status === "running"
@@ -408,7 +410,9 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       && (host.__gloamingPie.triggerStayCount ?? 0) > 0
       && (host.__gloamingPie.triggerExitCount ?? 0) > 0
       && (host.__gloamingPie.activeContactMarkers ?? 0) > 0
-      && (host.__gloamingPie.maxContactImpulse ?? 0) > 0;
+      && (host.__gloamingPie.maxContactImpulse ?? 0) > 0
+      && (host.__gloamingPie.constraintCount ?? 0) >= 1
+      && (host.__gloamingPie.maxPendulumSwing ?? 0) > 0.1;
   }, undefined, { timeout: 30_000 });
   const pieEvents = await page.evaluate(() => {
     const host = window as unknown as {
@@ -421,6 +425,8 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         triggerExitCount?: number;
         activeContactMarkers?: number;
         maxContactImpulse?: number;
+        constraintCount?: number;
+        maxPendulumSwing?: number;
       };
     };
     return {
@@ -432,6 +438,8 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       triggerExit: host.__gloamingPie?.triggerExitCount ?? 0,
       markers: host.__gloamingPie?.activeContactMarkers ?? 0,
       maxImpulse: host.__gloamingPie?.maxContactImpulse ?? 0,
+      constraints: host.__gloamingPie?.constraintCount ?? 0,
+      maxSwing: host.__gloamingPie?.maxPendulumSwing ?? 0,
     };
   });
   expect(pieEvents.events).toBeGreaterThan(0);
@@ -442,6 +450,8 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   expect(pieEvents.triggerExit).toBeGreaterThan(0);
   expect(pieEvents.markers).toBeGreaterThan(0);
   expect(pieEvents.maxImpulse).toBeGreaterThan(0);
+  expect(pieEvents.constraints).toBeGreaterThanOrEqual(1);
+  expect(pieEvents.maxSwing).toBeGreaterThan(0.1);
   expect(await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: {
@@ -458,10 +468,10 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     return visibleMarkers;
   })).toBeGreaterThan(0);
   expect(await page.evaluate(() => {
-    const host = window as unknown as {
-      __gloamingExperience?: { scene: { getObjectByName(name: string): { visible?: boolean } | null | undefined } };
-    };
-    return host.__gloamingExperience?.scene.getObjectByName("pie-trigger-zone")?.visible === true;
+    const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): { visible?: boolean } | null | undefined } } };
+    return host.__gloamingExperience?.scene.getObjectByName("pie-trigger-zone")?.visible === true
+      && host.__gloamingExperience?.scene.getObjectByName("pie-hinge-anchor")?.visible === true
+      && host.__gloamingExperience?.scene.getObjectByName("pie-hinge-rod")?.visible === true;
   })).toBe(true);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* CONTACTS \([1-9]\d* SOLVED\)/);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* TRIGGERS \([1-9]\d* STAY\)/);
