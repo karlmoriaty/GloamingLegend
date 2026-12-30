@@ -194,6 +194,7 @@
 - M13-D（实时物理会话约束计数与移除）：`applyCommand` 对约束添加命令返回 1 起约束 id，`WasmPhysicsSession` 新增 `constraintCount` 与 `removeConstraint(id)`（不存在返回 false，非正整数与 dispose 后抛错）；`tests/runtime/physics-wasm.test.ts` 实时约束用例补充计数、移除、重复移除与非法 id/dispose 断言，runtime 143/143，同步更新 M13 验收报告。
 - M13-D（实时物理会话分层射线查询）：`WasmPhysicsSession` 新增 `castRay(origin, direction, maxDistance, layerMask?)`，复用原生 `gj_world_cast_ray_layers` 返回 `WasmRayHit { body, distance, point }`（按碰撞层位掩码过滤，校验非法向量/距离/掩码、排除已移除刚体、dispose 后抛错）；`gloaming_jolt.d.ts` 补全 `_gj_world_cast_ray`/`_gj_world_cast_ray_layers` 声明；`tests/runtime/physics-wasm.test.ts` 增至 12 项，runtime 144/144，同步更新 M13 验收报告。
 - M13-D（WASM 实时会话接触碰撞事件）：原生监听器对非传感器接触对记录 enter/stay/exit/solved（接触点、法线、穿透深度与求解线冲量），新增导出 `gj_world_get_contact_events`，每步上限 256 条；重建 `gloaming_jolt.wasm`/`.js`（1,287,808 B；关闭未使用的 WebGPU 计算后台以支持离线构建），`WasmPhysicsStepResult` 新增 `contactEvents: WasmContactEvent[]`；`tests/runtime/physics-wasm.test.ts` 增至 13 项，runtime 145/145，同步更新 M13 契约与验收报告。
+- M13-B/C/D（托管与回放接触碰撞事件）：`PhysicsWorld` 新增 `DrainContactEvents`/`PhysicsContactEvent`/`PhysicsContactEventKind`，`ReplayRunner` 收集并映射 `ReplayContactEvent`（`RunVerified` 比对两次接触事件序列），`physics simulate --json` 结果新增 `contactEvents`；新增 `PhysicsWorldTests` 与 `ReplayTests` 用例，Physics 42/42、PhysicsCliTests 14/14，同步更新 M13 契约与验收报告。
 
 ### Fixed
 
