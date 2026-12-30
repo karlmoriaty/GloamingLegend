@@ -199,6 +199,7 @@
 - M13-MCP（`physics_validate` 接触碰撞事件）：MCP `physics_validate` 结果新增 `contactEvents`（与 `physics simulate --json` 一致，缺省为空数组），`tests/mcp/mcp-server.test.mjs` 覆盖 60 步落体 solved 接触事件与有限穿透/冲量，同步更新 `docs/mcp.md` 与 M13 验收报告。
 - M13-D（viewer Physics PIE 接触事件计数）：`physicsPie.ts` 累计接触事件总数、solved 数与触发器事件数并在 Director `PIE` 状态行显示 `CONTACTS (SOLVED) · TRIGGERS`，`window.__gloamingPie` 暴露 `contactEventCount`/`contactSolveCount`/`triggerEventCount`；viewer E2E 覆盖落体 solved 接触事件与状态行断言（本机 14.9s），同步更新 M13 验收报告。
 - M13-D（viewer Physics PIE 接触点标记）：`physicsPie.ts` 以 16 个对象池自发光小球按 `solved` 接触点与冲量大小显示 0.25s 标记，累计 `maxContactImpulse` 并暴露 `activeContactMarkers`；viewer E2E 断言落体后可见标记网格、活动标记数与最大冲量（本机 13.9s），同步更新 M13 验收报告。
+- M13-B/C/D（触发器 stay 持续事件）：原生 `OnContactPersisted` 对传感器接触对补充 stay(2) 事件并重建 `gloaming_jolt.dll`/`gloaming_jolt.wasm`，托管 `PhysicsTriggerEventKind.Stay`、`ReplayTriggerEvent.Kind` 与 `physics simulate --json` 输出 `"type":"stay"`，WASM `WasmTriggerEvent.type` 扩展为 `enter|stay|exit`（回放与实时会话共用映射）；Physics 42/42、PhysicsCliTests 14/14、runtime 145/145，同步更新 M13 契约与验收报告。
 
 ### Fixed
 
