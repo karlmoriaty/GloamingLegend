@@ -133,8 +133,12 @@ export interface WasmPhysicsSession {
   readonly bodyCount: number;
   step(): WasmPhysicsStepResult;
   bodies(): WasmBodyState[];
-  /** Applies immediate commands (`setGravity`, `setVelocity`, `applyImpulse`, `setAngularVelocity`, `applyTorque`, `moveKinematic`, `removeBody`, constraint add commands). */
-  applyCommand(command: WasmReplayCommand): void;
+  /** Number of active constraints in this world. */
+  readonly constraintCount: number;
+  /** Applies immediate commands (`setGravity`, `setVelocity`, `applyImpulse`, `setAngularVelocity`, `applyTorque`, `moveKinematic`, `removeBody`, constraint add commands). Constraint add commands return their 1-based id. */
+  applyCommand(command: WasmReplayCommand): number | void;
+  /** Removes a constraint by its 1-based id; returns false when the id is not active. */
+  removeConstraint(constraintId: number): boolean;
   dispose(): void;
 }
 
@@ -821,7 +825,7 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
       return events;
     };
 
-    const applyCommand = (command: WasmReplayCommand): void => {
+    const applyCommand = (command: WasmReplayCommand): number | void => {
       if (disposed) throw new Error("Cannot apply a command to a disposed physics session.");
       if (command.kind === "setGravity") {
         if (!isFiniteVec(command.value)) throw new Error("setGravity requires a finite value.");
@@ -840,8 +844,7 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
           throw new Error(`Live constraint ${command.kind} references invalid body ${String(command.body)}.`);
         }
         if (removed[index] === true) throw new Error(`Live constraint ${command.kind} targets removed body ${index}.`);
-        applyConstraint(command, stepIndex, index);
-        return;
+        return applyConstraint(command, stepIndex, index);
       }
       const index = command.body;
       if (!Number.isInteger(index) || index === undefined || index < 0 || index >= bodyIds.length) {
@@ -906,6 +909,9 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
         return stepIndex;
       },
       bodyCount: bodyIds.length,
+      get constraintCount() {
+        return disposed ? 0 : module._gj_world_constraint_count(world);
+      },
       bodies() {
         if (disposed) return [];
         return snapshot();
@@ -919,6 +925,11 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
         return { step: current, bodies: snapshot(), triggerEvents };
       },
       applyCommand,
+      removeConstraint(constraintId: number): boolean {
+        if (disposed) throw new Error("Cannot remove a constraint from a disposed physics session.");
+        if (!Number.isInteger(constraintId) || constraintId < 1) throw new Error("Constraint id must be a positive integer.");
+        return module._gj_world_remove_constraint(world, constraintId) === 1;
+      },
       dispose,
     };
   } catch (error) {

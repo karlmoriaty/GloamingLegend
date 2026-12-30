@@ -354,11 +354,16 @@ describe("Jolt WASM live physics session", () => {
     ];
     for (const item of cases) {
       const session = await createPhysicsSession({ gravity: { x: 0, y: -9.81, z: 0 }, bodies: item.bodies });
-      session.applyCommand(item.command);
+      expect(session.applyCommand(item.command), item.label).toBe(1);
+      expect(session.constraintCount, item.label).toBe(1);
       for (let index = 0; index < item.steps; index += 1) session.step();
       const bob = session.bodies()[1]!;
       expect(bob.position.y, item.label).toBeGreaterThan(item.minY);
       expect(bob.position.y, item.label).toBeLessThan(item.maxY);
+      expect(session.constraintCount, item.label).toBe(1);
+      expect(session.removeConstraint(1), item.label).toBe(true);
+      expect(session.constraintCount, item.label).toBe(0);
+      expect(session.removeConstraint(1), item.label).toBe(false);
       session.dispose();
     }
 
@@ -368,10 +373,15 @@ describe("Jolt WASM live physics session", () => {
         { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
       ],
     });
+    expect(session.constraintCount).toBe(0);
+    expect(() => session.removeConstraint(0)).toThrow(/positive integer/);
+    expect(() => session.removeConstraint(1.5)).toThrow(/positive integer/);
     expect(() => session.applyCommand({ step: 0, kind: "addPointConstraint", body: 0, bodyB: 5, ...base })).toThrow(/invalid bodyB/);
     expect(() => session.applyCommand({ step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, ...base, axis: { x: 0, y: 0, z: 1 }, limitMin: 0.5, limitMax: 1 })).toThrow(/limits/);
     session.applyCommand({ step: 0, kind: "removeBody", body: 1 });
     expect(() => session.applyCommand({ step: 0, kind: "addDistanceConstraint", body: 0, bodyB: 1, ...base, minDistance: 0.5, maxDistance: 1 })).toThrow(/targets removed body/);
     session.dispose();
+    expect(session.constraintCount).toBe(0);
+    expect(() => session.removeConstraint(1)).toThrow(/disposed/);
   });
 });
