@@ -1558,6 +1558,240 @@ export function readPhysicsBody(object: THREE.Object3D): ScenePhysicsBodySetting
   return result;
 }
 
+export interface ScenePhysicsVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface ScenePhysicsQuat {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+export interface ScenePhysicsAssemblyBody {
+  nodeId: string;
+  shape: ScenePhysicsShape;
+  motion: ScenePhysicsMotion;
+  params: number[];
+  position: ScenePhysicsVec3;
+  rotation: ScenePhysicsQuat;
+  friction: number;
+  restitution: number;
+  linearDamping: number;
+  angularDamping: number;
+  collisionLayer: number;
+  trigger: boolean;
+}
+
+export type ScenePhysicsJointCommandKind =
+  | "addDistanceConstraint"
+  | "addPointConstraint"
+  | "addHingeConstraint"
+  | "addSliderConstraint"
+  | "addSixDofConstraint";
+
+export interface ScenePhysicsJointCommand {
+  step: number;
+  kind: ScenePhysicsJointCommandKind;
+  body: number;
+  bodyB: number;
+  value: ScenePhysicsVec3;
+  pointB: ScenePhysicsVec3;
+  axis?: ScenePhysicsVec3;
+  limitMin?: number;
+  limitMax?: number;
+  minDistance?: number;
+  maxDistance?: number;
+  springFrequency?: number;
+  springDamping?: number;
+  axisX?: ScenePhysicsVec3;
+  axisY?: ScenePhysicsVec3;
+  axisX2?: ScenePhysicsVec3;
+  axisY2?: ScenePhysicsVec3;
+  linearLimits?: ScenePhysicsAxisLimit[];
+  angularLimits?: ScenePhysicsAxisLimit[];
+}
+
+/** Scene physics metadata assembled into a Jolt WASM world definition plus initial joint commands. */
+export interface ScenePhysicsWorldDefinition {
+  fixedDeltaSeconds: number;
+  gravity: ScenePhysicsVec3;
+  collisionMatrix?: number[];
+  solver?: ScenePhysicsSolverSettings;
+  bodies: ScenePhysicsAssemblyBody[];
+  commands: ScenePhysicsJointCommand[];
+  bodyIndexByNodeId: Record<string, number>;
+}
+
+function toScenePhysicsVec3(tuple: readonly number[]): ScenePhysicsVec3 {
+  return { x: tuple[0]!, y: tuple[1]!, z: tuple[2]! };
+}
+
+function readSceneNodeId(object: THREE.Object3D): string | null {
+  const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+  if (isRecord(raw) && typeof raw.id === "string" && raw.id.length > 0) return raw.id;
+  return object.name.length > 0 ? object.name : null;
+}
+
+function appendJointSpring(command: ScenePhysicsJointCommand, joint: ScenePhysicsJointSettings): void {
+  const frequency = joint.springFrequency;
+  const damping = joint.springDamping;
+  if ((frequency === undefined) !== (damping === undefined)) {
+    throw new Error(`Physics joint '${joint.id}' spring requires both springFrequency and springDamping.`);
+  }
+  if (frequency !== undefined && damping !== undefined) {
+    command.springFrequency = frequency;
+    command.springDamping = damping;
+  }
+}
+
+function rejectJointSpring(joint: ScenePhysicsJointSettings): void {
+  if (joint.springFrequency !== undefined || joint.springDamping !== undefined) {
+    throw new Error(`Physics joint '${joint.id}' of kind '${joint.kind}' does not accept spring parameters.`);
+  }
+}
+
+/**
+ * Builds a physics world definition from GLB scene/node extras (`physics` and `physicsBody`).
+ * Node world transforms become body transforms; box/sphere/plane collider shapes come from exported `shape`/`params`.
+ * Throws for invalid physics metadata; returns an empty body list when no node has a usable collider.
+ */
+export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorldDefinition {
+  const settings = readScenePhysicsSettings(source);
+  const world: ScenePhysicsWorldDefinition = {
+    fixedDeltaSeconds: settings?.fixedDeltaSeconds ?? DEFAULT_PHYSICS_FIXED_DELTA,
+    gravity: toScenePhysicsVec3(settings?.gravity ?? DEFAULT_PHYSICS_GRAVITY),
+    bodies: [],
+    commands: [],
+    bodyIndexByNodeId: {},
+  };
+  if (settings?.collisionMatrix) world.collisionMatrix = settings.collisionMatrix;
+  if (settings?.solver) world.solver = settings.solver;
+
+  source.updateMatrixWorld(true);
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  source.traverse((object) => {
+    const body = readPhysicsBody(object);
+    if (!body || !body.shape || !body.params) return;
+    const nodeId = readSceneNodeId(object);
+    if (!nodeId) throw new Error("Physics body node is missing gloamingLegend.id.");
+    if (Object.prototype.hasOwnProperty.call(world.bodyIndexByNodeId, nodeId)) {
+      throw new Error(`Duplicate physics body node id '${nodeId}'.`);
+    }
+    if (body.shape === "plane" && (body.motion !== "static" || body.trigger)) {
+      throw new Error(`Plane physics body '${nodeId}' must be static and non-trigger.`);
+    }
+    object.matrixWorld.decompose(position, quaternion, scale);
+    const index = world.bodies.length;
+    world.bodyIndexByNodeId[nodeId] = index;
+    world.bodies.push({
+      nodeId,
+      shape: body.shape,
+      motion: body.motion,
+      params: [...body.params],
+      position: { x: position.x, y: position.y, z: position.z },
+      rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+      friction: body.friction,
+      restitution: body.restitution,
+      linearDamping: body.linearDamping,
+      angularDamping: body.angularDamping,
+      collisionLayer: body.collisionLayer,
+      trigger: body.trigger,
+    });
+  });
+
+  if (settings) {
+    for (const joint of settings.joints) {
+      const bodyA = world.bodyIndexByNodeId[joint.bodyA];
+      const bodyB = world.bodyIndexByNodeId[joint.bodyB];
+      if (bodyA === undefined || bodyB === undefined) {
+        throw new Error(`Physics joint '${joint.id}' references a node without a physics body.`);
+      }
+      const base = {
+        step: 0,
+        body: bodyA,
+        bodyB,
+        value: toScenePhysicsVec3(joint.pointA),
+        pointB: toScenePhysicsVec3(joint.pointB),
+      };
+      switch (joint.kind) {
+        case "distance": {
+          if (joint.min === undefined || joint.max === undefined) {
+            throw new Error(`Distance joint '${joint.id}' requires min and max.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: "addDistanceConstraint",
+            minDistance: joint.min,
+            maxDistance: joint.max,
+          };
+          appendJointSpring(command, joint);
+          world.commands.push(command);
+          break;
+        }
+        case "point":
+          rejectJointSpring(joint);
+          world.commands.push({ ...base, kind: "addPointConstraint" });
+          break;
+        case "hinge":
+        case "slider": {
+          rejectJointSpring(joint);
+          const axis = joint.axis;
+          if (!axis) throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' requires an axis.`);
+          if (axis[0] === 0 && axis[1] === 0 && axis[2] === 0) {
+            throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' axis must be non-zero.`);
+          }
+          if ((joint.min === undefined) !== (joint.max === undefined)) {
+            throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' min and max must be provided together.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: joint.kind === "hinge" ? "addHingeConstraint" : "addSliderConstraint",
+            axis: toScenePhysicsVec3(axis),
+          };
+          if (joint.min !== undefined && joint.max !== undefined) {
+            command.limitMin = joint.min;
+            command.limitMax = joint.max;
+          }
+          world.commands.push(command);
+          break;
+        }
+        case "sixdof": {
+          if (
+            !joint.axisX ||
+            !joint.axisY ||
+            !joint.axisX2 ||
+            !joint.axisY2 ||
+            !joint.linearLimits ||
+            !joint.angularLimits
+          ) {
+            throw new Error(`Sixdof joint '${joint.id}' requires axes and axis limits.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: "addSixDofConstraint",
+            axisX: toScenePhysicsVec3(joint.axisX),
+            axisY: toScenePhysicsVec3(joint.axisY),
+            axisX2: toScenePhysicsVec3(joint.axisX2),
+            axisY2: toScenePhysicsVec3(joint.axisY2),
+            linearLimits: joint.linearLimits.map((limit) => ({ ...limit })),
+            angularLimits: joint.angularLimits.map((limit) => ({ ...limit })),
+          };
+          appendJointSpring(command, joint);
+          world.commands.push(command);
+          break;
+        }
+      }
+    }
+  }
+  return world;
+}
+
 export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":
