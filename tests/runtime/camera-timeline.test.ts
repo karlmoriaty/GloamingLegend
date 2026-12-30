@@ -17,6 +17,8 @@ import {
   serializeCameraTimeline,
   setCameraKeyframeEasing,
   setCameraKeyframeEasings,
+  setCameraKeyframeCurve,
+  setCameraKeyframeCurves,
   setCameraKeyframePose,
   setCameraKeyframePosition,
   upsertCameraKeyframe,
@@ -94,6 +96,26 @@ describe("camera timeline sampling", () => {
     expect(sampleCameraTimeline(held, 1.99).position[0]).toBeCloseTo(0, 6);
     expect(sampleCameraTimeline(held, 2).position[0]).toBeCloseTo(10, 6);
     expect(sampleCameraTimeline(held, 3).position[0]).toBeCloseTo(15, 6);
+  });
+
+  it("supports custom cubic-bezier speed curves", () => {
+    const frames: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "bezier", curve: [0, 1, 0, 1] },
+      { time: 4, position: [10, 0, 0], target: [0, 0, 0], easing: "linear" },
+    ];
+    // local t=0.125 -> x(s)=s^3=0.125 => s=0.5 -> y(s)=0.875.
+    const sample = sampleCameraTimeline(frames, 0.5);
+    expect(sample.position[0]).toBeCloseTo(8.75, 6);
+    expect(sample.position[2]).toBeCloseTo(1.25, 6);
+    const linear = sampleCameraTimeline([{ ...frames[0]!, curve: [0, 0, 1, 1] }, frames[1]!], 2);
+    expect(linear.position[0]).toBeCloseTo(5, 6);
+    expect(sampleCameraTimeline(frames, 0).position).toEqual([0, 0, 10]);
+    expect(sampleCameraTimeline(frames, 4).position).toEqual([10, 0, 0]);
+    expect(() => sampleCameraTimeline([{ ...frames[0]!, curve: undefined }], 1)).toThrow(/curve is required/);
+    expect(() => sampleCameraTimeline([{ ...frames[0]!, curve: [0, 1, 2, 1] }], 1)).toThrow(/x control points/);
+    expect(() => sampleCameraTimeline([{ ...frames[0]!, curve: [0, 1, 0] as never }], 1)).toThrow(/\[x1, y1, x2, y2\]/);
+    expect(() => sampleCameraTimeline([{ ...frames[0]!, curve: [0, Number.NaN, 0, 1] }], 1)).toThrow(/\[x1, y1, x2, y2\]/);
+    expect(() => sampleCameraTimeline([{ ...frames[0]!, easing: "linear", curve: [0, 1, 0, 1] }], 1)).toThrow(/requires easing/);
   });
 
   it("interpolates fov and inherits the previous keyframe fov when omitted", () => {
@@ -226,6 +248,21 @@ describe("camera timeline document import/export", () => {
     expect("fov" in defaultLoop.keyframes[0]!).toBe(false);
   });
 
+  it("round-trips custom cubic bezier curves and rejects malformed curves", () => {
+    const frames: CameraKeyframe[] = [
+      { time: 0, position: [0, 1, 10], target: [0, 1, 0], easing: "bezier", curve: [0.42, 0, 0.58, 1], fov: 50 },
+      { time: 4, position: [8, 1, 10], target: [0, 1, 0], easing: "linear", fov: 50 },
+    ];
+    const document = serializeCameraTimeline(frames);
+    expect(document.keyframes[0]).toMatchObject({ easing: "bezier", curve: [0.42, 0, 0.58, 1] });
+    expect("curve" in document.keyframes[1]!).toBe(false);
+    const parsed = parseCameraTimelineDocument(JSON.stringify(document));
+    expect(parsed.keyframes).toEqual(document.keyframes);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0], easing: "bezier" }] })).toThrow(/curve is required/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0], easing: "bezier", curve: [0, 0, 2, 1] }] })).toThrow(/x control points/);
+    expect(() => parseCameraTimelineDocument({ version: 1, keyframes: [{ time: 0, position: [0, 0, 5], target: [0, 0, 0], easing: "linear", curve: [0, 0, 1, 1] }] })).toThrow(/requires easing/);
+  });
+
   it("rejects malformed documents, versions, loop types, keyframes and degenerate poses", () => {
     expect(() => parseCameraTimelineDocument("{ not json")).toThrow(/not valid JSON/);
     expect(() => parseCameraTimelineDocument([])).toThrow(/must be a JSON object/);
@@ -300,6 +337,45 @@ describe("camera keyframe batch editing", () => {
     expect(() => removeCameraKeyframes(source, [])).toThrow(/non-empty array/);
     expect(() => removeCameraKeyframes(source, [1.5])).toThrow(/No camera keyframe exists within/);
     expect(() => removeCameraKeyframes(source, [0], -1)).toThrow(/tolerance/);
+  });
+});
+
+describe("camera keyframe speed curve editing", () => {
+  it("sets and batch-sets cubic bezier curves without mutating the source and clears them when switching to presets", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+      { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55 },
+      { time: 6, position: [6, 0, 5], target: [0, 1, 0], easing: "ease-out" },
+    ];
+    const updated = setCameraKeyframeCurve(source, 3.01, [0, 1, 0, 1]);
+    expect(updated[1]).toEqual({ time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "bezier", curve: [0, 1, 0, 1] });
+    expect(source[1]!.easing).toBeUndefined();
+    expect(source[1]!.curve).toBeUndefined();
+    const batch = setCameraKeyframeCurves(source, [0, 6], [0.42, 0, 0.58, 1]);
+    expect(batch.map((frame) => frame.easing)).toEqual(["bezier", "ease-in-out", "bezier"]);
+    expect(batch[0]!.curve).toEqual([0.42, 0, 0.58, 1]);
+    expect(batch[2]!.curve).toEqual([0.42, 0, 0.58, 1]);
+    expect(source[0]!.easing).toBe("linear");
+    expect(source[2]!.curve).toBeUndefined();
+    const cleared = setCameraKeyframeEasing(updated, 3, "hold");
+    expect(cleared[1]).toEqual({ time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 55, easing: "hold" });
+    const clearedBatch = setCameraKeyframeEasings(batch, [0, 6], "linear");
+    expect(clearedBatch.every((frame) => frame.curve === undefined)).toBe(true);
+    const moved = setCameraKeyframePose(updated, 3, { position: [4, 3, 7], target: [0, 1, 0] });
+    expect(moved[1]).toMatchObject({ easing: "bezier", curve: [0, 1, 0, 1], position: [4, 3, 7] });
+    const retimed = moveCameraKeyframeTime(updated, 3, 4);
+    expect(retimed[1]).toMatchObject({ time: 4, easing: "bezier", curve: [0, 1, 0, 1] });
+    expect(retimed[2]).toMatchObject({ time: 6, easing: "ease-out" });
+    expect(() => setCameraKeyframeCurve(source, 1.5, [0, 1, 0, 1])).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframeCurve(source, 3, [0, 1, 0, 1], -1)).toThrow(/tolerance/);
+    expect(() => setCameraKeyframeCurve(source, Number.NaN, [0, 1, 0, 1])).toThrow(/time must be finite/);
+    expect(() => setCameraKeyframeCurve(source, 3, [0, 1, 2, 1])).toThrow(/x control points/);
+    expect(() => setCameraKeyframeCurve(source, 3, [0, 1, 0] as never)).toThrow(/\[x1, y1, x2, y2\]/);
+    expect(() => setCameraKeyframeCurve(source, 3, [0, Number.NaN, 0, 1])).toThrow(/\[x1, y1, x2, y2\]/);
+    expect(() => setCameraKeyframeCurves(source, [], [0, 1, 0, 1])).toThrow(/non-empty array/);
+    expect(() => setCameraKeyframeCurves(source, [0, 1.5], [0, 1, 0, 1])).toThrow(/No camera keyframe exists within/);
+    expect(() => setCameraKeyframeCurves(source, [0], [0, 1, 0, 1], -1)).toThrow(/tolerance/);
+    expect(() => setCameraKeyframeEasing(updated, 3, "bezier")).toThrow(/easing must be/);
   });
 });
 

@@ -36,12 +36,15 @@ import {
   serializeCubeLut,
   setCameraKeyframeEasing,
   setCameraKeyframeEasings,
+  setCameraKeyframeCurve,
+  setCameraKeyframeCurves,
   setCameraKeyframePose,
   setCameraKeyframePosition,
   upsertCameraKeyframe,
   XMAS_INPUT_ACTIONS,
   type XmasInputAction,
   type CameraEasing,
+  type CameraCubicBezier,
   type BackendPreference,
   type CameraBookmark,
   type CinematicFxPreset,
@@ -306,6 +309,7 @@ export function App() {
   const [showTimelinePath, setShowTimelinePath] = useState(false);
   const [timelineNote, setTimelineNote] = useState<string | null>(null);
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
+  const [timelineCurve, setTimelineCurve] = useState<[string, string, string, string]>(["0.42", "0", "0.58", "1"]);
   const [newKeyTime, setNewKeyTime] = useState("0");
   const [keyPose, setKeyPose] = useState({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
   const timelineRef = useRef<CameraTimeline | null>(null);
@@ -407,6 +411,7 @@ export function App() {
     keyMarqueeRef.current = null;
     setTimelineNote(null);
     setTimelineEasing("ease-in-out");
+    setTimelineCurve(["0.42", "0", "0.58", "1"]);
     setNewKeyTime("0");
     setKeyPose({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
     if (piePollRef.current !== null) {
@@ -1178,6 +1183,61 @@ export function App() {
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     setTimelineNote(`EASE ${timelineEasing} · ${cursor.toFixed(2)}s`);
+  };
+  const readTimelineCurve = (): CameraCubicBezier => {
+    const values = timelineCurve.map((value) => Number(value));
+    if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) {
+      throw new Error("Camera curve must be four finite numbers.");
+    }
+    return [values[0]!, values[1]!, values[2]!, values[3]!];
+  };
+  const applyTimelineCurve = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    let frames;
+    try {
+      frames = setCameraKeyframeCurve(timeline.keyframes, timeline.time, readTimelineCurve());
+    } catch {
+      setTimelineNote("NO KEY AT CURSOR");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setTimelineNote(`CURVE · ${cursor.toFixed(2)}s`);
+  };
+  const applySelectedTimelineCurve = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    if (selectedKeyTimes.length === 0) {
+      setTimelineNote("NO SELECTED KEYS");
+      return;
+    }
+    let frames;
+    try {
+      frames = setCameraKeyframeCurves(timeline.keyframes, selectedKeyTimes, readTimelineCurve());
+    } catch {
+      setTimelineNote("CURVE SELECTED FAILED");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setTimelineNote(`CURVE · ${selectedKeyTimes.length} SEL`);
   };
   const retimeTimelineKey = () => {
     const timeline = timelineRef.current;
@@ -2499,6 +2559,39 @@ export function App() {
               <option value="hold">Hold</option>
             </select>
             <button type="button" className="tool-button" data-testid="timeline-apply-easing" disabled={!ready} onClick={applyTimelineEasing}>APPLY EASE</button>
+          </div>
+          <div className="field-label"><span>Speed curve</span><span className="mono">CUBIC BEZIER</span></div>
+          <div className="curve-grid">
+            {(["x1", "y1", "x2", "y2"] as const).map((field, index) => (
+              <input
+                key={field}
+                className="select"
+                data-testid={`timeline-curve-${field}`}
+                type="number"
+                step={0.05}
+                value={timelineCurve[index]!}
+                disabled={!ready}
+                onChange={(event) => setTimelineCurve((previous) => {
+                  const next = [...previous] as [string, string, string, string];
+                  next[index] = event.target.value;
+                  return next;
+                })}
+                aria-label={["Curve X1", "Curve Y1", "Curve X2", "Curve Y2"][index]}
+              />
+            ))}
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-apply-curve" disabled={!ready} onClick={applyTimelineCurve}>APPLY CURVE</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-apply-selected-curve"
+              disabled={!ready || selectedKeyTimes.length === 0}
+              onClick={applySelectedTimelineCurve}
+            >
+              CURVE SEL
+            </button>
+            <span className="tool-readout">X1 Y1 X2 Y2</span>
           </div>
           <div className="director-transport">
             <button

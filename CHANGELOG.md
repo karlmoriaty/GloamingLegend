@@ -189,6 +189,7 @@
 - M14（部分）关键帧批量选择与批量编辑：`camera-timeline` 新增 `setCameraKeyframeEasings` 与 `removeCameraKeyframes`（时间数组校验、批量缓动/删除、拒绝删空、不修改原数组，camera-timeline 测试 22/22）；观看器轨道支持 `Ctrl`/`⌘`/`Shift` 点选切换与选中高亮、`SELECT ALL`/`CLEAR SEL`、选中计数、`EASE SEL`/`DEL SEL`（全选时禁止删空），普通点击仍清空多选并保持原选中/跳转行为；viewer E2E 覆盖批量缓动导出、批量删除、全选/清空与按钮禁用并通过（本机 6.3s），同步更新 M14/M15 进展。
 - M14（部分）3D 视口轨迹线与拖拽手柄：`camera-timeline` 新增 `setCameraKeyframePosition`（仅改 position、保留 target/fov/easing、不修改原数组，camera-timeline 测试 23/23）；观看器新增 `timelinePath.ts` 叠加层，在场景中绘制关键帧轨迹线与可拾取球形手柄（选中高亮、`depthTest:false`），支持开关、点击选中关键帧与面向相机平面内拖拽移动位置，`window.__gloamingTimelinePath` 暴露状态与投影定位；viewer E2E 覆盖开关、真实鼠标拖拽中间关键帧、导出位置变化与关闭清理并通过（本机 6.1s），同步更新 M14/M15 进展。
 - M14（部分）时间线框选关键帧：观看器时间线轨道支持在背景区按下拖拽框选，显示 `timeline-marquee` 选框并实时批量选中/高亮时间区间内关键帧，松开后 note 显示 `MARQUEE · n SEL`；`Ctrl`/`⌘`/`Shift` 拖拽追加选择，普通拖拽替换选择，指针取消与场景重载时清理状态；viewer E2E 覆盖单向框选、Ctrl 追加框选与清空选择并通过（本机 5.7s，时间线相关 5 项回归 31.1s 全通过），同步更新 M14/M15 进展。
+- M14（关键帧速度曲线编辑）：`camera-timeline` 扩展 `CameraEasing` 支持 `"bezier"` 与 `CameraCubicBezier` 控制点，新增 `easeCubicBezier`、`setCameraKeyframeCurve` 与 `setCameraKeyframeCurves`（单键/批量设置曲线、切回预设缓动清除 curve、位姿/重排保留曲线、JSON 导出导入校验 curve 与 easing 一致性，不修改原数组）；观看器 Camera move 新增 4 个三次贝塞尔控制点输入与 `APPLY CURVE`/`CURVE SEL`（作用于光标或选中关键帧，note 显示 `CURVE` 结果）；camera-timeline 测试 26/26、runtime 142/142、viewer E2E 覆盖单键/批量应用、导出曲线与切换预设清除曲线并通过（本机 3.8s，时间线相关 6 项回归 39.1s 全通过），同步更新 M14/M15 进展并将 M14 标记为已完成。
 
 ### Fixed
 
