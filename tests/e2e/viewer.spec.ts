@@ -606,9 +606,27 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
     return host.__gloamingXmas?.status === "running" && (host.__gloamingXmas.stepIndex ?? 0) > 30;
   });
   await page.waitForFunction(() => {
-    const host = window as unknown as { __gloamingXmas?: { candiesHit?: number } };
-    return (host.__gloamingXmas?.candiesHit ?? 0) > 0;
+    const host = window as unknown as {
+      __gloamingXmas?: { candiesHit?: number; triggerEnterCount?: number; triggerStayCount?: number; triggerExitCount?: number };
+    };
+    return (host.__gloamingXmas?.candiesHit ?? 0) > 0
+      && (host.__gloamingXmas?.triggerEnterCount ?? 0) > 0
+      && (host.__gloamingXmas?.triggerStayCount ?? 0) > 0
+      && (host.__gloamingXmas?.triggerExitCount ?? 0) > 0;
   }, null, { timeout: 15_000 });
+  const xmasTriggerCounts = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { triggerEnterCount?: number; triggerStayCount?: number; triggerExitCount?: number };
+    };
+    return {
+      enter: host.__gloamingXmas?.triggerEnterCount ?? 0,
+      stay: host.__gloamingXmas?.triggerStayCount ?? 0,
+      exit: host.__gloamingXmas?.triggerExitCount ?? 0,
+    };
+  });
+  expect(xmasTriggerCounts.enter).toBeGreaterThan(0);
+  expect(xmasTriggerCounts.stay).toBeGreaterThan(0);
+  expect(xmasTriggerCounts.exit).toBeGreaterThan(0);
 
   await page.keyboard.press("b");
   await expect(stats).toContainText("BURSTS 1");
