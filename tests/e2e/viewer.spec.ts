@@ -486,6 +486,42 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       && host.__gloamingExperience?.scene.getObjectByName("pie-hinge-anchor")?.visible === true
       && host.__gloamingExperience?.scene.getObjectByName("pie-hinge-rod")?.visible === true;
   })).toBe(true);
+  await page.getByTestId("pie-wire").click();
+  await expect(page.getByTestId("pie-wire")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("pie-status")).toContainText("WIRE");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingPie?: { wireframe?: boolean; wireframeBodyCount?: number } };
+    return host.__gloamingPie?.wireframe === true && (host.__gloamingPie.wireframeBodyCount ?? 0) >= 21;
+  }, undefined, { timeout: 10_000 });
+  const wireCounts = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingPie?: { wireframe?: boolean; wireframeBodyCount?: number };
+      __gloamingExperience?: { scene: { traverse(callback: (object: { name?: string; visible?: boolean }) => void): void } };
+    };
+    let visibleWires = 0;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      if (object.visible && object.name?.startsWith("pie-wire-")) visibleWires += 1;
+    });
+    return { enabled: host.__gloamingPie?.wireframe === true, bodies: host.__gloamingPie?.wireframeBodyCount ?? 0, visibleWires };
+  });
+  expect(wireCounts.enabled).toBe(true);
+  expect(wireCounts.bodies).toBe(21);
+  expect(wireCounts.visibleWires).toBeGreaterThanOrEqual(21);
+  await page.getByTestId("pie-wire").click();
+  await expect(page.getByTestId("pie-wire")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("pie-status")).not.toContainText("WIRE");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingPie?: { wireframe?: boolean; wireframeBodyCount?: number } };
+    return host.__gloamingPie?.wireframe === false && (host.__gloamingPie.wireframeBodyCount ?? -1) === 0;
+  }, undefined, { timeout: 10_000 });
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { scene: { traverse(callback: (object: { name?: string; visible?: boolean }) => void): void } } };
+    let visibleWires = 0;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      if (object.visible && object.name?.startsWith("pie-wire-")) visibleWires += 1;
+    });
+    return visibleWires;
+  })).toBe(0);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* CONTACTS \([1-9]\d* SOLVED\)/);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* TRIGGERS \([1-9]\d* STAY\)/);
   await page.getByTestId("pie-pause").click();
