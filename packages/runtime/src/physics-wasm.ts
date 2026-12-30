@@ -98,6 +98,12 @@ export interface WasmBodyState {
   removed: boolean;
 }
 
+export interface WasmRayHit {
+  body: number;
+  distance: number;
+  point: WasmVec3;
+}
+
 export interface WasmTriggerEvent {
   step: number;
   type: "enter" | "exit";
@@ -139,6 +145,8 @@ export interface WasmPhysicsSession {
   applyCommand(command: WasmReplayCommand): number | void;
   /** Removes a constraint by its 1-based id; returns false when the id is not active. */
   removeConstraint(constraintId: number): boolean;
+  /** Casts a ray against the live world; `layerMask` filters collision layers by bit (default all layers). */
+  castRay(origin: WasmVec3, direction: WasmVec3, maxDistance: number, layerMask?: number): WasmRayHit | null;
   dispose(): void;
 }
 
@@ -772,6 +780,10 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
     const eventTypes = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
     const eventBodyA = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
     const eventBodyB = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
+    const rayOriginScratch = allocate([0, 0, 0, 0]);
+    const rayDirectionScratch = allocate([0, 0, 0, 0]);
+    const rayDistanceScratch = allocate([0, 0, 0, 0]);
+    const rayBodyScratch = allocateInts([0, 0, 0, 0]);
 
     const snapshot = (): WasmBodyState[] => {
       for (let index = 0; index < bodyIds.length; index += 1) {
@@ -929,6 +941,40 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
         if (disposed) throw new Error("Cannot remove a constraint from a disposed physics session.");
         if (!Number.isInteger(constraintId) || constraintId < 1) throw new Error("Constraint id must be a positive integer.");
         return module._gj_world_remove_constraint(world, constraintId) === 1;
+      },
+      castRay(origin: WasmVec3, direction: WasmVec3, maxDistance: number, layerMask = 0xffffffff): WasmRayHit | null {
+        if (disposed) throw new Error("Cannot cast a ray in a disposed physics session.");
+        if (!isFiniteVec(origin)) throw new Error("castRay requires a finite origin.");
+        if (!isFiniteVec(direction)) throw new Error("castRay requires a finite direction.");
+        const lengthSquared = direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
+        if (!Number.isFinite(lengthSquared) || lengthSquared < 1e-12) throw new Error("castRay direction must be non-zero.");
+        if (!Number.isFinite(maxDistance) || maxDistance <= 0) throw new Error("castRay maxDistance must be positive.");
+        if (!Number.isInteger(layerMask) || layerMask < 0 || layerMask > 0xffffffff) throw new Error("castRay layerMask must be a 32-bit unsigned integer.");
+        module.HEAPF32.set([origin.x, origin.y, origin.z, 0], rayOriginScratch >>> 2);
+        module.HEAPF32.set([direction.x, direction.y, direction.z, 0], rayDirectionScratch >>> 2);
+        const hit = module._gj_world_cast_ray_layers(
+          world,
+          rayOriginScratch,
+          rayDirectionScratch,
+          maxDistance,
+          layerMask >>> 0,
+          rayDistanceScratch,
+          rayBodyScratch,
+        );
+        if (hit !== 1) return null;
+        const distance = module.HEAPF32[rayDistanceScratch >>> 2] ?? 0;
+        const body = indexByBodyId.get(module.HEAP32[rayBodyScratch >>> 2] ?? 0);
+        if (body === undefined || removed[body] === true) return null;
+        const scale = distance / Math.sqrt(lengthSquared);
+        return {
+          body,
+          distance,
+          point: {
+            x: origin.x + direction.x * scale,
+            y: origin.y + direction.y * scale,
+            z: origin.z + direction.z * scale,
+          },
+        };
       },
       dispose,
     };

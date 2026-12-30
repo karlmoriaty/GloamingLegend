@@ -27,6 +27,8 @@ export interface GloamingJoltModule {
     pointVelocitySleepThreshold: number,
   ): number;
   _gj_world_get_trigger_events(world: number, types: number, bodyA: number, bodyB: number, maxEvents: number): number;
+  _gj_world_cast_ray(world: number, origin: number, direction: number, maxDistance: number, layerMask: number, outDistance: number, outBodyId: number): number;
+  _gj_world_cast_ray_layers(world: number, origin: number, direction: number, maxDistance: number, collisionLayerMask: number, outDistance: number, outBodyId: number): number;
   _gj_world_reset_collision_groups(world: number): number;
   _gj_world_set_collision_group(world: number, layerA: number, layerB: number, collide: number): number;
   _gj_world_add_body(
