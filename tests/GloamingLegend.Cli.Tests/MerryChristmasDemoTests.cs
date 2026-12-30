@@ -71,7 +71,13 @@ public sealed class MerryChristmasDemoTests
         Assert.Equal(20, burstResult["bodies"]!.AsArray().Count);
         var burstEvents = burstResult["triggerEvents"]!.AsArray();
         Assert.NotEmpty(burstEvents);
-        Assert.Contains(burstEvents, item => item!["type"]!.GetValue<string>() == "enter");
+        var burstEventTypes = burstEvents.Select(item => item!["type"]!.GetValue<string>()).ToArray();
+        var firstEnter = Array.IndexOf(burstEventTypes, "enter");
+        var firstStay = Array.IndexOf(burstEventTypes, "stay");
+        var firstExit = Array.IndexOf(burstEventTypes, "exit");
+        Assert.True(firstEnter >= 0, "gift burst should emit a trigger enter event");
+        Assert.True(firstStay > firstEnter, "gift burst should emit a trigger stay event after enter");
+        Assert.True(firstExit > firstStay, "gift burst should emit a trigger exit event after stay");
 
         var zeroPath = Path.Combine(root, "samples", "MerryChristmas", "replays", "zero-gravity-candies.replay.json");
         var zeroSim = RunCli("physics", "simulate", zeroPath, "--json");
