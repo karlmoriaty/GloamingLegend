@@ -453,6 +453,45 @@ describe("Jolt WASM live physics session", () => {
     expect(() => session.removeConstraint(1)).toThrow(/disposed/);
   });
 
+  it("stacked point, hinge and slider constraints on one body pair stay deterministic", async () => {
+    const pivot = { x: 0, y: 3, z: 0 };
+    const bodies: WasmReplayBody[] = [
+      { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 3, z: 0 } },
+      { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 2.5, z: 0 } },
+    ];
+    const commands: WasmReplayCommand[] = [
+      { step: 0, kind: "addPointConstraint", body: 0, bodyB: 1, value: pivot, pointB: pivot },
+      { step: 0, kind: "addHingeConstraint", body: 0, bodyB: 1, value: pivot, pointB: pivot, axis: { x: 0, y: 0, z: 1 }, limitMin: -0.5, limitMax: 0.5 },
+      { step: 0, kind: "addSliderConstraint", body: 0, bodyB: 1, value: pivot, pointB: pivot, axis: { x: 1, y: 0, z: 0 }, limitMin: 0, limitMax: 0.5 },
+    ];
+    const replay = await runReplayWasm({
+      version: 1,
+      fixedDeltaSeconds: 1 / 60,
+      steps: 60,
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies,
+      commands,
+    });
+    expect(replay.deterministic).toBe(true);
+    const bob = replay.bodies[1]!;
+    expect(bob.position.y).toBeGreaterThan(2.3);
+    expect(bob.position.y).toBeLessThan(2.6);
+    expect(Math.abs(bob.position.x)).toBeLessThan(0.05);
+
+    const session = await createPhysicsSession({ gravity: { x: 0, y: -9.81, z: 0 }, bodies });
+    const ids = commands.map((command) => session.applyCommand(command));
+    expect(ids).toEqual([1, 2, 3]);
+    expect(session.constraintCount).toBe(3);
+    for (let index = 0; index < 60; index += 1) session.step();
+    expect(session.bodies()[1]!.position.y).toBeCloseTo(bob.position.y, 5);
+    expect(session.removeConstraint(2)).toBe(true);
+    expect(session.constraintCount).toBe(2);
+    expect(session.removeConstraint(1)).toBe(true);
+    expect(session.removeConstraint(3)).toBe(true);
+    expect(session.constraintCount).toBe(0);
+    session.dispose();
+  });
+
   it("casts layer-filtered rays against live session bodies", async () => {
     const session = await createPhysicsSession({
       gravity: { x: 0, y: -9.81, z: 0 },
