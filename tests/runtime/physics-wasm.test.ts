@@ -61,11 +61,14 @@ describe("Jolt WASM replay runtime", () => {
     const result = await runReplayWasm(replay);
     expect(result.deterministic).toBe(true);
     expect(result.triggerEvents).toContainEqual({ step: expect.any(Number), type: "enter", bodyA: 0, bodyB: 1 });
+    expect(result.triggerEvents).toContainEqual({ step: expect.any(Number), type: "stay", bodyA: 0, bodyB: 1 });
     expect(result.triggerEvents).toContainEqual({ step: expect.any(Number), type: "exit", bodyA: 0, bodyB: 1 });
     const enter = result.triggerEvents.find((event) => event.type === "enter");
+    const stay = result.triggerEvents.find((event) => event.type === "stay");
     const exit = result.triggerEvents.find((event) => event.type === "exit");
     expect(enter?.step ?? -1).toBeGreaterThanOrEqual(0);
-    expect(exit?.step ?? 0).toBeGreaterThan(enter?.step ?? 0);
+    expect(stay?.step ?? -1).toBeGreaterThan(enter?.step ?? 0);
+    expect(exit?.step ?? 0).toBeGreaterThan(stay?.step ?? 0);
     expect(result.contactEvents).toEqual([]);
     // Sensors do not stop the sphere.
     expect(result.bodies[1]!.position.y).toBeLessThan(0);
@@ -247,6 +250,7 @@ describe("Jolt WASM live physics session", () => {
       events.push(...result.triggerEvents);
     }
     expect(events.some((event) => event.type === "enter" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
+    expect(events.some((event) => event.type === "stay" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
     expect(events.some((event) => event.type === "exit" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
     for (const event of events) {
       expect(event.step).toBeGreaterThanOrEqual(0);

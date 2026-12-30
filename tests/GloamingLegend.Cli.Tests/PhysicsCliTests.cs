@@ -458,6 +458,7 @@ public sealed class PhysicsCliTests
         Assert.True(result["deterministic"]!.GetValue<bool>());
         var events = result["triggerEvents"]!.AsArray();
         Assert.Contains(events, item => item!["type"]!.GetValue<string>() == "enter" && item["bodyA"]!.GetValue<int>() == 0 && item["bodyB"]!.GetValue<int>() == 1);
+        Assert.Contains(events, item => item!["type"]!.GetValue<string>() == "stay" && item["bodyA"]!.GetValue<int>() == 0 && item["bodyB"]!.GetValue<int>() == 1);
         Assert.Contains(events, item => item!["type"]!.GetValue<string>() == "exit" && item["bodyA"]!.GetValue<int>() == 0 && item["bodyB"]!.GetValue<int>() == 1);
     }
 
