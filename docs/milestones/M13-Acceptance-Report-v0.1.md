@@ -30,7 +30,7 @@
 
 1. **M13-B**：凸包/三角网格碰撞体、角色控制器、接触点/冲量碰撞事件（当前仅触发器 enter/exit）与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器与 solver 参数已交付。
 2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，也无暂停/单步控制；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
-3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
+3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），并新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
 5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
 
@@ -111,3 +111,5 @@ WASM 实时会话与 viewer Physics PIE：`physics-wasm.ts` 新增 `WasmPhysicsW
 WASM 实时会话约束命令：抽取共享 `createConstraintApplier`（回放与实时会话复用 distance/spring、point、hinge/slider 限位、sixdof 帧/限位/弹簧参数校验与创建），`createPhysicsSession.applyCommand` 现支持 `addDistanceConstraint`（含弹簧）、`addPointConstraint`、`addHingeConstraint`/`addSliderConstraint`（含限位）与 `addSixDofConstraint`（帧/限位/平移弹簧），复用非法 body/bodyB、已移除刚体、限位与弹簧校验并仍拒绝未知命令；`tests/runtime/physics-wasm.test.ts` 增至 11 项（实时会话 distance 弹簧/point/hinge 限位/sixdof 驱动 60–120 步稳定，非法 bodyB、非法 hinge 限位与已移除刚体拒绝）；`applyCommand` 对约束添加命令返回 1 起约束 id，`constraintCount` 暴露当前约束数，`removeConstraint(id)` 移除约束（不存在返回 false，非正整数与 dispose 后抛错），测试同步断言计数、移除与重复移除失败，`npm run test:runtime` **143/143**。
 
 缺口：触发器仅 enter/exit（无 stay/接触点/冲量）；6DOF 角限位无软弹簧与马达/摩擦参数；`_col_*` 自动映射、场景组件到编辑器/PIE 的物理装配尚未消费。
+
+WASM 实时会话分层射线查询：`gloaming_jolt.d.ts` 补全 `_gj_world_cast_ray` 与 `_gj_world_cast_ray_layers` 声明；`WasmPhysicsSession` 新增 `castRay(origin, direction, maxDistance, layerMask?)`，经 `_gj_world_cast_ray_layers` 按碰撞层位掩码查询最近命中，返回 `WasmRayHit { body, distance, point }`（`body` 为会话刚体索引，默认层掩码 `0xffffffff`）；校验非有限向量、零方向、非正距离与 32 位无符号整数掩码，移除刚体不参与命中，dispose 后调用抛错；复用既有 WASM 二进制无需重建。`tests/runtime/physics-wasm.test.ts` 增至 12 项（box/sphere 分层命中与距离/命中点、方向缩放归一化、空/远距/反向射线返回 null、移除刚体后命中地面、非法参数与 dispose），runtime **144/144**。

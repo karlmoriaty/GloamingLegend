@@ -384,4 +384,52 @@ describe("Jolt WASM live physics session", () => {
     expect(session.constraintCount).toBe(0);
     expect(() => session.removeConstraint(1)).toThrow(/disposed/);
   });
+
+  it("casts layer-filtered rays against live session bodies", async () => {
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 }, collisionLayer: 0 },
+        { shape: "box", motion: "static", params: [1, 1, 1], position: { x: 0, y: 3, z: 0 }, collisionLayer: 1 },
+        { shape: "sphere", motion: "static", params: [0.5], position: { x: 3, y: 2, z: 0 }, collisionLayer: 2 },
+      ],
+    });
+    const boxHit = session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20);
+    expect(boxHit).not.toBeNull();
+    expect(boxHit!.body).toBe(1);
+    expect(boxHit!.distance).toBeCloseTo(1, 2);
+    expect(boxHit!.point.x).toBeCloseTo(0, 5);
+    expect(boxHit!.point.y).toBeCloseTo(4, 2);
+    expect(boxHit!.point.z).toBeCloseTo(0, 5);
+    const scaledHit = session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -2, z: 0 }, 20);
+    expect(scaledHit!.body).toBe(1);
+    expect(scaledHit!.distance).toBeCloseTo(1, 2);
+    expect(scaledHit!.point.y).toBeCloseTo(4, 2);
+
+    expect(session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 2)).toBeNull();
+    const sphereHit = session.castRay({ x: 3, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 2);
+    expect(sphereHit).not.toBeNull();
+    expect(sphereHit!.body).toBe(2);
+    expect(sphereHit!.distance).toBeCloseTo(2.5, 2);
+    expect(session.castRay({ x: 3, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 1)).toBeNull();
+    expect(session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 0)).toBeNull();
+    expect(session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: 1, z: 0 }, 20)).toBeNull();
+    expect(session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 0.5)).toBeNull();
+
+    session.applyCommand({ step: 0, kind: "removeBody", body: 1 });
+    const groundHit = session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20);
+    expect(groundHit).not.toBeNull();
+    expect(groundHit!.body).toBe(0);
+    expect(groundHit!.distance).toBeCloseTo(5, 2);
+    expect(groundHit!.point.y).toBeCloseTo(0, 2);
+
+    expect(() => session.castRay({ x: Number.NaN, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20)).toThrow(/finite origin/);
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: Number.POSITIVE_INFINITY, z: 0 }, 20)).toThrow(/finite direction/);
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: 0, z: 0 }, 20)).toThrow(/non-zero/);
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 0)).toThrow(/maxDistance/);
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, -1)).toThrow(/layerMask/);
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1.5)).toThrow(/layerMask/);
+    session.dispose();
+    expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20)).toThrow(/disposed/);
+  });
 });
