@@ -44,6 +44,8 @@ export interface PhysicsPieSnapshot {
   activeContactMarkers: number;
   activeContactVectors: number;
   maxContactImpulse: number;
+  constraintCount: number;
+  maxPendulumSwing: number;
 }
 
 export interface PhysicsPieHandle {
@@ -56,7 +58,7 @@ export interface PhysicsPieHandle {
 }
 
 interface PieItem {
-  kind: "ground" | "trigger" | "box" | "sphere";
+  kind: "ground" | "trigger" | "box" | "sphere" | "anchor" | "rod";
   color: number;
   body: WasmReplayBody;
 }
@@ -130,6 +132,27 @@ function createLayout(): PieItem[] {
       },
     });
   }
+  items.push(
+    {
+      kind: "anchor",
+      color: 0x9aa5b1,
+      body: { shape: "box", motion: "static", params: [0.16, 0.06, 0.16], position: { x: 2.25, y: 5.22, z: 0 } },
+    },
+    {
+      kind: "rod",
+      color: 0xffb703,
+      body: {
+        shape: "box",
+        motion: "dynamic",
+        params: [0.07, 0.42, 0.07],
+        position: { x: 2.25, y: 4.7, z: 0 },
+        friction: 0.4,
+        restitution: 0.1,
+        linearDamping: 0.02,
+        angularDamping: 0.02,
+      },
+    },
+  );
   return items;
 }
 
@@ -162,7 +185,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       return;
     }
     let geometry: BoxGeometry | SphereGeometry;
-    if (item.kind === "box" || item.kind === "trigger") {
+    if (item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod") {
       geometry = new BoxGeometry(item.body.params[0]! * 2, item.body.params[1]! * 2, item.body.params[2]! * 2);
     } else {
       geometry = new SphereGeometry(item.body.params[0]!, 16, 12);
@@ -181,18 +204,43 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
           }
         : {
             color: item.color,
-            roughness: item.kind === "box" ? 0.48 : 0.36,
-            metalness: item.kind === "box" ? 0.22 : 0.05,
+            roughness: item.kind === "box" || item.kind === "rod" ? 0.48 : 0.36,
+            metalness: item.kind === "box" || item.kind === "rod" || item.kind === "anchor" ? 0.22 : 0.05,
+            emissive: item.kind === "rod" ? item.color : 0x000000,
+            emissiveIntensity: item.kind === "rod" ? 0.25 : 0,
           },
     );
     const mesh = new Mesh(geometry, material);
-    mesh.name = item.kind === "trigger" ? "pie-trigger-zone" : `pie-body-${index}`;
+    mesh.name =
+      item.kind === "trigger"
+        ? "pie-trigger-zone"
+        : item.kind === "anchor"
+          ? "pie-hinge-anchor"
+          : item.kind === "rod"
+            ? "pie-hinge-rod"
+            : `pie-body-${index}`;
     const state = initialStates[index];
     if (state) applyState(mesh, state);
     group.add(mesh);
     meshes.push(mesh);
   });
   scene.add(group);
+
+  const PENDULUM_PIVOT = { x: 2.25, y: 5.12, z: 0 };
+  const ROD_INDEX = items.length - 1;
+  const ANCHOR_INDEX = ROD_INDEX - 1;
+  session.applyCommand({
+    step: 0,
+    kind: "addHingeConstraint",
+    body: ANCHOR_INDEX,
+    bodyB: ROD_INDEX,
+    value: PENDULUM_PIVOT,
+    pointB: PENDULUM_PIVOT,
+    axis: { x: 0, y: 0, z: 1 },
+    limitMin: -1.2,
+    limitMax: 1.2,
+  });
+  session.applyCommand({ step: 0, kind: "setVelocity", body: ROD_INDEX, value: { x: 1.8, y: 0, z: 0 } });
 
   const markerGeometry = new SphereGeometry(0.035, 8, 6);
   const markerMaterial = new MeshStandardMaterial({
@@ -248,6 +296,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let triggerStayCount = 0;
   let triggerExitCount = 0;
   let maxContactImpulse = 0;
+  let maxPendulumSwing = 0;
   let disposed = false;
   let accumulator = 0;
   let last = performance.now();
@@ -315,6 +364,11 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       else if (event.type === "exit") triggerExitCount += 1;
     }
     applyBodies(latest);
+    const rodState = latest[ROD_INDEX];
+    if (rodState) {
+      const swing = Math.abs(rodState.position.x - PENDULUM_PIVOT.x);
+      if (Number.isFinite(swing)) maxPendulumSwing = Math.max(maxPendulumSwing, swing);
+    }
   };
 
   const frame = (now: number) => {
@@ -369,6 +423,8 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         activeContactMarkers,
         activeContactVectors: contactNormalLines.reduce((count, line) => count + (line.visible ? 1 : 0), 0),
         maxContactImpulse,
+        constraintCount: session.constraintCount,
+        maxPendulumSwing,
       };
     },
     burst() {

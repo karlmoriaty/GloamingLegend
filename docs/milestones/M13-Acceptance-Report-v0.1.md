@@ -133,3 +133,9 @@ viewer Physics PIE 暂停与单步（同分支）：`PhysicsPieHandle` 新增 `s
 viewer Physics PIE 触发器感应区（同分支）：`physicsPie.ts` 在刚体堆中加入 1 个静态传感器盒（`pie-trigger-zone`，half extents `[1.05, 0.16, 1.05]`、位于 `y=2.05`，半透明青色渲染，不计入动态体且 BURST 跳过非 dynamic 刚体），PIE 刚体数由 19 增至 20；快照与 `window.__gloamingPie` 新增 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`，Director 状态行显示 `N TRIGGERS (M STAY)`；viewer E2E 断言 20 刚体、感应区网格存在且可见、enter/stay/exit 计数均非零与状态行格式，本机该用例 1/1 通过（20.6s）。
 
 viewer Physics PIE 接触法线与冲量线段（同分支）：`physicsPie.ts` 为 16 个接触标记槽位增加配对的 `Line` 线段（`pie-contact-normal-*` 青色 0.30m 法线、`pie-contact-impulse-*` 琥珀色按冲量大小 0.14–1.1m 缩放的冲量方向），与标记球共享 0.25s 生命周期与对象池复用，`dispose()` 同时释放线几何/材质；快照与 `window.__gloamingPie` 新增 `activeContactVectors`；viewer E2E 断言可见法线与冲量线段数量均大于 0 且 `activeContactVectors > 0`，本机该用例 1/1 通过（21.9s）。
+
+viewer Physics PIE 铰链摆锤（同分支）：`createLayout` 追加静态锚点 `pie-hinge-anchor` 与动态摆杆 `pie-hinge-rod`（`x=2.25`、枢轴 `y=5.12`、`z=0`），`attachPhysicsPie` 通过实时会话 `applyCommand` 创建 `addHingeConstraint`（`z` 轴、限位 ±1.2 rad）并给摆杆初始水平速度 1.8 m/s；PIE 刚体数 20→22，快照与 `window.__gloamingPie` 新增 `constraintCount`（实时会话约束计数）与 `maxPendulumSwing`；viewer E2E 断言 `PIE · 22 BODIES`、`constraintCount >= 1`、`maxPendulumSwing > 0.1` 以及锚点/摆杆网格可见，本机合并主线后该用例 1/1 通过（21.6s）。
+
+MCP `physics_validate` 触发器 stay 事件（同分支）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景（地面 + 静态 trigger box + 动态球）并调用 `physics_validate` 90 步，断言 `bodies=3`、`deterministic=true` 且 `triggerEvents` 同时含 enter/stay/exit 并满足 enter < stay < exit 顺序；`docs/mcp.md` 同步注明 `triggerEvents` 含 enter/stay/exit，MCP 测试 20/20 通过。
+
+WASM 同体叠加约束验证（同分支）：`tests/runtime/physics-wasm.test.ts` 新增同一刚体对（静态盒 + 动态球）叠加 point + hinge（±0.5 rad 限位）+ slider（0..0.5m 限位）约束用例，校验 60 步回放确定性且球体受约束在 y≈2.42，实时会话 `applyCommand` 返回约束 id `[1,2,3]`、`constraintCount=3` 且 60 步位置与回放一致（`toBeCloseTo` 5 位），逐个调用 `removeConstraint` 后约束数递减至 0；runtime **146/146** 通过，同步更新 M13 契约缺口说明。
