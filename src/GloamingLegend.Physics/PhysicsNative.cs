@@ -95,6 +95,9 @@ internal static class PhysicsNative
     internal static extern int gj_world_get_trigger_events(IntPtr world, int[] types, int[] bodyA, int[] bodyB, int maxEvents);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_get_contact_events(IntPtr world, int[] types, int[] bodyA, int[] bodyB, float[] points, float[] normals, float[] penetrations, float[] impulses, int maxEvents);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_set_solver_settings(IntPtr world, int velocitySteps, int positionSteps, float baumgarte, float speculativeContactDistance, float penetrationSlop, float minVelocityForRestitution, float timeBeforeSleep, float pointVelocitySleepThreshold);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

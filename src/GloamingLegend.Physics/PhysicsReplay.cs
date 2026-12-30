@@ -86,6 +86,16 @@ public sealed record ReplayBodyState(int Index, Vec3 Position, Quat Rotation, Ve
 
 public sealed record ReplayTriggerEvent(int Step, int BodyA, int BodyB, bool Enter);
 
+public sealed record ReplayContactEvent(
+    int Step,
+    PhysicsContactEventKind Kind,
+    int BodyA,
+    int BodyB,
+    Vec3 Point,
+    Vec3 Normal,
+    float Penetration,
+    Vec3 LinearImpulse);
+
 public sealed class ReplayResult
 {
     public int Steps { get; init; }
@@ -99,6 +109,8 @@ public sealed class ReplayResult
     public IReadOnlyList<ReplayBodyState> FinalBodies { get; init; } = [];
 
     public IReadOnlyList<ReplayTriggerEvent> TriggerEvents { get; init; } = [];
+
+    public IReadOnlyList<ReplayContactEvent> ContactEvents { get; init; } = [];
 }
 
 /// <summary>Runs a deterministic fixed-step Jolt replay twice and compares the resulting state hashes.</summary>
@@ -116,6 +128,10 @@ public static class ReplayRunner
         {
             throw new PhysicsException("PHY2001", "Replay trigger events are not deterministic.");
         }
+        if (!first.ContactEvents.SequenceEqual(second.ContactEvents))
+        {
+            throw new PhysicsException("PHY2001", "Replay contact events are not deterministic.");
+        }
         return new ReplayResult
         {
             Steps = first.Steps,
@@ -124,6 +140,7 @@ public static class ReplayRunner
             StateHash = first.StateHash,
             FinalBodies = first.FinalBodies,
             TriggerEvents = first.TriggerEvents,
+            ContactEvents = first.ContactEvents,
         };
     }
 
@@ -139,6 +156,7 @@ public static class ReplayRunner
         var bodyIds = new List<int>(definition.Bodies.Count);
         var bodyIndexById = new Dictionary<int, int>(definition.Bodies.Count);
         var triggerEvents = new List<ReplayTriggerEvent>();
+        var contactEvents = new List<ReplayContactEvent>();
         var removed = new bool[definition.Bodies.Count];
         var states = new ReplayBodyState[definition.Bodies.Count];
         try
@@ -174,6 +192,13 @@ public static class ReplayRunner
                         triggerEvents.Add(new ReplayTriggerEvent(step, indexA, indexB, triggerEvent.Kind == PhysicsTriggerEventKind.Enter));
                     }
                 }
+                foreach (var contactEvent in world.DrainContactEvents())
+                {
+                    if (bodyIndexById.TryGetValue(contactEvent.BodyA, out var indexA) && bodyIndexById.TryGetValue(contactEvent.BodyB, out var indexB))
+                    {
+                        contactEvents.Add(new ReplayContactEvent(step, contactEvent.Kind, indexA, indexB, contactEvent.Point, contactEvent.Normal, contactEvent.Penetration, contactEvent.LinearImpulse));
+                    }
+                }
                 for (var index = 0; index < bodyIds.Count; index += 1)
                 {
                     if (!removed[index] && states[index] is not null)
@@ -190,6 +215,7 @@ public static class ReplayRunner
                 StateHash = ComputeStateHash(definition, bodyIds.Count, states),
                 FinalBodies = states!,
                 TriggerEvents = triggerEvents,
+                ContactEvents = contactEvents,
             };
         }
         catch (PhysicsException)
@@ -776,6 +802,21 @@ public static class ReplayJson
                 ["bodyB"] = triggerEvent.BodyB,
             });
         }
+        var contactEvents = new JsonArray();
+        foreach (var contactEvent in result.ContactEvents)
+        {
+            contactEvents.Add((JsonNode)new JsonObject
+            {
+                ["step"] = contactEvent.Step,
+                ["type"] = ContactEventName(contactEvent.Kind),
+                ["bodyA"] = contactEvent.BodyA,
+                ["bodyB"] = contactEvent.BodyB,
+                ["point"] = WriteVec3(contactEvent.Point),
+                ["normal"] = WriteVec3(contactEvent.Normal),
+                ["penetration"] = contactEvent.Penetration,
+                ["linearImpulse"] = WriteVec3(contactEvent.LinearImpulse),
+            });
+        }
         var root = new JsonObject
         {
             ["steps"] = result.Steps,
@@ -784,9 +825,19 @@ public static class ReplayJson
             ["stateHash"] = result.StateHash,
             ["bodies"] = bodies,
             ["triggerEvents"] = triggerEvents,
+            ["contactEvents"] = contactEvents,
         };
         return root.ToJsonString();
     }
+
+    private static string ContactEventName(PhysicsContactEventKind value) => value switch
+    {
+        PhysicsContactEventKind.Enter => "enter",
+        PhysicsContactEventKind.Stay => "stay",
+        PhysicsContactEventKind.Exit => "exit",
+        PhysicsContactEventKind.Solved => "solved",
+        _ => throw new PhysicsException("PHY2002", $"Unknown contact event kind {value}."),
+    };
 
     private static void ValidateShape(PhysicsShapeKind shape, PhysicsMotionType motion, float[] parameters)
     {

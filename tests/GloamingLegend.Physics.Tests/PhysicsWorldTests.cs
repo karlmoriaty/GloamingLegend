@@ -157,6 +157,52 @@ public sealed class PhysicsWorldTests
     }
 
     [Fact]
+    public void ContactEventsReportManifoldDataAndExcludeSensors()
+    {
+        using var world = new PhysicsWorld(EarthGravity);
+        var ground = world.AddGround();
+        var sphere = world.AddSphere(0.5f, PhysicsMotionType.Dynamic, new Vec3(0f, 2f, 0f));
+        var contacts = new List<PhysicsContactEvent>();
+        for (var step = 0; step < 120; step += 1)
+        {
+            world.Step(Dt);
+            contacts.AddRange(world.DrainContactEvents());
+        }
+        Assert.NotEmpty(contacts);
+        var enter = Assert.Single(contacts, item => item.Kind == PhysicsContactEventKind.Enter);
+        Assert.Equal(ground, enter.BodyA);
+        Assert.Equal(sphere, enter.BodyB);
+        Assert.InRange(enter.Normal.Y, 0.9f, 1.01f);
+        Assert.InRange(enter.Point.X, -0.2f, 0.2f);
+        Assert.InRange(enter.Point.Z, -0.2f, 0.2f);
+        Assert.InRange(enter.Point.Y, -0.2f, 0.2f);
+        Assert.True(float.IsFinite(enter.Penetration));
+        Assert.Contains(contacts, item => item.Kind == PhysicsContactEventKind.Stay);
+        var solved = contacts.Where(item => item.Kind == PhysicsContactEventKind.Solved).ToArray();
+        Assert.NotEmpty(solved);
+        Assert.True(solved.Max(item => item.LinearImpulse.Y) > 1f, "landing impulse should be reported");
+        Assert.All(solved, item =>
+        {
+            Assert.InRange(item.Point.Y, -0.2f, 0.2f);
+            Assert.InRange(item.Normal.Y, 0.9f, 1.01f);
+        });
+        Assert.Empty(world.DrainContactEvents());
+
+        using var sensorWorld = new PhysicsWorld(EarthGravity);
+        var trigger = sensorWorld.AddBox(new Vec3(1f, 1f, 1f), PhysicsMotionType.Static, new Vec3(0f, 3f, 0f), trigger: true);
+        var falling = sensorWorld.AddSphere(0.5f, PhysicsMotionType.Dynamic, new Vec3(0f, 6f, 0f));
+        var triggers = new List<PhysicsTriggerEvent>();
+        for (var step = 0; step < 90; step += 1)
+        {
+            sensorWorld.Step(Dt);
+            triggers.AddRange(sensorWorld.DrainTriggerEvents());
+            Assert.Empty(sensorWorld.DrainContactEvents());
+        }
+        Assert.NotEmpty(triggers);
+        Assert.Contains(triggers, item => item.Kind == PhysicsTriggerEventKind.Enter && item.BodyA == trigger && item.BodyB == falling);
+    }
+
+    [Fact]
     public void InvalidInputsRaiseCodedPhysicsErrors()
     {
         using var world = new PhysicsWorld(EarthGravity);
