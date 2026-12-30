@@ -57,6 +57,7 @@ constexpr uint32_t kObjectLayerCount = kCollisionLayerCount * 2;
 constexpr uint kMaxBodies = 4096;
 constexpr uint kMaxBodyPairs = 8192;
 constexpr uint kMaxContactConstraints = 4096;
+constexpr size_t kMaxContactEventsPerStep = 256;
 constexpr int kShapeBox = 0;
 constexpr int kShapeSphere = 1;
 constexpr int kShapeCapsule = 2;
@@ -156,27 +157,97 @@ struct TriggerEvent {
 	int32_t mBodyB;
 };
 
+struct ContactEvent {
+	int32_t mType;
+	int32_t mBodyA;
+	int32_t mBodyB;
+	float mPoint[3];
+	float mNormal[3];
+	float mPenetration;
+	float mLinearImpulse[3];
+};
+
 struct TriggerContactListener final : public ContactListener {
 	const std::unordered_set<uint32_t> *mSensors = nullptr;
 	std::vector<TriggerEvent> *mEvents = nullptr;
+	std::vector<ContactEvent> *mContactEvents = nullptr;
 
-	TriggerContactListener(const std::unordered_set<uint32_t> *inSensors, std::vector<TriggerEvent> *inEvents)
-		: mSensors(inSensors), mEvents(inEvents) {}
+	TriggerContactListener(const std::unordered_set<uint32_t> *inSensors, std::vector<TriggerEvent> *inEvents, std::vector<ContactEvent> *inContactEvents)
+		: mSensors(inSensors), mEvents(inEvents), mContactEvents(inContactEvents) {}
 
-	void OnContactAdded(const Body &inBody1, const Body &inBody2, const ContactManifold &, ContactSettings &) override {
+	bool is_sensor_pair(uint32_t inA, uint32_t inB) const {
+		return mSensors->count(inA) != 0 || mSensors->count(inB) != 0;
+	}
+
+	void push_contact(uint32_t inA, uint32_t inB, const ContactManifold &inManifold, int32_t inType) {
+		if (mContactEvents->size() >= kMaxContactEventsPerStep) return;
+		ContactEvent event{};
+		event.mType = inType;
+		event.mBodyA = static_cast<int32_t>(inA);
+		event.mBodyB = static_cast<int32_t>(inB);
+		const RVec3 point = inManifold.mRelativeContactPointsOn1.size() > 0 ? inManifold.GetWorldSpaceContactPointOn1(0) : inManifold.mBaseOffset;
+		event.mPoint[0] = static_cast<float>(point.GetX());
+		event.mPoint[1] = static_cast<float>(point.GetY());
+		event.mPoint[2] = static_cast<float>(point.GetZ());
+		event.mNormal[0] = inManifold.mWorldSpaceNormal.GetX();
+		event.mNormal[1] = inManifold.mWorldSpaceNormal.GetY();
+		event.mNormal[2] = inManifold.mWorldSpaceNormal.GetZ();
+		event.mPenetration = inManifold.mPenetrationDepth;
+		mContactEvents->push_back(event);
+	}
+
+	void OnContactAdded(const Body &inBody1, const Body &inBody2, const ContactManifold &inManifold, ContactSettings &ioSettings) override {
 		uint32_t a = inBody1.GetID().GetIndexAndSequenceNumber();
 		uint32_t b = inBody2.GetID().GetIndexAndSequenceNumber();
-		if (mSensors->count(a) != 0 || mSensors->count(b) != 0) {
+		if (is_sensor_pair(a, b)) {
 			mEvents->push_back({0, static_cast<int32_t>(a), static_cast<int32_t>(b)});
+			return;
 		}
+		ioSettings.mReportContactSolved = true;
+		push_contact(a, b, inManifold, 0);
+	}
+
+	void OnContactPersisted(const Body &inBody1, const Body &inBody2, const ContactManifold &inManifold, ContactSettings &ioSettings) override {
+		uint32_t a = inBody1.GetID().GetIndexAndSequenceNumber();
+		uint32_t b = inBody2.GetID().GetIndexAndSequenceNumber();
+		if (is_sensor_pair(a, b)) return;
+		ioSettings.mReportContactSolved = true;
+		push_contact(a, b, inManifold, 1);
+	}
+
+	void OnContactSolved(const Body &inBody1, const Body &inBody2, const SolvedContactManifold &inManifold) override {
+		uint32_t a = inBody1.GetID().GetIndexAndSequenceNumber();
+		uint32_t b = inBody2.GetID().GetIndexAndSequenceNumber();
+		if (is_sensor_pair(a, b) || mContactEvents->size() >= kMaxContactEventsPerStep) return;
+		ContactEvent event{};
+		event.mType = 3;
+		event.mBodyA = static_cast<int32_t>(a);
+		event.mBodyB = static_cast<int32_t>(b);
+		event.mPoint[0] = static_cast<float>(inManifold.mFrictionPoint.GetX());
+		event.mPoint[1] = static_cast<float>(inManifold.mFrictionPoint.GetY());
+		event.mPoint[2] = static_cast<float>(inManifold.mFrictionPoint.GetZ());
+		event.mNormal[0] = inManifold.mWorldSpaceNormal.GetX();
+		event.mNormal[1] = inManifold.mWorldSpaceNormal.GetY();
+		event.mNormal[2] = inManifold.mWorldSpaceNormal.GetZ();
+		event.mLinearImpulse[0] = inManifold.mLinearImpulse.GetX();
+		event.mLinearImpulse[1] = inManifold.mLinearImpulse.GetY();
+		event.mLinearImpulse[2] = inManifold.mLinearImpulse.GetZ();
+		mContactEvents->push_back(event);
 	}
 
 	void OnContactRemoved(const SubShapeIDPair &inSubShapePair) override {
 		uint32_t a = inSubShapePair.GetBody1ID().GetIndexAndSequenceNumber();
 		uint32_t b = inSubShapePair.GetBody2ID().GetIndexAndSequenceNumber();
-		if (mSensors->count(a) != 0 || mSensors->count(b) != 0) {
+		if (is_sensor_pair(a, b)) {
 			mEvents->push_back({1, static_cast<int32_t>(a), static_cast<int32_t>(b)});
+			return;
 		}
+		if (mContactEvents->size() >= kMaxContactEventsPerStep) return;
+		ContactEvent event{};
+		event.mType = 2;
+		event.mBodyA = static_cast<int32_t>(a);
+		event.mBodyB = static_cast<int32_t>(b);
+		mContactEvents->push_back(event);
 	}
 };
 
@@ -189,12 +260,13 @@ struct World {
 	ObjectPairFilter mObjectPair;
 	std::unordered_set<uint32_t> mSensorBodies;
 	std::vector<TriggerEvent> mTriggerEvents;
+	std::vector<ContactEvent> mContactEvents;
 	TriggerContactListener mTriggerListener;
 	PhysicsSystem mPhysics;
 	std::vector<ConstraintEntry> mConstraints;
 
 	World(float inGx, float inGy, float inGz)
-		: mTemp(16 * 1024 * 1024), mJobs(1024), mObjectPair(&mCollisionMasks), mTriggerListener(&mSensorBodies, &mTriggerEvents) {
+		: mTemp(16 * 1024 * 1024), mJobs(1024), mObjectPair(&mCollisionMasks), mTriggerListener(&mSensorBodies, &mTriggerEvents, &mContactEvents) {
 		mPhysics.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, mBroadPhase, mObjectVsBroadPhase, mObjectPair);
 		mPhysics.SetGravity(Vec3(inGx, inGy, inGz));
 		mPhysics.SetContactListener(&mTriggerListener);
@@ -327,7 +399,32 @@ GJ_EXPORT void gj_world_step(void *inWorld, float inDeltaTime) {
         return;
     }
 	world->mTriggerEvents.clear();
+	world->mContactEvents.clear();
 	world->mPhysics.Update(inDeltaTime, 1, &world->mTemp, &world->mJobs);
+}
+
+GJ_EXPORT int32_t gj_world_get_contact_events(void *inWorld, int32_t *outTypes, int32_t *outBodyA, int32_t *outBodyB, float *outPoints, float *outNormals, float *outPenetrations, float *outImpulses, int32_t inMaxEvents) {
+	World *world = static_cast<World *>(inWorld);
+	if (!valid_world(world)) return 0;
+	if (inMaxEvents < 0 || (inMaxEvents > 0 && (outTypes == nullptr || outBodyA == nullptr || outBodyB == nullptr || outPoints == nullptr || outNormals == nullptr || outPenetrations == nullptr || outImpulses == nullptr))) {
+		set_error("contact event buffers are required");
+		return 0;
+	}
+	int32_t count = std::min(static_cast<int32_t>(world->mContactEvents.size()), inMaxEvents);
+	for (int32_t index = 0; index < count; ++index) {
+		const ContactEvent &event = world->mContactEvents[static_cast<size_t>(index)];
+		outTypes[index] = event.mType;
+		outBodyA[index] = event.mBodyA;
+		outBodyB[index] = event.mBodyB;
+		for (int axis = 0; axis < 3; ++axis) {
+			outPoints[index * 3 + axis] = event.mPoint[axis];
+			outNormals[index * 3 + axis] = event.mNormal[axis];
+			outImpulses[index * 3 + axis] = event.mLinearImpulse[axis];
+		}
+		outPenetrations[index] = event.mPenetration;
+	}
+	world->mContactEvents.clear();
+	return count;
 }
 
 GJ_EXPORT int32_t gj_world_get_trigger_events(void *inWorld, int32_t *outTypes, int32_t *outBodyA, int32_t *outBodyB, int32_t inMaxEvents) {

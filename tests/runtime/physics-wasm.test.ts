@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   createPhysicsSession,
   runReplayWasm,
+  type WasmContactEvent,
   type WasmPhysicsSession,
   type WasmReplayBody,
   type WasmReplayCommand,
@@ -240,6 +241,57 @@ describe("Jolt WASM live physics session", () => {
       expect(event.step).toBeLessThan(90);
     }
     session.dispose();
+  });
+
+  it("reports live contact points, normals and solved impulses for collisions", async () => {
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 2, z: 0 } },
+      ],
+    });
+    const events: WasmContactEvent[] = [];
+    for (let index = 0; index < 120; index += 1) {
+      const result = session.step();
+      for (const event of result.contactEvents) expect(event.step).toBe(index);
+      events.push(...result.contactEvents);
+    }
+    const enter = events.find((event) => event.type === "enter" && event.bodyA === 0 && event.bodyB === 1);
+    expect(enter).toBeDefined();
+    expect(enter!.normal.x).toBeCloseTo(0, 2);
+    expect(enter!.normal.y).toBeCloseTo(1, 2);
+    expect(enter!.normal.z).toBeCloseTo(0, 2);
+    expect(enter!.point.x).toBeCloseTo(0, 1);
+    expect(enter!.point.z).toBeCloseTo(0, 1);
+    expect(enter!.point.y).toBeGreaterThan(-0.2);
+    expect(enter!.point.y).toBeLessThan(0.2);
+    expect(Number.isFinite(enter!.penetration)).toBe(true);
+    expect(events.some((event) => event.type === "stay" && event.bodyA === 0 && event.bodyB === 1)).toBe(true);
+    const solved = events.filter((event) => event.type === "solved" && event.bodyA === 0 && event.bodyB === 1);
+    expect(solved.length).toBeGreaterThan(0);
+    const peak = solved.reduce((best, event) => (event.linearImpulse.y > best.linearImpulse.y ? event : best), solved[0]!);
+    expect(peak.normal.y).toBeCloseTo(1, 2);
+    expect(peak.linearImpulse.y).toBeGreaterThan(1);
+    expect(peak.point.y).toBeGreaterThan(-0.2);
+    expect(peak.point.y).toBeLessThan(0.2);
+    session.dispose();
+
+    const sensorSession = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        { shape: "box", motion: "static", params: [1, 1, 1], position: { x: 0, y: 3, z: 0 }, trigger: true },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 6, z: 0 } },
+      ],
+    });
+    let triggerEventCount = 0;
+    for (let index = 0; index < 90; index += 1) {
+      const result = sensorSession.step();
+      expect(result.contactEvents).toEqual([]);
+      triggerEventCount += result.triggerEvents.length;
+    }
+    expect(triggerEventCount).toBeGreaterThan(0);
+    sensorSession.dispose();
   });
 
   it("applies live commands, validates world definitions and rejects unsupported live constraints", async () => {
