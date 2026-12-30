@@ -207,6 +207,7 @@
 - M15（Christmas demo 触发器 stay 计数）：`christmasDemo` 累计触发器 enter/stay/exit 事件并通过快照/`window.__gloamingXmas` 暴露 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`（`R` 复位清零）；Playwright 断言三项计数均 >0（本机 21.1s），同步更新 M15 进展。
 - M13-MCP（`physics_validate` 触发器 stay 事件）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景断言 `triggerEvents` 含 enter/stay/exit 且顺序正确，MCP 测试 20/20，同步更新 `docs/mcp.md` 与 M13 验收报告。
 - M13-D（viewer Physics PIE 铰链摆锤）：PIE 新增静态锚点 `pie-hinge-anchor` 与动态摆杆 `pie-hinge-rod`（实时会话 `addHingeConstraint` z 轴限位 ±1.2 rad + 初始水平速度），刚体数增至 22，快照新增 `constraintCount`/`maxPendulumSwing`；viewer E2E 断言 22 刚体、约束数 ≥ 1、摆幅 > 0.1 与锚点/摆杆可见（本机 21.6s），同步更新 M13 契约/验收报告与 M15 进展。
+- M13-D（WASM 同体叠加约束验证）：`tests/runtime/physics-wasm.test.ts` 新增同一刚体对叠加 point + hinge + slider 约束用例，校验 60 步回放确定性、实时会话 `constraintCount` 为 3 且位置与回放一致、逐个移除约束后归零；runtime 146/146，同步更新 M13 契约与验收报告。
 
 ### Fixed
 

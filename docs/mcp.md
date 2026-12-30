@@ -125,4 +125,4 @@ npm run test:mcp
 ```
 
 覆盖 initialize、tools/list、5 个工具、越界、哈希竞态、未知工具、审计与截图基线对比，
-共 17 例；截图用例需要 `npm run build` 后的 dist。
+共 20 例；截图用例需要 `npm run build` 后的 dist。
