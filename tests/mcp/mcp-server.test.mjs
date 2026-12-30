@@ -372,6 +372,34 @@ test("physics_validate simulates a scene replay deterministically", async () => 
   assert.equal(invalid.isError, true);
 });
 
+test("physics_validate reports trigger enter, stay and exit events", async () => {
+  const triggerScene = join(work, "physics-trigger.scene.json");
+  writeFileSync(triggerScene, JSON.stringify({
+    schemaVersion: 2,
+    id: "mcp-physics-trigger",
+    name: "MCP Physics Trigger",
+    nodes: [
+      { id: "floor", name: "Floor", kind: "mesh", geometry: { kind: "box", size: [10, 1, 10] }, transform: { translation: [0, -0.5, 0] }, physicsBody: { motion: "static" } },
+      { id: "sensor", name: "Sensor", kind: "mesh", geometry: { kind: "box", size: [2, 1, 2] }, transform: { translation: [0, 2, 0] }, physicsBody: { motion: "static", trigger: true } },
+      { id: "ball", name: "Ball", kind: "mesh", geometry: { kind: "sphere", radius: 0.5 }, transform: { translation: [0, 4, 0] }, physicsBody: { motion: "dynamic" } },
+    ],
+    physics: { gravity: [0, -9.81, 0] },
+    materials: [],
+    environment: {},
+  }));
+  const result = await callTool("physics_validate", { scene: "artifacts/mcp-tests/physics-trigger.scene.json", steps: 90 });
+  assert.equal(result.isError, false);
+  assert.equal(result.data.bodies, 3);
+  assert.equal(result.data.deterministic, true);
+  const types = result.data.triggerEvents.map((event) => event.type);
+  const firstEnter = types.indexOf("enter");
+  const firstStay = types.indexOf("stay");
+  const firstExit = types.indexOf("exit");
+  assert.ok(firstEnter >= 0, "expected a trigger enter event");
+  assert.ok(firstStay > firstEnter, "expected a trigger stay event after enter");
+  assert.ok(firstExit > firstStay, "expected a trigger exit event after stay");
+});
+
 test("every tool call is appended to the audit log", async () => {
   const auditPath = join(root, ".gloaming", "mcp", "audit.jsonl");
   assert.ok(existsSync(auditPath));

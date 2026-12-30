@@ -74,7 +74,7 @@ VS Code / Qoder 风格的 `.mcp.json`：
 | `scene_screenshot` | 构建/布光 → 1280×720 截图 | `scene?`/`glb?`、`preset?`、`output`、`compareTo?` |
 | `scene_budget` | 绘制调用/三角形/纹理预算 | `glb`、四个可选阈值 |
 | `scene_migrate` | 旧场景迁移到当前 schema 并 canonical 输出（写前快照 + `expectedSha256` 护栏） | `scene`、`output?`/`inPlace?`、`expectedSha256` |
-| `physics_validate` | 把场景 `physics`/`physicsBody`/`joints` 映射为确定性 Jolt 回放并双跑校验，返回 `steps`/`bodies`/`commandsApplied`/`deterministic`/`stateHash`/`triggerEvents`/`contactEvents`（只读，临时回放文件最后清理） | `scene`、`steps?`（1..100000，默认 60） |
+| `physics_validate` | 把场景 `physics`/`physicsBody`/`joints` 映射为确定性 Jolt 回放并双跑校验，返回 `steps`/`bodies`/`commandsApplied`/`deterministic`/`stateHash`/`triggerEvents`（含 enter/stay/exit）/`contactEvents`（只读，临时回放文件最后清理） | `scene`、`steps?`（1..100000，默认 60） |
 
 ### 4.1 `scene_mutate` 操作
 

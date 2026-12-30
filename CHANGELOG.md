@@ -205,6 +205,7 @@
 - M13-D（viewer Physics PIE 接触法线与冲量线段）：为 16 个接触标记槽位增加 `pie-contact-normal-*` 法线与 `pie-contact-impulse-*` 冲量方向 `Line` 线段（共享 0.25s 生命周期、dispose 释放），快照新增 `activeContactVectors`；viewer E2E 断言可见线段与活动矢量计数（本机 21.9s），同步更新 M13 验收报告。
 - M13-E/M15（Merry Christmas 回放触发器 stay 断言）：`MerryChristmasDemoTests` 断言 `gift-burst.replay.json` 同时含 enter/stay/exit 且顺序为 enter < stay < exit（18/514/18，共 550），CLI 测试 75/75，同步更新 M15 进展与 M13 验收报告。
 - M15（Christmas demo 触发器 stay 计数）：`christmasDemo` 累计触发器 enter/stay/exit 事件并通过快照/`window.__gloamingXmas` 暴露 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`（`R` 复位清零）；Playwright 断言三项计数均 >0（本机 21.1s），同步更新 M15 进展。
+- M13-MCP（`physics_validate` 触发器 stay 事件）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景断言 `triggerEvents` 含 enter/stay/exit 且顺序正确，MCP 测试 20/20，同步更新 `docs/mcp.md` 与 M13 验收报告。
 - M13-D（viewer Physics PIE 铰链摆锤）：PIE 新增静态锚点 `pie-hinge-anchor` 与动态摆杆 `pie-hinge-rod`（实时会话 `addHingeConstraint` z 轴限位 ±1.2 rad + 初始水平速度），刚体数增至 22，快照新增 `constraintCount`/`maxPendulumSwing`；viewer E2E 断言 22 刚体、约束数 ≥ 1、摆幅 > 0.1 与锚点/摆杆可见（本机 21.6s），同步更新 M13 契约/验收报告与 M15 进展。
 
 ### Fixed
