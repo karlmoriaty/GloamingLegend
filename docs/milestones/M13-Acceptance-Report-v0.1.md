@@ -133,3 +133,5 @@ viewer Physics PIE 暂停与单步（同分支）：`PhysicsPieHandle` 新增 `s
 viewer Physics PIE 触发器感应区（同分支）：`physicsPie.ts` 在刚体堆中加入 1 个静态传感器盒（`pie-trigger-zone`，half extents `[1.05, 0.16, 1.05]`、位于 `y=2.05`，半透明青色渲染，不计入动态体且 BURST 跳过非 dynamic 刚体），PIE 刚体数由 19 增至 20；快照与 `window.__gloamingPie` 新增 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`，Director 状态行显示 `N TRIGGERS (M STAY)`；viewer E2E 断言 20 刚体、感应区网格存在且可见、enter/stay/exit 计数均非零与状态行格式，本机该用例 1/1 通过（20.6s）。
 
 viewer Physics PIE 接触法线与冲量线段（同分支）：`physicsPie.ts` 为 16 个接触标记槽位增加配对的 `Line` 线段（`pie-contact-normal-*` 青色 0.30m 法线、`pie-contact-impulse-*` 琥珀色按冲量大小 0.14–1.1m 缩放的冲量方向），与标记球共享 0.25s 生命周期与对象池复用，`dispose()` 同时释放线几何/材质；快照与 `window.__gloamingPie` 新增 `activeContactVectors`；viewer E2E 断言可见法线与冲量线段数量均大于 0 且 `activeContactVectors > 0`，本机该用例 1/1 通过（21.9s）。
+
+MCP `physics_validate` 触发器 stay 事件（同分支）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景（地面 + 静态 trigger box + 动态球）并调用 `physics_validate` 90 步，断言 `bodies=3`、`deterministic=true` 且 `triggerEvents` 同时含 enter/stay/exit 并满足 enter < stay < exit 顺序；`docs/mcp.md` 同步注明 `triggerEvents` 含 enter/stay/exit，MCP 测试 20/20 通过。

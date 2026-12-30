@@ -204,6 +204,7 @@
 - M13-D（viewer Physics PIE 触发器感应区）：PIE 新增静态传感器盒 `pie-trigger-zone`（半透明青色，BURST 跳过 static 刚体），刚体数增至 20；快照/`window.__gloamingPie` 新增 `triggerEnterCount`/`triggerStayCount`/`triggerExitCount`，状态行显示 `N TRIGGERS (M STAY)`；viewer E2E 断言感应区网格与 enter/stay/exit 计数非零及状态行格式（本机 20.6s），同步更新 M13 验收报告。
 - M13-D（viewer Physics PIE 接触法线与冲量线段）：为 16 个接触标记槽位增加 `pie-contact-normal-*` 法线与 `pie-contact-impulse-*` 冲量方向 `Line` 线段（共享 0.25s 生命周期、dispose 释放），快照新增 `activeContactVectors`；viewer E2E 断言可见线段与活动矢量计数（本机 21.9s），同步更新 M13 验收报告。
 - M13-E/M15（Merry Christmas 回放触发器 stay 断言）：`MerryChristmasDemoTests` 断言 `gift-burst.replay.json` 同时含 enter/stay/exit 且顺序为 enter < stay < exit（18/514/18，共 550），CLI 测试 75/75，同步更新 M15 进展与 M13 验收报告。
+- M13-MCP（`physics_validate` 触发器 stay 事件）：`tests/mcp/mcp-server.test.mjs` 新增传感器场景断言 `triggerEvents` 含 enter/stay/exit 且顺序正确，MCP 测试 20/20，同步更新 `docs/mcp.md` 与 M13 验收报告。
 
 ### Fixed
 
