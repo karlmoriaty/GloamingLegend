@@ -398,6 +398,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         triggerStayCount?: number;
         triggerExitCount?: number;
         activeContactMarkers?: number;
+        activeContactVectors?: number;
         maxContactImpulse?: number;
       };
     };
@@ -408,6 +409,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       && (host.__gloamingPie.triggerStayCount ?? 0) > 0
       && (host.__gloamingPie.triggerExitCount ?? 0) > 0
       && (host.__gloamingPie.activeContactMarkers ?? 0) > 0
+      && (host.__gloamingPie.activeContactVectors ?? 0) > 0
       && (host.__gloamingPie.maxContactImpulse ?? 0) > 0;
   }, undefined, { timeout: 30_000 });
   const pieEvents = await page.evaluate(() => {
@@ -420,6 +422,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
         triggerStayCount?: number;
         triggerExitCount?: number;
         activeContactMarkers?: number;
+        activeContactVectors?: number;
         maxContactImpulse?: number;
       };
     };
@@ -431,6 +434,7 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       triggerStay: host.__gloamingPie?.triggerStayCount ?? 0,
       triggerExit: host.__gloamingPie?.triggerExitCount ?? 0,
       markers: host.__gloamingPie?.activeContactMarkers ?? 0,
+      vectors: host.__gloamingPie?.activeContactVectors ?? 0,
       maxImpulse: host.__gloamingPie?.maxContactImpulse ?? 0,
     };
   });
@@ -441,8 +445,9 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   expect(pieEvents.triggerStay).toBeGreaterThan(0);
   expect(pieEvents.triggerExit).toBeGreaterThan(0);
   expect(pieEvents.markers).toBeGreaterThan(0);
+  expect(pieEvents.vectors).toBeGreaterThan(0);
   expect(pieEvents.maxImpulse).toBeGreaterThan(0);
-  expect(await page.evaluate(() => {
+  const pieVectors = await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: {
         scene: {
@@ -452,11 +457,19 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
       };
     };
     let visibleMarkers = 0;
+    let visibleNormals = 0;
+    let visibleImpulses = 0;
     host.__gloamingExperience?.scene.traverse((object) => {
-      if (object.visible && object.name?.startsWith("pie-contact-marker-")) visibleMarkers += 1;
+      if (!object.visible) return;
+      if (object.name?.startsWith("pie-contact-marker-")) visibleMarkers += 1;
+      else if (object.name?.startsWith("pie-contact-normal-")) visibleNormals += 1;
+      else if (object.name?.startsWith("pie-contact-impulse-")) visibleImpulses += 1;
     });
-    return visibleMarkers;
-  })).toBeGreaterThan(0);
+    return { visibleMarkers, visibleNormals, visibleImpulses };
+  });
+  expect(pieVectors.visibleMarkers).toBeGreaterThan(0);
+  expect(pieVectors.visibleNormals).toBeGreaterThan(0);
+  expect(pieVectors.visibleImpulses).toBeGreaterThan(0);
   expect(await page.evaluate(() => {
     const host = window as unknown as {
       __gloamingExperience?: { scene: { getObjectByName(name: string): { visible?: boolean } | null | undefined } };
