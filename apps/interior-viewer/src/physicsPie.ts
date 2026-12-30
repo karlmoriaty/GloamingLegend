@@ -30,6 +30,7 @@ export interface PhysicsPieSnapshot {
   stepIndex: number;
   elapsedSeconds: number;
   zeroGravity: boolean;
+  paused: boolean;
   contactEventCount: number;
   contactSolveCount: number;
   triggerEventCount: number;
@@ -41,6 +42,8 @@ export interface PhysicsPieHandle {
   snapshot(): PhysicsPieSnapshot;
   burst(): void;
   setZeroGravity(enabled: boolean): void;
+  setPaused(paused: boolean): void;
+  stepOnce(): void;
   dispose(): void;
 }
 
@@ -184,6 +187,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let stepIndex = 0;
   let elapsedSeconds = 0;
   let zeroGravity = false;
+  let paused = false;
   let contactEventCount = 0;
   let contactSolveCount = 0;
   let triggerEventCount = 0;
@@ -201,53 +205,59 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
     }
   };
 
+  const performStep = () => {
+    const result = session.step();
+    latest = result.bodies;
+    stepIndex = result.step + 1;
+    elapsedSeconds = stepIndex * FIXED_DELTA;
+    for (const event of result.contactEvents) {
+      contactEventCount += 1;
+      if (event.type === "solved") {
+        contactSolveCount += 1;
+        const impulse = Math.hypot(event.linearImpulse.x, event.linearImpulse.y, event.linearImpulse.z);
+        if (Number.isFinite(impulse) && impulse > 0.01) {
+          maxContactImpulse = Math.max(maxContactImpulse, impulse);
+          const markerIndex = nextMarker;
+          nextMarker = (nextMarker + 1) % CONTACT_MARKER_POOL;
+          const marker = contactMarkers[markerIndex]!;
+          marker.position.set(event.point.x, event.point.y, event.point.z);
+          marker.scale.setScalar(Math.min(2.2, 0.8 + Math.min(impulse, 8) * 0.15));
+          marker.visible = true;
+          markerLife[markerIndex] = CONTACT_MARKER_LIFETIME;
+        }
+      }
+    }
+    triggerEventCount += result.triggerEvents.length;
+    applyBodies(latest);
+  };
+
   const frame = (now: number) => {
     if (disposed) return;
     const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
-    for (let index = 0; index < contactMarkers.length; index += 1) {
-      if (markerLife[index]! > 0) {
-        markerLife[index] = markerLife[index]! - delta;
-        if (markerLife[index]! <= 0) {
-          markerLife[index] = 0;
-          contactMarkers[index]!.visible = false;
-        }
-      }
-    }
-    accumulator += delta;
-    let stepped = 0;
-    while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
-      try {
-        const result = session.step();
-        latest = result.bodies;
-        stepIndex = result.step + 1;
-        elapsedSeconds = stepIndex * FIXED_DELTA;
-        for (const event of result.contactEvents) {
-          contactEventCount += 1;
-          if (event.type === "solved") {
-            contactSolveCount += 1;
-            const impulse = Math.hypot(event.linearImpulse.x, event.linearImpulse.y, event.linearImpulse.z);
-            if (Number.isFinite(impulse) && impulse > 0.01) {
-              maxContactImpulse = Math.max(maxContactImpulse, impulse);
-              const markerIndex = nextMarker;
-              nextMarker = (nextMarker + 1) % CONTACT_MARKER_POOL;
-              const marker = contactMarkers[markerIndex]!;
-              marker.position.set(event.point.x, event.point.y, event.point.z);
-              marker.scale.setScalar(Math.min(2.2, 0.8 + Math.min(impulse, 8) * 0.15));
-              marker.visible = true;
-              markerLife[markerIndex] = CONTACT_MARKER_LIFETIME;
-            }
+    if (!paused) {
+      for (let index = 0; index < contactMarkers.length; index += 1) {
+        if (markerLife[index]! > 0) {
+          markerLife[index] = markerLife[index]! - delta;
+          if (markerLife[index]! <= 0) {
+            markerLife[index] = 0;
+            contactMarkers[index]!.visible = false;
           }
         }
-        triggerEventCount += result.triggerEvents.length;
-        applyBodies(latest);
-      } catch {
-        break;
       }
-      accumulator -= FIXED_DELTA;
-      stepped += 1;
+      accumulator += delta;
+      let stepped = 0;
+      while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
+        try {
+          performStep();
+        } catch {
+          break;
+        }
+        accumulator -= FIXED_DELTA;
+        stepped += 1;
+      }
+      if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
     }
-    if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
     raf = window.requestAnimationFrame(frame);
   };
   raf = window.requestAnimationFrame(frame);
@@ -261,6 +271,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         stepIndex,
         elapsedSeconds,
         zeroGravity,
+        paused,
         contactEventCount,
         contactSolveCount,
         triggerEventCount,
@@ -290,6 +301,16 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         kind: "setGravity",
         value: { x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 },
       });
+    },
+    setPaused(enabled: boolean) {
+      if (disposed) return;
+      paused = enabled === true;
+      if (paused) accumulator = 0;
+    },
+    stepOnce() {
+      if (disposed) return;
+      performStep();
+      accumulator = 0;
     },
     dispose() {
       if (disposed) return;
