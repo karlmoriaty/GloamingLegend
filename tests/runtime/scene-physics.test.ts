@@ -3,10 +3,12 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
+  buildScenePhysicsWorld,
   readPhysicsBody,
   readScenePhysicsSettings,
   type ScenePhysicsSettings,
 } from "../../packages/runtime/src/index";
+import { createPhysicsSession } from "../../packages/runtime/src/physics-wasm";
 
 function sceneWithLegend(legend: Record<string, unknown>): THREE.Object3D {
   const group = new THREE.Group();
@@ -213,6 +215,333 @@ describe("scene physics extras runtime reader", () => {
     expect(
       readScenePhysicsSettings(sceneWithLegend({ physics: { collisionMatrix: outOfRange } }))?.collisionMatrix,
     ).toBeUndefined();
+  });
+});
+
+describe("scene physics world assembly", () => {
+  function physicsObject(
+    id: string,
+    physicsBody: Record<string, unknown>,
+    position?: [number, number, number],
+  ): THREE.Group {
+    const object = new THREE.Group();
+    object.name = id;
+    if (position) object.position.set(position[0], position[1], position[2]);
+    object.userData = { gloamingLegend: { id, physicsBody } };
+    return object;
+  }
+
+  it("assembles bodies with world transforms and scene physics settings", () => {
+    const matrix = new Array<number>(32).fill(0xffffffff);
+    const solver = {
+      velocitySteps: 14,
+      positionSteps: 4,
+      baumgarte: 0.3,
+      speculativeContactDistance: 0.03,
+      penetrationSlop: 0.04,
+      minVelocityForRestitution: 1.5,
+      timeBeforeSleep: 0.8,
+      pointVelocitySleepThreshold: 0.05,
+    };
+    const root = new THREE.Group();
+    root.userData = {
+      gloamingLegend: {
+        physics: { gravity: [0, -3.71, 0], fixedDeltaSeconds: 0.02, collisionMatrix: matrix, solver, joints: [] },
+      },
+    };
+    const parent = new THREE.Group();
+    parent.name = "parent";
+    parent.position.set(1, 2, 3);
+    const box = physicsObject(
+      "box",
+      {
+        motion: "dynamic",
+        friction: 0.3,
+        restitution: 0.2,
+        linearDamping: 0.1,
+        angularDamping: 0.2,
+        collisionLayer: 5,
+        shape: "box",
+        params: [1, 0.5, 0.25],
+      },
+      [0, 0.5, 0],
+    );
+    const skipped = new THREE.Group();
+    skipped.name = "skipped";
+    skipped.userData = { gloamingLegend: { id: "skipped", physicsBody: { motion: "kinematic" } } };
+    parent.add(box);
+    root.add(parent, skipped, physicsObject("ground", { motion: "static", shape: "plane", params: [] }));
+
+    const world = buildScenePhysicsWorld(root);
+    expect(world.fixedDeltaSeconds).toBe(0.02);
+    expect(world.gravity).toEqual({ x: 0, y: -3.71, z: 0 });
+    expect(world.collisionMatrix).toEqual(matrix);
+    expect(world.solver).toEqual(solver);
+    expect(world.commands).toEqual([]);
+    expect(world.bodyIndexByNodeId).toEqual({ box: 0, ground: 1 });
+    expect(world.bodies).toEqual([
+      {
+        nodeId: "box",
+        shape: "box",
+        motion: "dynamic",
+        params: [1, 0.5, 0.25],
+        position: { x: 1, y: 2.5, z: 3 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        friction: 0.3,
+        restitution: 0.2,
+        linearDamping: 0.1,
+        angularDamping: 0.2,
+        collisionLayer: 5,
+        trigger: false,
+      },
+      {
+        nodeId: "ground",
+        shape: "plane",
+        motion: "static",
+        params: [],
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        friction: 0.5,
+        restitution: 0,
+        linearDamping: 0.05,
+        angularDamping: 0.05,
+        collisionLayer: 0,
+        trigger: false,
+      },
+    ]);
+  });
+
+  it("maps scene joints to initial constraint commands", () => {
+    const limits = (mode: "fixed" | "free" | "limited") =>
+      [0, 1, 2].map(() => (mode === "limited" ? { mode, min: -0.5, max: 0.5 } : { mode }));
+    const root = new THREE.Group();
+    root.userData = {
+      gloamingLegend: {
+        physics: {
+          joints: [
+            {
+              id: "rope",
+              kind: "distance",
+              bodyA: "a",
+              bodyB: "b",
+              pointA: [1, 2, 3],
+              pointB: [4, 5, 6],
+              min: 0.5,
+              max: 2,
+              springFrequency: 4,
+              springDamping: 0.8,
+            },
+            { id: "pivot", kind: "point", bodyA: "b", bodyB: "c", pointA: [0, 0, 1], pointB: [0, 1, 0] },
+            {
+              id: "door",
+              kind: "hinge",
+              bodyA: "a",
+              bodyB: "c",
+              pointA: [0, 0, 0],
+              pointB: [0, 1, 0],
+              axis: [0, 1, 0],
+              min: -0.5,
+              max: 0.5,
+            },
+            { id: "rail", kind: "slider", bodyA: "a", bodyB: "b", pointA: [0, 0, 0], pointB: [0, 0, 0], axis: [1, 0, 0] },
+            {
+              id: "arm",
+              kind: "sixdof",
+              bodyA: "b",
+              bodyB: "c",
+              pointA: [0, 0, 0],
+              pointB: [0, 0, 0],
+              axisX: [1, 0, 0],
+              axisY: [0, 1, 0],
+              axisX2: [0, 0, 1],
+              axisY2: [0, 1, 0],
+              linearLimits: limits("limited"),
+              angularLimits: limits("free"),
+              springFrequency: 3,
+              springDamping: 0.5,
+            },
+          ],
+        },
+      },
+    };
+    for (const id of ["a", "b", "c"]) {
+      root.add(physicsObject(id, { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }));
+    }
+
+    const world = buildScenePhysicsWorld(root);
+    expect(world.bodyIndexByNodeId).toEqual({ a: 0, b: 1, c: 2 });
+    expect(world.commands).toEqual([
+      {
+        step: 0,
+        kind: "addDistanceConstraint",
+        body: 0,
+        bodyB: 1,
+        value: { x: 1, y: 2, z: 3 },
+        pointB: { x: 4, y: 5, z: 6 },
+        minDistance: 0.5,
+        maxDistance: 2,
+        springFrequency: 4,
+        springDamping: 0.8,
+      },
+      {
+        step: 0,
+        kind: "addPointConstraint",
+        body: 1,
+        bodyB: 2,
+        value: { x: 0, y: 0, z: 1 },
+        pointB: { x: 0, y: 1, z: 0 },
+      },
+      {
+        step: 0,
+        kind: "addHingeConstraint",
+        body: 0,
+        bodyB: 2,
+        value: { x: 0, y: 0, z: 0 },
+        pointB: { x: 0, y: 1, z: 0 },
+        axis: { x: 0, y: 1, z: 0 },
+        limitMin: -0.5,
+        limitMax: 0.5,
+      },
+      {
+        step: 0,
+        kind: "addSliderConstraint",
+        body: 0,
+        bodyB: 1,
+        value: { x: 0, y: 0, z: 0 },
+        pointB: { x: 0, y: 0, z: 0 },
+        axis: { x: 1, y: 0, z: 0 },
+      },
+      {
+        step: 0,
+        kind: "addSixDofConstraint",
+        body: 1,
+        bodyB: 2,
+        value: { x: 0, y: 0, z: 0 },
+        pointB: { x: 0, y: 0, z: 0 },
+        axisX: { x: 1, y: 0, z: 0 },
+        axisY: { x: 0, y: 1, z: 0 },
+        axisX2: { x: 0, y: 0, z: 1 },
+        axisY2: { x: 0, y: 1, z: 0 },
+        linearLimits: limits("limited"),
+        angularLimits: limits("free"),
+        springFrequency: 3,
+        springDamping: 0.5,
+      },
+    ]);
+  });
+
+  it("uses schema defaults when scene physics extras are absent", () => {
+    const root = new THREE.Group();
+    root.add(physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }));
+    const world = buildScenePhysicsWorld(root);
+    expect(world.fixedDeltaSeconds).toBe(1 / 60);
+    expect(world.gravity).toEqual({ x: 0, y: -9.81, z: 0 });
+    expect(world.collisionMatrix).toBeUndefined();
+    expect(world.solver).toBeUndefined();
+    expect(world.commands).toEqual([]);
+    expect(world.bodies).toHaveLength(1);
+    expect(world.bodies[0]).toMatchObject({ nodeId: "ball", shape: "sphere", params: [0.5] });
+    expect(buildScenePhysicsWorld(new THREE.Group()).bodies).toEqual([]);
+  });
+
+  it("rejects invalid physics bodies and joint references", () => {
+    const root = new THREE.Group();
+    root.add(physicsObject("floor", { motion: "dynamic", shape: "plane", params: [] }));
+    expect(() => buildScenePhysicsWorld(root)).toThrow(/must be static and non-trigger/);
+
+    const triggerRoot = new THREE.Group();
+    triggerRoot.add(physicsObject("floor", { motion: "static", trigger: true, shape: "plane", params: [] }));
+    expect(() => buildScenePhysicsWorld(triggerRoot)).toThrow(/must be static and non-trigger/);
+
+    const missingBody = new THREE.Group();
+    missingBody.userData = {
+      gloamingLegend: {
+        physics: {
+          joints: [{ id: "j", kind: "point", bodyA: "a", bodyB: "missing", pointA: [0, 0, 0], pointB: [0, 0, 0] }],
+        },
+      },
+    };
+    missingBody.add(physicsObject("a", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }));
+    expect(() => buildScenePhysicsWorld(missingBody)).toThrow(/without a physics body/);
+
+    const jointCases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ id: "d", kind: "distance", bodyA: "a", bodyB: "b", pointA: [0, 0, 0], pointB: [0, 0, 0] }, /requires min and max/],
+      [
+        {
+          id: "d",
+          kind: "distance",
+          bodyA: "a",
+          bodyB: "b",
+          pointA: [0, 0, 0],
+          pointB: [0, 0, 0],
+          min: 0,
+          max: 1,
+          springFrequency: 2,
+        },
+        /spring requires both/,
+      ],
+      [{ id: "h", kind: "hinge", bodyA: "a", bodyB: "b", pointA: [0, 0, 0], pointB: [0, 0, 0] }, /requires an axis/],
+      [
+        { id: "h", kind: "hinge", bodyA: "a", bodyB: "b", pointA: [0, 0, 0], pointB: [0, 0, 0], axis: [0, 0, 0] },
+        /axis must be non-zero/,
+      ],
+      [
+        {
+          id: "s",
+          kind: "slider",
+          bodyA: "a",
+          bodyB: "b",
+          pointA: [0, 0, 0],
+          pointB: [0, 0, 0],
+          axis: [1, 0, 0],
+          min: -1,
+        },
+        /min and max must be provided together/,
+      ],
+      [
+        {
+          id: "p",
+          kind: "point",
+          bodyA: "a",
+          bodyB: "b",
+          pointA: [0, 0, 0],
+          pointB: [0, 0, 0],
+          springFrequency: 2,
+          springDamping: 0.5,
+        },
+        /does not accept spring parameters/,
+      ],
+    ];
+    for (const [joint, pattern] of jointCases) {
+      const jointRoot = new THREE.Group();
+      jointRoot.userData = { gloamingLegend: { physics: { joints: [joint] } } };
+      const a = physicsObject("a", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] });
+      const b = physicsObject("b", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] });
+      jointRoot.add(a, b);
+      expect(() => buildScenePhysicsWorld(jointRoot)).toThrow(pattern);
+    }
+  });
+
+  it("assembles a definition accepted by createPhysicsSession", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60, joints: [] } } };
+    root.add(
+      physicsObject("ground", { motion: "static", shape: "plane", params: [] }),
+      physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 2, 0]),
+    );
+    const world = buildScenePhysicsWorld(root);
+    const session = await createPhysicsSession(world);
+    try {
+      for (const command of world.commands) session.applyCommand(command);
+      let y = 2;
+      for (let step = 0; step < 20; step += 1) {
+        y = session.step().bodies[1]!.position.y;
+      }
+      expect(y).toBeLessThan(1.8);
+      expect(y).toBeGreaterThan(0.5);
+    } finally {
+      session.dispose();
+    }
   });
 });
 
