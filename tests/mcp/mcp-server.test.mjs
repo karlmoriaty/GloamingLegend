@@ -360,6 +360,13 @@ test("physics_validate simulates a scene replay deterministically", async () => 
   assert.equal(result.data.deterministic, true);
   assert.match(result.data.stateHash, /^[0-9a-f]{64}$/);
   assert.ok(Array.isArray(result.data.triggerEvents));
+  assert.ok(Array.isArray(result.data.contactEvents));
+
+  const collided = await callTool("physics_validate", { scene: "artifacts/mcp-tests/physics.scene.json", steps: 60 });
+  assert.equal(collided.isError, false);
+  assert.ok(collided.data.contactEvents.length > 0);
+  assert.ok(collided.data.contactEvents.some((event) => event.type === "solved" && event.bodyA === 0 && event.bodyB === 1));
+  assert.ok(collided.data.contactEvents.every((event) => Number.isFinite(event.penetration) && Number.isFinite(event.linearImpulse.y)));
 
   const invalid = await callTool("physics_validate", { scene: "artifacts/mcp-tests/physics.scene.json", steps: 0 });
   assert.equal(invalid.isError, true);
