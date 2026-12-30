@@ -173,6 +173,7 @@ interface PieStatus {
   stepIndex?: number;
   elapsedSeconds?: number;
   zeroGravity?: boolean;
+  paused?: boolean;
   contactEventCount?: number;
   contactSolveCount?: number;
   triggerEventCount?: number;
@@ -885,6 +886,7 @@ export function App() {
           stepIndex: snapshot.stepIndex,
           elapsedSeconds: snapshot.elapsedSeconds,
           zeroGravity: snapshot.zeroGravity,
+          paused: snapshot.paused,
           contactEventCount: snapshot.contactEventCount,
           contactSolveCount: snapshot.contactSolveCount,
           triggerEventCount: snapshot.triggerEventCount,
@@ -918,6 +920,18 @@ export function App() {
   };
   const burstPie = () => {
     pieRef.current?.burst();
+  };
+  const togglePiePause = () => {
+    const handle = pieRef.current;
+    if (!handle) return;
+    const next = !handle.snapshot().paused;
+    handle.setPaused(next);
+    const exposed = (window as GloamingWindow).__gloamingPie;
+    if (exposed?.status === "running") (window as GloamingWindow).__gloamingPie = { ...exposed, paused: next };
+    setPieState((previous) => (previous.status === "running" ? { ...previous, paused: next } : previous));
+  };
+  const stepPieOnce = () => {
+    pieRef.current?.stepOnce();
   };
   const togglePieZeroGravity = () => {
     const handle = pieRef.current;
@@ -1710,7 +1724,7 @@ export function App() {
   const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
   const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
   const pieNote = pieState.status === "running"
-    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS${pieState.zeroGravity ? " · ZERO-G" : ""}`
+    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS${pieState.zeroGravity ? " · ZERO-G" : ""}${pieState.paused ? " · PAUSED" : ""}`
     : pieState.status === "starting"
       ? "LOADING WASM…"
       : pieState.status === "error"
@@ -2382,6 +2396,25 @@ export function App() {
               {pieState.status === "starting" ? "LOADING" : pieState.status === "running" ? "STOP PIE" : "START PIE"}
             </button>
             <button type="button" className="tool-button" data-testid="pie-burst" disabled={pieState.status !== "running"} onClick={burstPie}>BURST</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="pie-pause"
+              disabled={pieState.status !== "running"}
+              aria-pressed={pieState.paused === true}
+              onClick={togglePiePause}
+            >
+              {pieState.paused ? "RESUME" : "PAUSE"}
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="pie-step"
+              disabled={pieState.status !== "running" || pieState.paused !== true}
+              onClick={stepPieOnce}
+            >
+              STEP
+            </button>
             <button
               type="button"
               className="tool-button"
