@@ -106,7 +106,7 @@ export interface WasmRayHit {
 
 export interface WasmTriggerEvent {
   step: number;
-  type: "enter" | "exit";
+  type: "enter" | "stay" | "exit";
   bodyA: number;
   bodyB: number;
 }
@@ -120,6 +120,10 @@ export interface WasmContactEvent {
   normal: WasmVec3;
   penetration: number;
   linearImpulse: WasmVec3;
+}
+
+function triggerTypeName(code: number): WasmTriggerEvent["type"] {
+  return code === 0 ? "enter" : code === 2 ? "stay" : "exit";
 }
 
 export interface WasmReplayResult {
@@ -624,7 +628,7 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
           const indexA = indexByBodyId.get(intHeap[aBase + eventIndex] ?? 0);
           const indexB = indexByBodyId.get(intHeap[bBase + eventIndex] ?? 0);
           if (indexA !== undefined && indexB !== undefined) {
-            triggerEvents.push({ step, type: (intHeap[typeBase + eventIndex] ?? 0) === 0 ? "enter" : "exit", bodyA: indexA, bodyB: indexB });
+            triggerEvents.push({ step, type: triggerTypeName(intHeap[typeBase + eventIndex] ?? 0), bodyA: indexA, bodyB: indexB });
           }
         }
         if (count < MAX_EVENTS_PER_STEP) break;
@@ -902,7 +906,7 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
           const indexA = indexByBodyId.get(intHeap[aBase + eventIndex] ?? 0);
           const indexB = indexByBodyId.get(intHeap[bBase + eventIndex] ?? 0);
           if (indexA !== undefined && indexB !== undefined) {
-            events.push({ step: stepIndex, type: (intHeap[typeBase + eventIndex] ?? 0) === 0 ? "enter" : "exit", bodyA: indexA, bodyB: indexB });
+            events.push({ step: stepIndex, type: triggerTypeName(intHeap[typeBase + eventIndex] ?? 0), bodyA: indexA, bodyB: indexB });
           }
         }
         if (count < MAX_EVENTS_PER_STEP) break;
