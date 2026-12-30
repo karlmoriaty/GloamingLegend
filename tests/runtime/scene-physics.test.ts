@@ -257,6 +257,37 @@ describe("node physicsBody extras runtime reader", () => {
     });
   });
 
+  it("reads exported collider shape and params when valid", () => {
+    const box = readPhysicsBody(
+      sceneWithLegend({ physicsBody: { motion: "dynamic", shape: "box", params: [1, 0.5, 0.25] } }),
+    );
+    expect(box).toMatchObject({ shape: "box", params: [1, 0.5, 0.25] });
+    const sphere = readPhysicsBody(
+      sceneWithLegend({ physicsBody: { motion: "dynamic", shape: "sphere", params: [0.25] } }),
+    );
+    expect(sphere).toMatchObject({ shape: "sphere", params: [0.25] });
+    const plane = readPhysicsBody(
+      sceneWithLegend({ physicsBody: { motion: "static", shape: "plane", params: [] } }),
+    );
+    expect(plane).toMatchObject({ shape: "plane", params: [] });
+  });
+
+  it("drops malformed collider shape metadata", () => {
+    for (const physicsBody of [
+      { motion: "dynamic", shape: "capsule", params: [0.2, 0.5] },
+      { motion: "dynamic", shape: "box", params: [1, 0.5] },
+      { motion: "dynamic", shape: "sphere", params: [0] },
+      { motion: "dynamic", shape: "box", params: [1, Number.NaN, 1] },
+      { motion: "static", shape: "plane", params: [1] },
+      { motion: "dynamic", shape: "box" },
+    ]) {
+      const body = readPhysicsBody(sceneWithLegend({ physicsBody }));
+      expect(body).not.toBeNull();
+      expect(body?.shape).toBeUndefined();
+      expect(body?.params).toBeUndefined();
+    }
+  });
+
   it("falls back to defaults for invalid physicsBody values", () => {
     expect(
       readPhysicsBody(

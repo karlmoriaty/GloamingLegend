@@ -586,5 +586,38 @@ public sealed class GltfExporterTests
         Assert.Null(NodeById(plain, "sofa")["extras"]!["gloamingLegend"]!["physicsBody"]);
     }
 
+    [Fact]
+    public void PhysicsBodyExtrasIncludeDerivedColliderShape()
+    {
+        var scene = new SceneBuilder("shapes", "Shapes")
+            .Node("box", "Box", NodeKind.Mesh, node => node
+                .Box(2.0, 1.0, 0.5)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Node("sphere", "Sphere", NodeKind.Mesh, node => node
+                .Sphere(0.25, 16)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Node("ground", "Ground", NodeKind.Mesh, node => node
+                .Plane(4, 3)
+                .PhysicsBody(PhysicsMotionKind.Static))
+            .Node("group", "Group", NodeKind.Group, node => node
+                .PhysicsBody(PhysicsMotionKind.Kinematic))
+            .Build();
+
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var box = NodeById(json, "box")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("box", box["shape"]!.GetValue<string>());
+        Assert.Equal([1.0, 0.5, 0.25], box["params"]!.AsArray().Select(item => item!.GetValue<double>()).ToArray());
+        var sphere = NodeById(json, "sphere")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("sphere", sphere["shape"]!.GetValue<string>());
+        AssertClose(0.25, sphere["params"]![0]);
+        var ground = NodeById(json, "ground")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("plane", ground["shape"]!.GetValue<string>());
+        Assert.Empty(ground["params"]!.AsArray());
+        var group = NodeById(json, "group")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("kinematic", group["motion"]!.GetValue<string>());
+        Assert.Null(group["shape"]);
+        Assert.Null(group["params"]);
+    }
+
     private static JsonNode JsonValue(float value) => System.Text.Json.Nodes.JsonValue.Create((double)value)!;
 }
