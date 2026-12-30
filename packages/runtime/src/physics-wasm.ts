@@ -111,6 +111,17 @@ export interface WasmTriggerEvent {
   bodyB: number;
 }
 
+export interface WasmContactEvent {
+  step: number;
+  type: "enter" | "stay" | "exit" | "solved";
+  bodyA: number;
+  bodyB: number;
+  point: WasmVec3;
+  normal: WasmVec3;
+  penetration: number;
+  linearImpulse: WasmVec3;
+}
+
 export interface WasmReplayResult {
   engine: "jolt-wasm";
   version: number;
@@ -125,6 +136,8 @@ export interface WasmPhysicsStepResult {
   step: number;
   bodies: WasmBodyState[];
   triggerEvents: WasmTriggerEvent[];
+  /** Non-sensor contact lifecycle events with manifold points and solver impulses for this step. */
+  contactEvents: WasmContactEvent[];
 }
 
 /**
@@ -784,6 +797,13 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
     const rayDirectionScratch = allocate([0, 0, 0, 0]);
     const rayDistanceScratch = allocate([0, 0, 0, 0]);
     const rayBodyScratch = allocateInts([0, 0, 0, 0]);
+    const contactTypes = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+    const contactBodyA = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+    const contactBodyB = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+    const contactPoints = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
+    const contactNormals = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
+    const contactPenetrations = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+    const contactImpulses = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
 
     const snapshot = (): WasmBodyState[] => {
       for (let index = 0; index < bodyIds.length; index += 1) {
@@ -833,6 +853,49 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
           }
         }
         if (count < MAX_EVENTS_PER_STEP) break;
+      }
+      return events;
+    };
+    const drainContacts = (): WasmContactEvent[] => {
+      const count = module._gj_world_get_contact_events(
+        world,
+        contactTypes,
+        contactBodyA,
+        contactBodyB,
+        contactPoints,
+        contactNormals,
+        contactPenetrations,
+        contactImpulses,
+        MAX_EVENTS_PER_STEP,
+      );
+      const events: WasmContactEvent[] = [];
+      if (count <= 0) return events;
+      const intHeap = module.HEAP32;
+      const floatHeap = module.HEAPF32;
+      const typeBase = contactTypes >>> 2;
+      const aBase = contactBodyA >>> 2;
+      const bBase = contactBodyB >>> 2;
+      const pointBase = contactPoints >>> 2;
+      const normalBase = contactNormals >>> 2;
+      const penetrationBase = contactPenetrations >>> 2;
+      const impulseBase = contactImpulses >>> 2;
+      for (let eventIndex = 0; eventIndex < count; eventIndex += 1) {
+        const indexA = indexByBodyId.get(intHeap[aBase + eventIndex] ?? 0);
+        const indexB = indexByBodyId.get(intHeap[bBase + eventIndex] ?? 0);
+        if (indexA === undefined || indexB === undefined) continue;
+        const typeCode = intHeap[typeBase + eventIndex] ?? 0;
+        const type = typeCode === 0 ? "enter" : typeCode === 1 ? "stay" : typeCode === 2 ? "exit" : "solved";
+        const offset = eventIndex * 3;
+        events.push({
+          step: stepIndex,
+          type,
+          bodyA: indexA,
+          bodyB: indexB,
+          point: { x: floatHeap[pointBase + offset] ?? 0, y: floatHeap[pointBase + offset + 1] ?? 0, z: floatHeap[pointBase + offset + 2] ?? 0 },
+          normal: { x: floatHeap[normalBase + offset] ?? 0, y: floatHeap[normalBase + offset + 1] ?? 0, z: floatHeap[normalBase + offset + 2] ?? 0 },
+          penetration: floatHeap[penetrationBase + eventIndex] ?? 0,
+          linearImpulse: { x: floatHeap[impulseBase + offset] ?? 0, y: floatHeap[impulseBase + offset + 1] ?? 0, z: floatHeap[impulseBase + offset + 2] ?? 0 },
+        });
       }
       return events;
     };
@@ -933,8 +996,9 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
         const current = stepIndex;
         module._gj_world_step(world, delta);
         const triggerEvents = drainTriggers();
+        const contactEvents = drainContacts();
         stepIndex += 1;
-        return { step: current, bodies: snapshot(), triggerEvents };
+        return { step: current, bodies: snapshot(), triggerEvents, contactEvents };
       },
       applyCommand,
       removeConstraint(constraintId: number): boolean {
