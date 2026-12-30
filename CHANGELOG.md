@@ -192,6 +192,7 @@
 - M14（关键帧速度曲线编辑）：`camera-timeline` 扩展 `CameraEasing` 支持 `"bezier"` 与 `CameraCubicBezier` 控制点，新增 `easeCubicBezier`、`setCameraKeyframeCurve` 与 `setCameraKeyframeCurves`（单键/批量设置曲线、切回预设缓动清除 curve、位姿/重排保留曲线、JSON 导出导入校验 curve 与 easing 一致性，不修改原数组）；观看器 Camera move 新增 4 个三次贝塞尔控制点输入与 `APPLY CURVE`/`CURVE SEL`（作用于光标或选中关键帧，note 显示 `CURVE` 结果）；camera-timeline 测试 26/26、runtime 142/142、viewer E2E 覆盖单键/批量应用、导出曲线与切换预设清除曲线并通过（本机 3.8s，时间线相关 6 项回归 39.1s 全通过），同步更新 M14/M15 进展并将 M14 标记为已完成。
 - M13-D（实时物理会话约束命令）：抽取 `createConstraintApplier` 供 WASM 回放与 `createPhysicsSession` 复用，实时会话 `applyCommand` 现支持 `addDistanceConstraint`（含弹簧）、`addPointConstraint`、`addHingeConstraint`/`addSliderConstraint`（含限位）与 `addSixDofConstraint`（帧/限位/平移弹簧）并复用非法 body/bodyB、已移除刚体、限位与弹簧校验，仍拒绝未知命令；`tests/runtime/physics-wasm.test.ts` 增至 11 项（实时会话约束驱动 60–120 步稳定与非法输入拒绝），runtime 143/143，同步更新 M13 验收报告。
 - M13-D（实时物理会话约束计数与移除）：`applyCommand` 对约束添加命令返回 1 起约束 id，`WasmPhysicsSession` 新增 `constraintCount` 与 `removeConstraint(id)`（不存在返回 false，非正整数与 dispose 后抛错）；`tests/runtime/physics-wasm.test.ts` 实时约束用例补充计数、移除、重复移除与非法 id/dispose 断言，runtime 143/143，同步更新 M13 验收报告。
+- M13-D（实时物理会话分层射线查询）：`WasmPhysicsSession` 新增 `castRay(origin, direction, maxDistance, layerMask?)`，复用原生 `gj_world_cast_ray_layers` 返回 `WasmRayHit { body, distance, point }`（按碰撞层位掩码过滤，校验非法向量/距离/掩码、排除已移除刚体、dispose 后抛错）；`gloaming_jolt.d.ts` 补全 `_gj_world_cast_ray`/`_gj_world_cast_ray_layers` 声明；`tests/runtime/physics-wasm.test.ts` 增至 12 项，runtime 144/144，同步更新 M13 验收报告。
 
 ### Fixed
 
