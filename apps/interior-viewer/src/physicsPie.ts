@@ -30,6 +30,9 @@ export interface PhysicsPieSnapshot {
   stepIndex: number;
   elapsedSeconds: number;
   zeroGravity: boolean;
+  contactEventCount: number;
+  contactSolveCount: number;
+  triggerEventCount: number;
 }
 
 export interface PhysicsPieHandle {
@@ -158,6 +161,9 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let stepIndex = 0;
   let elapsedSeconds = 0;
   let zeroGravity = false;
+  let contactEventCount = 0;
+  let contactSolveCount = 0;
+  let triggerEventCount = 0;
   let disposed = false;
   let accumulator = 0;
   let last = performance.now();
@@ -183,6 +189,11 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         latest = result.bodies;
         stepIndex = result.step + 1;
         elapsedSeconds = stepIndex * FIXED_DELTA;
+        for (const event of result.contactEvents) {
+          contactEventCount += 1;
+          if (event.type === "solved") contactSolveCount += 1;
+        }
+        triggerEventCount += result.triggerEvents.length;
         applyBodies(latest);
       } catch {
         break;
@@ -197,7 +208,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
 
   return {
     snapshot() {
-      return { active: !disposed, bodyCount: items.length, stepIndex, elapsedSeconds, zeroGravity };
+      return { active: !disposed, bodyCount: items.length, stepIndex, elapsedSeconds, zeroGravity, contactEventCount, contactSolveCount, triggerEventCount };
     },
     burst() {
       if (disposed) return;
