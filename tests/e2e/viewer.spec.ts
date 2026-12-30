@@ -440,6 +440,34 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     return visibleMarkers;
   })).toBeGreaterThan(0);
   expect(await page.getByTestId("pie-status").textContent()).toMatch(/[1-9]\d* CONTACTS \([1-9]\d* SOLVED\)/);
+  await page.getByTestId("pie-pause").click();
+  await expect(page.getByTestId("pie-pause")).toContainText("RESUME");
+  await expect(page.getByTestId("pie-status")).toContainText("PAUSED");
+  await page.waitForTimeout(250);
+  const pausedStep = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number; paused?: boolean } };
+    return { step: host.__gloamingPie?.stepIndex ?? 0, paused: host.__gloamingPie?.paused === true };
+  });
+  expect(pausedStep.paused).toBe(true);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number } };
+    return host.__gloamingPie?.stepIndex ?? 0;
+  })).toBe(pausedStep.step);
+  await expect(page.getByTestId("pie-step")).toBeEnabled();
+  await page.getByTestId("pie-step").click();
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number } };
+    return host.__gloamingPie?.stepIndex ?? 0;
+  })).toBe(pausedStep.step + 1);
+  await page.getByTestId("pie-pause").click();
+  await expect(page.getByTestId("pie-pause")).toContainText("PAUSE");
+  await expect(page.getByTestId("pie-status")).not.toContainText("PAUSED");
+  await expect(page.getByTestId("pie-step")).toBeDisabled();
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number } };
+    return host.__gloamingPie?.stepIndex ?? 0;
+  })).toBeGreaterThan(pausedStep.step + 1);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-pie-root"));

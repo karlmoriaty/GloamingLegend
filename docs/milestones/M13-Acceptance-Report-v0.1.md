@@ -29,7 +29,7 @@
 ## 3. 当前限制与未完成（2026-12-29 同步）
 
 1. **M13-B**：凸包/三角网格碰撞体、角色控制器与 `_col_*` 碰撞代理自动装配未实现；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器、接触碰撞事件与 solver 参数已交付。
-2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆，尚未映射场景 `physicsBody`/`joints`，也无暂停/单步控制；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
+2. **M13-C**：编辑器无物理面板/碰撞线框；viewer Physics PIE 为独立演示刚体堆（支持暂停/单步），尚未映射场景 `physicsBody`/`joints`；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
 3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；三约束叠加同一刚体的 WASM 探针会卡住，兼容性待查。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
 5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
@@ -125,5 +125,7 @@ MCP `physics_validate` 接触碰撞事件（同分支）：工具返回新增 `c
 viewer Physics PIE 接触事件计数（同分支）：`physicsPie.ts` 每步累计 `contactEvents` 总数、`solved` 数与 `triggerEvents` 数并加入 `PhysicsPieSnapshot`；Director `PIE` 状态行显示 `N CONTACTS (M SOLVED) · K TRIGGERS`，`window.__gloamingPie` 暴露 `contactEventCount`/`contactSolveCount`/`triggerEventCount`；viewer E2E 等待落体产生 solved 接触事件并断言窗口字段与状态行格式，本机该用例 1/1 通过（14.9s）。
 
 viewer Physics PIE 接触点标记（同分支）：`physicsPie.ts` 增加 16 个对象池标记球（`pie-contact-marker-*`，半径 0.035m，暖色自发光），对每条非零冲量 `solved` 接触事件在 `point` 处显示 0.25s 并按冲量大小缩放（0.8–2.2 倍），累计 `maxContactImpulse` 与当前可见标记数 `activeContactMarkers` 加入快照与 `window.__gloamingPie`；viewer E2E 断言落体后可见标记网格、`activeContactMarkers > 0` 与 `maxContactImpulse > 0`，本机该用例 1/1 通过（13.9s）。
+
+viewer Physics PIE 暂停与单步（同分支）：`PhysicsPieHandle` 新增 `setPaused(paused)` 与 `stepOnce()`，`PhysicsPieSnapshot`/`PieStatus` 新增 `paused`；暂停时冻结步进与接触标记生命周期并清空累加器，`STEP` 单次执行一帧仿真并同步网格/事件，Director `Physics PIE` 新增 `PAUSE`/`RESUME` 与 `STEP` 控件（非暂停时 `STEP` 禁用）且状态行显示 `PAUSED`；viewer E2E 断言暂停后步数不再变化、单步恰好推进 1 步、恢复后继续递增及按钮状态，本机该用例 1/1 通过（20.9s）。
 
 触发器 stay 持续事件（同分支）：原生 `OnContactPersisted` 对传感器接触对追加 stay(2) 事件（enter=0、exit=1 不变），每次 `gj_world_step` 清空队列；本地重建 `gloaming_jolt.dll`（1,453,568 bytes / SHA-256 `fe62cec378a55c857c2274d1266e90bf5768577d22a8cde7175fe69f1e855eb2`）与 `gloaming_jolt.wasm`（1,287,978 bytes / SHA-256 `0d5b35ae65457966f914fa5824c2e096bcbface16eacd1c7db2f7b2aae8d970e`，`gloaming_jolt.js` 不变 `9771a704ac1b98a1b5b8bbbd7e23c2e8d1d7493dc2f4e443acb1aca9f8d7bfad`）。托管 `PhysicsTriggerEventKind` 新增 `Stay`，`DrainTriggerEvents` 映射 0→Enter、2→Stay、其他→Exit，`ReplayTriggerEvent` 增加 `Kind` 并在 `physics simulate --json` 输出 `"type":"stay"`；WASM `WasmTriggerEvent.type` 扩展为 `"enter"|"stay"|"exit"`，`runReplayWasm` 与 `createPhysicsSession` 均映射 `triggerTypeName`。`PhysicsWorldTests`/`ReplayTests`/`PhysicsCliTests` 断言传感器落体事件顺序 enter < stay < exit 与 CLI JSON stay 字段，WASM 回放/实时测试同步断言 stay 事件；`GloamingLegend.Physics.Tests` **42/42**、`PhysicsCliTests` **14/14**、`npm run test:runtime` **145/145** 通过。
