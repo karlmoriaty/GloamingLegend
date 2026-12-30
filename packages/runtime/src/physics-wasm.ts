@@ -128,6 +128,8 @@ export interface WasmReplayResult {
   steps: number;
   bodies: WasmBodyState[];
   triggerEvents: WasmTriggerEvent[];
+  /** Non-sensor contact lifecycle events with manifold points and solver impulses across all replay steps. */
+  contactEvents: WasmContactEvent[];
   deterministic: boolean;
 }
 
@@ -266,6 +268,7 @@ interface SingleRun {
   steps: number;
   bodies: WasmBodyState[];
   triggerEvents: WasmTriggerEvent[];
+  contactEvents: WasmContactEvent[];
 }
 
 type ConstraintApplier = (command: WasmReplayCommand, step: number, bodyIndex: number) => number;
@@ -433,6 +436,13 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
   const eventTypes = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
   const eventBodyA = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
   const eventBodyB = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 4).fill(0));
+  const contactTypes = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+  const contactBodyA = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+  const contactBodyB = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+  const contactPoints = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
+  const contactNormals = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
+  const contactPenetrations = allocate(new Array<number>(MAX_EVENTS_PER_STEP).fill(0));
+  const contactImpulses = allocate(new Array<number>(MAX_EVENTS_PER_STEP * 3).fill(0));
 
   try {
     if (definition.solver) {
@@ -534,6 +544,7 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
 
     snapshot();
     const triggerEvents: WasmTriggerEvent[] = [];
+    const contactEvents: WasmContactEvent[] = [];
 
     const applyConstraint = createConstraintApplier(module, world, allocate, allocateInts, bodyIds, removed);
 
@@ -618,6 +629,46 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
         }
         if (count < MAX_EVENTS_PER_STEP) break;
       }
+      const contactCount = module._gj_world_get_contact_events(
+        world,
+        contactTypes,
+        contactBodyA,
+        contactBodyB,
+        contactPoints,
+        contactNormals,
+        contactPenetrations,
+        contactImpulses,
+        MAX_EVENTS_PER_STEP,
+      );
+      if (contactCount > 0) {
+        const intHeap = module.HEAP32;
+        const floatHeap = module.HEAPF32;
+        const typeBase = contactTypes >>> 2;
+        const aBase = contactBodyA >>> 2;
+        const bBase = contactBodyB >>> 2;
+        const pointBase = contactPoints >>> 2;
+        const normalBase = contactNormals >>> 2;
+        const penetrationBase = contactPenetrations >>> 2;
+        const impulseBase = contactImpulses >>> 2;
+        for (let eventIndex = 0; eventIndex < contactCount; eventIndex += 1) {
+          const indexA = indexByBodyId.get(intHeap[aBase + eventIndex] ?? 0);
+          const indexB = indexByBodyId.get(intHeap[bBase + eventIndex] ?? 0);
+          if (indexA === undefined || indexB === undefined) continue;
+          const typeCode = intHeap[typeBase + eventIndex] ?? 0;
+          const type = typeCode === 0 ? "enter" : typeCode === 1 ? "stay" : typeCode === 2 ? "exit" : "solved";
+          const offset = eventIndex * 3;
+          contactEvents.push({
+            step,
+            type,
+            bodyA: indexA,
+            bodyB: indexB,
+            point: { x: floatHeap[pointBase + offset] ?? 0, y: floatHeap[pointBase + offset + 1] ?? 0, z: floatHeap[pointBase + offset + 2] ?? 0 },
+            normal: { x: floatHeap[normalBase + offset] ?? 0, y: floatHeap[normalBase + offset + 1] ?? 0, z: floatHeap[normalBase + offset + 2] ?? 0 },
+            penetration: floatHeap[penetrationBase + eventIndex] ?? 0,
+            linearImpulse: { x: floatHeap[impulseBase + offset] ?? 0, y: floatHeap[impulseBase + offset + 1] ?? 0, z: floatHeap[impulseBase + offset + 2] ?? 0 },
+          });
+        }
+      }
       snapshot();
     }
 
@@ -633,6 +684,7 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
         removed: removed[index] === true,
       }),
       triggerEvents,
+      contactEvents,
     };
   } finally {
     module._gj_world_destroy(world);
@@ -651,7 +703,7 @@ export async function runReplayWasm(input: string | WasmReplayDefinition): Promi
   const definition = typeof input === "string" ? (JSON.parse(input) as WasmReplayDefinition) : input;
   const first = await simulateOnce(definition);
   const second = await simulateOnce(definition);
-  if (JSON.stringify({ bodies: first.bodies, triggerEvents: first.triggerEvents }) !== JSON.stringify({ bodies: second.bodies, triggerEvents: second.triggerEvents })) {
+  if (JSON.stringify({ bodies: first.bodies, triggerEvents: first.triggerEvents, contactEvents: first.contactEvents }) !== JSON.stringify({ bodies: second.bodies, triggerEvents: second.triggerEvents, contactEvents: second.contactEvents })) {
     throw new Error("Jolt WASM replay is not deterministic.");
   }
   return {
@@ -660,6 +712,7 @@ export async function runReplayWasm(input: string | WasmReplayDefinition): Promi
     steps: first.steps,
     bodies: first.bodies,
     triggerEvents: first.triggerEvents,
+    contactEvents: first.contactEvents,
     deterministic: true,
   };
 }
