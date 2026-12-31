@@ -91,9 +91,15 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     新增 `setPhysicsJoints`（`joints` 数组整体替换，需先启用世界物理，否则
     `GLW2001`；形状/类型错误 `GLW1004`；引用缺失节点、关节 ID 非法/重复、轴与
     限位等场景语义校验失败经 `EditorCommandBus` 回滚 `GLW2001`，可撤销/重做），
-    Details World 物理区在启用物理后提供 `physics.joints` JSON 文本编辑与应用
-    按钮（IntelliSense 无，本地 JSON 解析错误与宿主校验错误分别提示且保持场景
-    不变）；DemoHost 同语义镜像（含关节语义校验消息）。`protocolVersion` 保持 1。
+    Details World 物理区在启用物理后提供约束编辑与应用按钮（见决策 18）；DemoHost
+    同语义镜像（含关节语义校验消息）。`protocolVersion` 保持 1。
+18. **物理约束图形化表单（M13-C 追加，向后兼容 v1）**：协议 DTO 与 `setPhysicsJoints`
+    命令不变；Details World 物理区用结构化卡片表单替代 JSON 文本编辑：按
+    distance/point/hinge/slider/sixdof 模板添加、删除并编辑约束卡片，刚体 A/B 从
+    场景节点树下拉选择，覆盖锚点、轴、min/max、限位弹簧、6DOF 两端参考轴与线性/角
+    限位模式（fixed/free/limited）；应用时 trim 字段并组装完整 DTO，本地非有限数字
+    提示“非法数字”，语义错误仍由宿主校验回滚并提示；未应用草稿在快照刷新时保留，
+    重置按钮恢复为快照约束。`protocolVersion` 保持 1。
 
 ## 后果
 
