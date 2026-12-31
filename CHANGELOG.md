@@ -242,6 +242,8 @@
 
 - M13-C（编辑器工作台显式碰撞形状编辑）：工作台协议 v1 的 `WorkbenchPhysicsBodyDto`/`selection.physicsBody` 新增可选 `shape`（`box|sphere|plane|convex|trimesh`）与 `params`/`points`/`vertices`/`indices`；`setPhysicsBody` 支持切换显式形状、写入载荷与 `shape:null` 清除（省略 `shape` 的标量编辑保留既有载荷；类型错误 `GLW1004`，形状/载荷语义错误经场景校验回滚 `GLW2001`），C# `WorkbenchBridge`/`WorkbenchCommandFactory` 与 `DemoHost` 同语义镜像；`DetailsPanel` 物理体区新增形状下拉、参数/点/顶点/索引输入、应用按钮与本地错误提示（`physics-body-shape*`）；`GloamingLegend.Editor.Tests` 58/58、`npm run typecheck:workbench`、`npm run test:workbench` 89/89、`npm run build:workbench` 通过，同步更新 ADR-052 决策 19、M13 契约与验收报告。
 
+- M15：Merry Christmas 28 个道具刚体抽离为纯 DOM-free `apps/interior-viewer/src/xmasPhysicsScene.ts` 元数据模块（地面平面、12 礼盒、14 糖果、静态触发碗的变换/摩擦/回弹/阻尼/碰撞层/shape/params），`christmasDemo.ts` 实时会话与视觉尺寸、`buildChristmasPhysicsScene` 元数据场景组（`gloaming-xmas-physics`）共享同一描述符；新增 `tests/runtime/xmas-physics.test.ts` 3 项（描述符、`buildScenePhysicsWorld` 28 刚体装配、双 WASM 会话确定性），runtime 181/181，viewer build 与 Christmas E2E 通过。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
