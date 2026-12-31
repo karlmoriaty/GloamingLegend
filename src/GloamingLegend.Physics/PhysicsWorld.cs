@@ -8,6 +8,8 @@ public enum PhysicsShapeKind
     Sphere = 1,
     Capsule = 2,
     Plane = 3,
+    ConvexHull = 4,
+    Trimesh = 5,
 }
 
 public enum PhysicsMotionType
@@ -165,6 +167,7 @@ public sealed class PhysicsWorld : IDisposable
 {
     public const float DefaultFixedDeltaSeconds = 1f / 60f;
     private const int MaxShapeParams = 3;
+    private const int MaxConvexHullPoints = 256;
 
     private IntPtr _handle;
 
@@ -248,6 +251,81 @@ public sealed class PhysicsWorld : IDisposable
                 throw new PhysicsException("PHY1002", "Ground height must be finite.");
             }
             return AddBody(PhysicsShapeKind.Plane, [0f, 0f, 0f], PhysicsMotionType.Static, new Vec3(0f, height, 0f), Quat.Identity, 0.5f, 0f, collisionLayer, false);
+        }
+
+        /// <summary>Adds a convex hull body built from 4..256 finite points in body-local space.</summary>
+        public int AddConvexHull(IReadOnlyList<Vec3> points, PhysicsMotionType motion, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0, bool trigger = false)
+        {
+            if (points is null)
+            {
+                throw new PhysicsException("PHY1002", "Convex hull points are required.");
+            }
+            if (points.Count < 4 || points.Count > MaxConvexHullPoints)
+            {
+                throw new PhysicsException("PHY1002", $"Convex hull requires between 4 and {MaxConvexHullPoints} points.");
+            }
+            var flatPoints = new float[points.Count * 3];
+            for (var index = 0; index < points.Count; index++)
+            {
+                var point = points[index];
+                if (!IsFinite(point))
+                {
+                    throw new PhysicsException("PHY1002", "Convex hull points must be finite.");
+                }
+                flatPoints[index * 3] = point.X;
+                flatPoints[index * 3 + 1] = point.Y;
+                flatPoints[index * 3 + 2] = point.Z;
+            }
+            var (handle, positionArray, rotationArray) = PrepareBody(position, rotation, friction, restitution, collisionLayer);
+            var bodyId = PhysicsNative.gj_world_add_convex_hull_body(handle, flatPoints, points.Count, (int)motion, positionArray, rotationArray, friction, restitution, collisionLayer, trigger ? 1 : 0);
+            return RequireCreatedBody(bodyId);
+        }
+
+        /// <summary>Adds a static triangle mesh body from indexed triangles in body-local space.</summary>
+        public int AddTrimesh(IReadOnlyList<Vec3> vertices, IReadOnlyList<int> indices, Vec3 position, Quat rotation = default, float friction = 0.5f, float restitution = 0f, int collisionLayer = 0, bool trigger = false)
+        {
+            if (vertices is null || vertices.Count < 3)
+            {
+                throw new PhysicsException("PHY1002", "Trimesh requires at least 3 vertices.");
+            }
+            var flatVertices = new float[vertices.Count * 3];
+            for (var index = 0; index < vertices.Count; index++)
+            {
+                var vertex = vertices[index];
+                if (!IsFinite(vertex))
+                {
+                    throw new PhysicsException("PHY1002", "Trimesh vertices must be finite.");
+                }
+                flatVertices[index * 3] = vertex.X;
+                flatVertices[index * 3 + 1] = vertex.Y;
+                flatVertices[index * 3 + 2] = vertex.Z;
+            }
+            if (indices is null || indices.Count < 3 || indices.Count % 3 != 0)
+            {
+                throw new PhysicsException("PHY1002", "Trimesh indices must contain a positive multiple of 3 entries.");
+            }
+            for (var triangle = 0; triangle < indices.Count; triangle += 3)
+            {
+                var i0 = indices[triangle];
+                var i1 = indices[triangle + 1];
+                var i2 = indices[triangle + 2];
+                if (i0 < 0 || i0 >= vertices.Count || i1 < 0 || i1 >= vertices.Count || i2 < 0 || i2 >= vertices.Count)
+                {
+                    throw new PhysicsException("PHY1002", "Trimesh index out of range.");
+                }
+                if (i0 == i1 || i1 == i2 || i0 == i2)
+                {
+                    throw new PhysicsException("PHY1002", "Trimesh triangle indices must be distinct.");
+                }
+            }
+            var flatIndices = new int[indices.Count];
+            for (var index = 0; index < indices.Count; index++)
+            {
+                flatIndices[index] = indices[index];
+            }
+            var (handle, positionArray, rotationArray) = PrepareBody(position, rotation, friction, restitution, collisionLayer);
+            var bodyId = PhysicsNative.gj_world_add_mesh_body(handle, flatVertices, vertices.Count, flatIndices, flatIndices.Length, (int)PhysicsMotionType.Static, positionArray, rotationArray, friction, restitution, collisionLayer, trigger ? 1 : 0);
+            return RequireCreatedBody(bodyId);
         }
 
         /// <summary>
@@ -385,11 +463,20 @@ public sealed class PhysicsWorld : IDisposable
 
         private int AddBody(PhysicsShapeKind shape, float[] shapeParams, PhysicsMotionType motion, Vec3 position, Quat rotation, float friction, float restitution, int collisionLayer, bool trigger)
         {
-        var handle = RequireHandle();
-        if (!IsFinite(position))
-        {
-            throw new PhysicsException("PHY1002", "Body position must be finite.");
+            var (handle, positionArray, rotationArray) = PrepareBody(position, rotation, friction, restitution, collisionLayer);
+            var padded = new float[MaxShapeParams];
+            Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
+            var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, positionArray, rotationArray, friction, restitution, collisionLayer, trigger ? 1 : 0);
+            return RequireCreatedBody(bodyId);
         }
+
+        private (IntPtr Handle, float[] Position, float[] Rotation) PrepareBody(Vec3 position, Quat rotation, float friction, float restitution, int collisionLayer)
+        {
+            var handle = RequireHandle();
+            if (!IsFinite(position))
+            {
+                throw new PhysicsException("PHY1002", "Body position must be finite.");
+            }
             if (!float.IsFinite(friction) || friction < 0f || !float.IsFinite(restitution) || restitution < 0f || restitution > 1f)
             {
                 throw new PhysicsException("PHY1002", "Friction must be >= 0 and restitution within [0, 1].");
@@ -398,20 +485,22 @@ public sealed class PhysicsWorld : IDisposable
             {
                 throw new PhysicsException("PHY1002", "Collision layer must be within 0..31.");
             }
-            float[] rotationArray = IsIdentity(rotation) ? [0f, 0f, 0f, 1f] : [rotation.X, rotation.Y, rotation.Z, rotation.W];
             if (!IsFinite(rotation))
             {
                 throw new PhysicsException("PHY1002", "Body rotation must be finite.");
             }
-            var padded = new float[MaxShapeParams];
-            Array.Copy(shapeParams, padded, Math.Min(shapeParams.Length, MaxShapeParams));
-            var bodyId = PhysicsNative.gj_world_add_body(handle, (int)shape, padded, (int)motion, [position.X, position.Y, position.Z], rotationArray, friction, restitution, collisionLayer, trigger ? 1 : 0);
-        if (bodyId < 0)
-        {
-            throw new PhysicsException("PHY1001", $"Jolt body creation failed: {PhysicsNative.LastError()}");
+            float[] rotationArray = IsIdentity(rotation) ? [0f, 0f, 0f, 1f] : [rotation.X, rotation.Y, rotation.Z, rotation.W];
+            return (handle, [position.X, position.Y, position.Z], rotationArray);
         }
-        return bodyId;
-    }
+
+        private static int RequireCreatedBody(int bodyId)
+        {
+            if (bodyId < 0)
+            {
+                throw new PhysicsException("PHY1001", $"Jolt body creation failed: {PhysicsNative.LastError()}");
+            }
+            return bodyId;
+        }
 
         /// <summary>
         /// Creates a 6DOF constraint between two bodies using one shared world-space frame (X/Y axes, Z = X cross Y).

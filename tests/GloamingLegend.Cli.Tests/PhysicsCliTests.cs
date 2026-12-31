@@ -553,6 +553,32 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SimulateSupportsConvexHullAndTrimeshReplay()
+    {
+        const string replay = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 180,
+          "gravity": { "x": 0, "y": -9.81, "z": 0 },
+          "bodies": [
+            { "shape": "trimesh", "motion": "static", "params": [], "position": { "x": 0, "y": 0, "z": 0 }, "friction": 0.8,
+              "vertices": [-5,0,-5, -5,0,5, 5,0,5, 5,0,-5], "indices": [0,1,2, 0,2,3] },
+            { "shape": "convex", "motion": "dynamic", "params": [], "position": { "x": 0, "y": 2, "z": 0 }, "friction": 0.8,
+              "points": [0.5,0,0, -0.5,0,0, 0,0.5,0, 0,-0.5,0, 0,0,0.5, 0,0,-0.5] }
+          ]
+        }
+        """;
+        var input = TempFile("convex-trimesh.json", replay);
+        var run = RunCli("physics", "simulate", input, "--json");
+        Assert.Equal(0, run.Exit);
+        Assert.Equal(string.Empty, run.Stderr);
+        var payload = JsonNode.Parse(run.Stdout)!;
+        Assert.True(payload["deterministic"]!.GetValue<bool>());
+        Assert.Equal(2, payload["bodies"]!.AsArray().Count);
+        Assert.InRange(payload["bodies"]![1]!["position"]!["y"]!.GetValue<float>(), 0.2f, 0.4f);
+        Assert.NotEmpty(payload["contactEvents"]!.AsArray());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

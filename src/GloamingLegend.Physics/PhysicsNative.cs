@@ -92,6 +92,12 @@ internal static class PhysicsNative
     internal static extern int gj_world_add_body(IntPtr world, int shape, float[] shapeParams, int motion, float[] position, float[] rotation, float friction, float restitution, int collisionLayer, int isSensor);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_convex_hull_body(IntPtr world, float[] points, int pointCount, int motion, float[] position, float[] rotation, float friction, float restitution, int collisionLayer, int isSensor);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int gj_world_add_mesh_body(IntPtr world, float[] vertices, int vertexCount, int[] indices, int indexCount, int motion, float[] position, float[] rotation, float friction, float restitution, int collisionLayer, int isSensor);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int gj_world_get_trigger_events(IntPtr world, int[] types, int[] bodyA, int[] bodyB, int maxEvents);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

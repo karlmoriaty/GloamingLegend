@@ -34,7 +34,10 @@ public sealed record ReplayBody(
     float LinearDamping = 0.05f,
     float AngularDamping = 0.05f,
     int CollisionLayer = 0,
-    bool Trigger = false);
+    bool Trigger = false,
+    IReadOnlyList<float>? Points = null,
+    IReadOnlyList<float>? Vertices = null,
+    IReadOnlyList<int>? Indices = null);
 
 public sealed record ReplayCommand(
     int Step,
@@ -237,13 +240,25 @@ public static class ReplayRunner
             (PhysicsShapeKind.Box, _) => world.AddBox(new Vec3(parameters[0], parameters[1], parameters[2]), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
             (PhysicsShapeKind.Sphere, _) => world.AddSphere(parameters[0], body.Motion, body.Position, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
             (PhysicsShapeKind.Capsule, _) => world.AddCapsule(parameters[0], parameters[1], body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
-            _ => throw new PhysicsException("PHY2002", "Plane bodies must use static motion."),
+            (PhysicsShapeKind.ConvexHull, _) => world.AddConvexHull(ToVec3List(body.Points ?? []), body.Motion, body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
+            (PhysicsShapeKind.Trimesh, PhysicsMotionType.Static) => world.AddTrimesh(ToVec3List(body.Vertices ?? []), body.Indices ?? [], body.Position, body.Rotation, body.Friction, body.Restitution, body.CollisionLayer, body.Trigger),
+            _ => throw new PhysicsException("PHY2002", body.Shape == PhysicsShapeKind.Trimesh ? "Trimesh bodies must use static motion." : "Plane bodies must use static motion."),
         };
         if (body.Motion != PhysicsMotionType.Static)
         {
             world.SetDamping(bodyId, body.LinearDamping, body.AngularDamping);
         }
         return bodyId;
+    }
+
+    private static List<Vec3> ToVec3List(IReadOnlyList<float> values)
+    {
+        var result = new List<Vec3>(values.Count / 3);
+        for (var index = 0; index + 2 < values.Count; index += 3)
+        {
+            result.Add(new Vec3(values[index], values[index + 1], values[index + 2]));
+        }
+        return result;
     }
 
     private static void ApplyCollisionMatrix(PhysicsWorld world, long[]? matrix)
@@ -505,7 +520,10 @@ public static class ReplayJson
             var shape = ParseShape(ReadString(body, "shape"));
             var motion = ParseMotion(ReadString(body, "motion"));
             var parameters = ReadFloatArray(body["params"], $"bodies[{definition.Bodies.Count}].params");
-            ValidateShape(shape, motion, parameters);
+            var points = ReadFloatArray(body["points"], $"bodies[{definition.Bodies.Count}].points");
+            var vertices = ReadFloatArray(body["vertices"], $"bodies[{definition.Bodies.Count}].vertices");
+            var indices = ReadIntArray(body["indices"], $"bodies[{definition.Bodies.Count}].indices");
+            ValidateShape(shape, motion, parameters, points, vertices, indices);
             var linearDamping = ReadFloat(body, "linearDamping", 0.05f);
             var angularDamping = ReadFloat(body, "angularDamping", 0.05f);
             if (!float.IsFinite(linearDamping) || !float.IsFinite(angularDamping) || linearDamping < 0f || angularDamping < 0f || linearDamping > 100f || angularDamping > 100f)
@@ -533,7 +551,10 @@ public static class ReplayJson
                 linearDamping,
                 angularDamping,
                 collisionLayer,
-                trigger));
+                trigger,
+                shape == PhysicsShapeKind.ConvexHull ? points : null,
+                shape == PhysicsShapeKind.Trimesh ? vertices : null,
+                shape == PhysicsShapeKind.Trimesh ? indices : null));
         }
         if (obj["commands"] is JsonNode commandNode)
         {
@@ -678,6 +699,21 @@ public static class ReplayJson
         if (Math.Abs(body.AngularDamping - 0.05f) > 1e-6f) item["angularDamping"] = body.AngularDamping;
         if (body.CollisionLayer != 0) item["collisionLayer"] = body.CollisionLayer;
         if (body.Trigger) item["trigger"] = true;
+        if (body.Shape == PhysicsShapeKind.ConvexHull)
+        {
+            var points = new JsonArray();
+            foreach (var value in body.Points ?? []) points.Add((JsonNode)JsonValue.Create(value)!);
+            item["points"] = points;
+        }
+        if (body.Shape == PhysicsShapeKind.Trimesh)
+        {
+            var vertices = new JsonArray();
+            foreach (var value in body.Vertices ?? []) vertices.Add((JsonNode)JsonValue.Create(value)!);
+            var indices = new JsonArray();
+            foreach (var value in body.Indices ?? []) indices.Add((JsonNode)JsonValue.Create(value)!);
+            item["vertices"] = vertices;
+            item["indices"] = indices;
+        }
         bodies.Add((JsonNode)item);
         }
         var commands = new JsonArray();
@@ -844,7 +880,7 @@ public static class ReplayJson
         _ => throw new PhysicsException("PHY2002", $"Unknown contact event kind {value}."),
     };
 
-    private static void ValidateShape(PhysicsShapeKind shape, PhysicsMotionType motion, float[] parameters)
+    private static void ValidateShape(PhysicsShapeKind shape, PhysicsMotionType motion, float[] parameters, float[] points, float[] vertices, int[] indices)
     {
         var valid = shape switch
         {
@@ -852,13 +888,68 @@ public static class ReplayJson
             PhysicsShapeKind.Sphere => parameters.Length == 1 && parameters[0] > 0f,
             PhysicsShapeKind.Capsule => parameters.Length == 2 && parameters[0] > 0f && parameters[1] > 0f,
             PhysicsShapeKind.Plane => parameters.Length == 0 && motion == PhysicsMotionType.Static,
+            PhysicsShapeKind.ConvexHull => parameters.Length == 0 && IsValidConvexHullPoints(points),
+            PhysicsShapeKind.Trimesh => parameters.Length == 0 && motion == PhysicsMotionType.Static && IsValidMesh(vertices, indices),
             _ => false,
         };
         if (!valid)
         {
-            var detail = shape == PhysicsShapeKind.Plane ? "plane needs params [] and static motion" : "shape parameters are invalid";
+            var detail = shape switch
+            {
+                PhysicsShapeKind.Plane => "plane needs params [] and static motion",
+                PhysicsShapeKind.ConvexHull => "convex needs params [] and 4..256 finite points",
+                PhysicsShapeKind.Trimesh => "trimesh needs params [], static motion, finite vertices and valid triangle indices",
+                _ => "shape parameters are invalid",
+            };
             throw new PhysicsException("PHY2002", $"Replay body {shape}/{motion} is invalid: {detail}.");
         }
+    }
+
+    private static bool IsValidConvexHullPoints(float[] points)
+    {
+        if (points.Length % 3 != 0 || points.Length / 3 < 4 || points.Length / 3 > 256)
+        {
+            return false;
+        }
+        foreach (var value in points)
+        {
+            if (!float.IsFinite(value))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsValidMesh(float[] vertices, int[] indices)
+    {
+        if (vertices.Length < 9 || vertices.Length % 3 != 0)
+        {
+            return false;
+        }
+        foreach (var value in vertices)
+        {
+            if (!float.IsFinite(value))
+            {
+                return false;
+            }
+        }
+        var vertexCount = vertices.Length / 3;
+        if (indices.Length < 3 || indices.Length % 3 != 0)
+        {
+            return false;
+        }
+        for (var triangle = 0; triangle < indices.Length; triangle += 3)
+        {
+            var i0 = indices[triangle];
+            var i1 = indices[triangle + 1];
+            var i2 = indices[triangle + 2];
+            if (i0 < 0 || i0 >= vertexCount || i1 < 0 || i1 >= vertexCount || i2 < 0 || i2 >= vertexCount || i0 == i1 || i1 == i2 || i0 == i2)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static JsonObject WriteVec3(Vec3 value) => new() { ["x"] = value.X, ["y"] = value.Y, ["z"] = value.Z };
@@ -905,6 +996,36 @@ public static class ReplayJson
         for (var index = 0; index < array.Count; index += 1)
         {
             values[index] = ConvertFloat(array[index], name);
+        }
+        return values;
+    }
+
+    private static int[] ReadIntArray(JsonNode? node, string name)
+    {
+        if (node is null)
+        {
+            return [];
+        }
+        if (node is not JsonArray array)
+        {
+            throw new PhysicsException("PHY2002", $"Replay field '{name}' must be an array of integers.");
+        }
+        var values = new int[array.Count];
+        for (var index = 0; index < array.Count; index += 1)
+        {
+            var item = array[index];
+            if (item is null)
+            {
+                throw new PhysicsException("PHY2002", $"Replay field '{name}' must contain integers.");
+            }
+            try
+            {
+                values[index] = item.GetValue<int>();
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or FormatException)
+            {
+                throw new PhysicsException("PHY2002", $"Replay field '{name}' must contain integers.");
+            }
         }
         return values;
     }
@@ -981,6 +1102,8 @@ public static class ReplayJson
         "sphere" => PhysicsShapeKind.Sphere,
         "capsule" => PhysicsShapeKind.Capsule,
         "plane" => PhysicsShapeKind.Plane,
+        "convex" => PhysicsShapeKind.ConvexHull,
+        "trimesh" => PhysicsShapeKind.Trimesh,
         _ => throw new PhysicsException("PHY2002", $"Unknown replay shape '{value}'."),
     };
 
@@ -1015,6 +1138,8 @@ public static class ReplayJson
         PhysicsShapeKind.Sphere => "sphere",
         PhysicsShapeKind.Capsule => "capsule",
         PhysicsShapeKind.Plane => "plane",
+        PhysicsShapeKind.ConvexHull => "convex",
+        PhysicsShapeKind.Trimesh => "trimesh",
         _ => throw new PhysicsException("PHY2002", $"Unknown shape {value}."),
     };
 

@@ -207,6 +207,37 @@ public sealed class PhysicsWorldTests
     }
 
     [Fact]
+    public void ConvexHullFallsOntoStaticTrimesh()
+    {
+        using var world = new PhysicsWorld(EarthGravity);
+        var floor = world.AddTrimesh(
+            [new Vec3(-5f, 0f, -5f), new Vec3(-5f, 0f, 5f), new Vec3(5f, 0f, 5f), new Vec3(5f, 0f, -5f)],
+            [0, 1, 2, 0, 2, 3],
+            new Vec3(0f, 0f, 0f),
+            friction: 0.8f);
+        var hull = world.AddConvexHull(
+            [new Vec3(0.5f, 0f, 0f), new Vec3(-0.5f, 0f, 0f), new Vec3(0f, 0.5f, 0f), new Vec3(0f, -0.5f, 0f), new Vec3(0f, 0f, 0.5f), new Vec3(0f, 0f, -0.5f)],
+            PhysicsMotionType.Dynamic,
+            new Vec3(0f, 2f, 0f),
+            friction: 0.8f);
+        Assert.Equal(2, world.BodyCount);
+        var contacts = new List<PhysicsContactEvent>();
+        for (var step = 0; step < 180; step += 1)
+        {
+            world.Step(Dt);
+            contacts.AddRange(world.DrainContactEvents());
+        }
+        var position = world.GetTransform(hull)!.Value.Position;
+        Assert.InRange(position.Y, 0.2f, 0.4f);
+        Assert.InRange(position.X, -0.5f, 0.5f);
+        Assert.InRange(position.Z, -0.5f, 0.5f);
+        Assert.Contains(contacts, item => item.Kind == PhysicsContactEventKind.Solved && item.BodyA == floor && item.BodyB == hull && item.LinearImpulse.Y > 1f);
+        var castHit = world.CastRay(new Vec3(position.X, 1f, position.Z), new Vec3(0f, -1f, 0f), 2f);
+        Assert.True(castHit.HasValue);
+        Assert.Equal(hull, castHit.Value.BodyId);
+    }
+
+    [Fact]
     public void InvalidInputsRaiseCodedPhysicsErrors()
     {
         using var world = new PhysicsWorld(EarthGravity);
@@ -219,6 +250,18 @@ public sealed class PhysicsWorldTests
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddBox(new Vec3(0f, 1f, 1f), PhysicsMotionType.Dynamic, Vec3.Zero)).Code);
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.CastRay(Vec3.Zero, Vec3.Zero, 1f)).Code);
         Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.CastRay(Vec3.Zero, new Vec3(0f, -1f, 0f), 0f)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddConvexHull([new Vec3(0f, 0f, 0f), new Vec3(1f, 0f, 0f), new Vec3(0f, 1f, 0f)], PhysicsMotionType.Dynamic, new Vec3(0f, 2f, 0f))).Code);
+        var tooManyPoints = new Vec3[257];
+        Array.Fill(tooManyPoints, new Vec3(0f, 1f, 0f));
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddConvexHull(tooManyPoints, PhysicsMotionType.Dynamic, new Vec3(0f, 2f, 0f))).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddConvexHull([new Vec3(0.5f, 0f, 0f), new Vec3(-0.5f, 0f, 0f), new Vec3(0f, 0.5f, 0f), new Vec3(0f, float.NaN, 0f)], PhysicsMotionType.Dynamic, new Vec3(0f, 2f, 0f))).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddConvexHull([new Vec3(0.5f, 0f, 0f), new Vec3(-0.5f, 0f, 0f), new Vec3(0f, 0.5f, 0f), new Vec3(0f, -0.5f, 0f)], PhysicsMotionType.Dynamic, new Vec3(0f, 2f, 0f), friction: -1f)).Code);
+        Vec3[] floorVertices = [new Vec3(-1f, 0f, -1f), new Vec3(-1f, 0f, 1f), new Vec3(1f, 0f, 1f), new Vec3(1f, 0f, -1f)];
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddTrimesh([new Vec3(0f, 0f, 0f), new Vec3(1f, 0f, 0f)], [0, 1, 2], Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddTrimesh(floorVertices, [0, 1, 4], Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddTrimesh(floorVertices, [0, 1, 1], Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddTrimesh(floorVertices, [0, 1, 2, 0], Vec3.Zero)).Code);
+        Assert.Equal("PHY1002", Assert.Throws<PhysicsException>(() => world.AddTrimesh(floorVertices, [0, 1, 2], Vec3.Zero, collisionLayer: 32)).Code);
         Assert.False(world.SetLinearVelocity(123456, new Vec3(1f, 0f, 0f)));
         Assert.Null(world.GetTransform(123456));
 
