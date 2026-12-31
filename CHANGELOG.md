@@ -251,6 +251,7 @@
 
 ### Fixed
 
+- M13-D（native 多刚体约束死锁修复）：`native/jolt/gloaming_jolt.cpp` 的 8 个约束创建导出（distance/distance spring/sixdof/point/hinge/limited hinge/slider/limited slider）改用 Jolt `BodyLockMultiWrite` 一次性锁定刚体对，避免两个 `BodyID` 哈希到同一 body mutex 槽位时顺序加锁自锁死；重建 `gloaming_jolt.wasm`；`tests/runtime/physics-wasm.test.ts` 新增 1 项（body 0/2 共享锁槽创建 point/distance 约束并移除），增至 17 项，runtime 188/188；同步更新 M13 契约与验收报告。
 - M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（27 项），runtime 184/184，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
