@@ -20,6 +20,7 @@ import {
   type PhysicsBodyDto,
   type PhysicsDto,
   type PhysicsMotionKind,
+  type PhysicsSolverDto,
   type PostSettingsDto,
   type SceneSnapshotInfoDto,
   type SceneSnapshotListDto,
@@ -311,6 +312,7 @@ function createInitialDocument(): DemoDocument {
       jointCount: 0,
       hasCollisionMatrix: false,
       hasSolver: false,
+      solver: null,
     },
     animations: [
       {
@@ -691,6 +693,7 @@ export class DemoHost {
             jointCount: 0,
             hasCollisionMatrix: false,
             hasSolver: false,
+            solver: null,
           };
           return;
         }
@@ -708,6 +711,64 @@ export class DemoHost {
           next.fixedDeltaSeconds = fixedDelta;
         }
         this.document.physics = next;
+        return;
+      }
+      case "setPhysicsSolver": {
+        if (!this.document.physics.enabled) {
+          throw new HostError(ErrorCodes.commandFailed, "Physics settings are not enabled.");
+        }
+        const existing = this.document.physics.solver ?? null;
+        const enabled = args.enabled === undefined ? existing !== null : requireBool(args.enabled, "enabled");
+        if (!enabled) {
+          this.document.physics = { ...this.document.physics, hasSolver: false, solver: null };
+          return;
+        }
+        const next: PhysicsSolverDto = existing
+          ? clone(existing)
+          : {
+              velocitySteps: 10,
+              positionSteps: 2,
+              baumgarte: 0.2,
+              speculativeContactDistance: 0.02,
+              penetrationSlop: 0.02,
+              minVelocityForRestitution: 1,
+              timeBeforeSleep: 0.5,
+              pointVelocitySleepThreshold: 0.03,
+            };
+        if (args.velocitySteps !== undefined) {
+          const velocitySteps = requireInteger(args.velocitySteps, "velocitySteps");
+          if (velocitySteps < 1 || velocitySteps > 64) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Solver velocitySteps must be within 1..64.");
+          }
+          next.velocitySteps = velocitySteps;
+        }
+        if (args.positionSteps !== undefined) {
+          const positionSteps = requireInteger(args.positionSteps, "positionSteps");
+          if (positionSteps < 0 || positionSteps > 32) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Solver positionSteps must be within 0..32.");
+          }
+          next.positionSteps = positionSteps;
+        }
+        const ranges: Array<[keyof PhysicsSolverDto, number, number]> = [
+          ["baumgarte", 0, 1],
+          ["speculativeContactDistance", 0, 1],
+          ["penetrationSlop", 0, 1],
+          ["minVelocityForRestitution", 0, 100],
+          ["timeBeforeSleep", 0, 60],
+          ["pointVelocitySleepThreshold", 0, 10],
+        ];
+        for (const [field, minimum, maximum] of ranges) {
+          if (args[field] === undefined) continue;
+          const value = requireNumber(args[field], field);
+          if (value < minimum || value > maximum) {
+            throw new HostError(
+              ErrorCodes.commandFailed,
+              `场景校验失败：Value must be between ${minimum} and ${maximum}.`,
+            );
+          }
+          next[field] = value;
+        }
+        this.document.physics = { ...this.document.physics, hasSolver: true, solver: next };
         return;
       }
       case "setPhysicsBody": {

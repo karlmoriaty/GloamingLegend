@@ -551,6 +551,7 @@ public sealed class WorkbenchBridgeTests
         Assert.Equal(0, physics.GetProperty("jointCount").GetInt32());
         Assert.False(physics.GetProperty("hasCollisionMatrix").GetBoolean());
         Assert.False(physics.GetProperty("hasSolver").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, physics.GetProperty("solver").ValueKind);
 
         var enabled = Ok(bridge, Command(2, "setPhysics",
             "{\"enabled\":true,\"gravity\":[0,-10,0],\"fixedDeltaSeconds\":0.02}"));
@@ -626,6 +627,76 @@ public sealed class WorkbenchBridgeTests
         var allUndone = Ok(bridge, "{\"id\":28,\"type\":\"scene.snapshot\"}");
         Assert.False(allUndone.GetProperty("physics").GetProperty("enabled").GetBoolean());
         Assert.Equal(0, allUndone.GetProperty("history").GetProperty("undoCount").GetInt32());
+    }
+
+    [Fact]
+    public void PhysicsSolverCommandsRoundTripAndUndo()
+    {
+        var (_, _, bridge) = Create();
+        var initial = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(JsonValueKind.Null, initial.GetProperty("physics").GetProperty("solver").ValueKind);
+
+        var disabledSolver = Error(bridge, Command(2, "setPhysicsSolver", "{\"enabled\":true,\"velocitySteps\":16}"));
+        Assert.Equal("GLW2001", disabledSolver.GetProperty("code").GetString());
+        Assert.Equal("Physics settings are not enabled.", disabledSolver.GetProperty("message").GetString());
+
+        Ok(bridge, Command(3, "setPhysics", "{\"enabled\":true}"));
+        var enabled = Ok(bridge, Command(4, "setPhysicsSolver", "{\"enabled\":true,\"velocitySteps\":16,\"baumgarte\":0.25,\"timeBeforeSleep\":1.2}"));
+        var physics = enabled.GetProperty("physics");
+        Assert.True(physics.GetProperty("hasSolver").GetBoolean());
+        var solver = physics.GetProperty("solver");
+        Assert.Equal(16, solver.GetProperty("velocitySteps").GetInt32());
+        Assert.Equal(2, solver.GetProperty("positionSteps").GetInt32());
+        Assert.Equal(0.25, solver.GetProperty("baumgarte").GetDouble());
+        Assert.Equal(0.02, solver.GetProperty("speculativeContactDistance").GetDouble());
+        Assert.Equal(0.02, solver.GetProperty("penetrationSlop").GetDouble());
+        Assert.Equal(1.0, solver.GetProperty("minVelocityForRestitution").GetDouble());
+        Assert.Equal(1.2, solver.GetProperty("timeBeforeSleep").GetDouble());
+        Assert.Equal(0.03, solver.GetProperty("pointVelocitySleepThreshold").GetDouble());
+        Assert.Equal(2, enabled.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var patched = Ok(bridge, Command(5, "setPhysicsSolver", "{\"positionSteps\":4}"));
+        solver = patched.GetProperty("physics").GetProperty("solver");
+        Assert.Equal(16, solver.GetProperty("velocitySteps").GetInt32());
+        Assert.Equal(4, solver.GetProperty("positionSteps").GetInt32());
+        Assert.Equal(0.25, solver.GetProperty("baumgarte").GetDouble());
+        Assert.Equal(1.2, solver.GetProperty("timeBeforeSleep").GetDouble());
+        Assert.Equal(3, patched.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var undoBefore = patched.GetProperty("history").GetProperty("undoCount").GetInt32();
+        foreach (var bad in new[]
+        {
+            "{\"velocitySteps\":0}",
+            "{\"positionSteps\":33}",
+            "{\"baumgarte\":1.5}",
+            "{\"speculativeContactDistance\":-0.1}",
+            "{\"penetrationSlop\":1.2}",
+            "{\"minVelocityForRestitution\":101}",
+            "{\"timeBeforeSleep\":61}",
+            "{\"pointVelocitySleepThreshold\":11}",
+        })
+        {
+            Assert.Equal("GLW2001", Error(bridge, Command(6, "setPhysicsSolver", bad)).GetProperty("code").GetString());
+        }
+        Assert.Equal("GLW1004", Error(bridge, Command(7, "setPhysicsSolver", "{\"velocitySteps\":1.5}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(8, "setPhysicsSolver", "{\"baumgarte\":\"x\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(9, "setPhysicsSolver", "{\"enabled\":\"yes\"}")).GetProperty("code").GetString());
+        var afterFailures = Ok(bridge, "{\"id\":10,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(undoBefore, afterFailures.GetProperty("history").GetProperty("undoCount").GetInt32());
+        solver = afterFailures.GetProperty("physics").GetProperty("solver");
+        Assert.Equal(16, solver.GetProperty("velocitySteps").GetInt32());
+        Assert.Equal(4, solver.GetProperty("positionSteps").GetInt32());
+        Assert.Equal(0.25, solver.GetProperty("baumgarte").GetDouble());
+
+        var cleared = Ok(bridge, Command(11, "setPhysicsSolver", "{\"enabled\":false}"));
+        Assert.False(cleared.GetProperty("physics").GetProperty("hasSolver").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("physics").GetProperty("solver").ValueKind);
+
+        var restored = Ok(bridge, "{\"id\":12,\"type\":\"edit.undo\"}");
+        solver = restored.GetProperty("physics").GetProperty("solver");
+        Assert.Equal(16, solver.GetProperty("velocitySteps").GetInt32());
+        Assert.Equal(4, solver.GetProperty("positionSteps").GetInt32());
+        Assert.True(restored.GetProperty("physics").GetProperty("hasSolver").GetBoolean());
     }
 
     [Fact]

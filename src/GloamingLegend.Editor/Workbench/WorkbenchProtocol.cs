@@ -104,13 +104,24 @@ public sealed record WorkbenchPhysicsBodyDto(
     int CollisionLayer,
     bool Trigger);
 
+public sealed record WorkbenchPhysicsSolverDto(
+    int VelocitySteps,
+    int PositionSteps,
+    double Baumgarte,
+    double SpeculativeContactDistance,
+    double PenetrationSlop,
+    double MinVelocityForRestitution,
+    double TimeBeforeSleep,
+    double PointVelocitySleepThreshold);
+
 public sealed record WorkbenchPhysicsDto(
     bool Enabled,
     IReadOnlyList<double> Gravity,
     double FixedDeltaSeconds,
     int JointCount,
     bool HasCollisionMatrix,
-    bool HasSolver);
+    bool HasSolver,
+    WorkbenchPhysicsSolverDto? Solver);
 
 public sealed record WorkbenchTransformDto(IReadOnlyList<double> Translation, IReadOnlyList<double> Rotation, IReadOnlyList<double> Scale);
 

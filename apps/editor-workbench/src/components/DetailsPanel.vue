@@ -94,6 +94,17 @@ const physicsDraft = reactive({
   gravity: [0, -9.81, 0] as number[],
   fixedDeltaSeconds: 1 / 60,
 });
+const solverDraft = reactive({
+  enabled: false,
+  velocitySteps: 10,
+  positionSteps: 2,
+  baumgarte: 0.2,
+  speculativeContactDistance: 0.02,
+  penetrationSlop: 0.02,
+  minVelocityForRestitution: 1.0,
+  timeBeforeSleep: 0.5,
+  pointVelocitySleepThreshold: 0.03,
+});
 const physicsBodyDraft = reactive({
   enabled: false,
   motion: "static" as PhysicsMotionKind,
@@ -217,6 +228,27 @@ watch(
     physicsDraft.enabled = next.enabled;
     physicsDraft.gravity = [...next.gravity];
     physicsDraft.fixedDeltaSeconds = next.fixedDeltaSeconds;
+    if (next.solver) {
+      solverDraft.enabled = true;
+      solverDraft.velocitySteps = next.solver.velocitySteps;
+      solverDraft.positionSteps = next.solver.positionSteps;
+      solverDraft.baumgarte = next.solver.baumgarte;
+      solverDraft.speculativeContactDistance = next.solver.speculativeContactDistance;
+      solverDraft.penetrationSlop = next.solver.penetrationSlop;
+      solverDraft.minVelocityForRestitution = next.solver.minVelocityForRestitution;
+      solverDraft.timeBeforeSleep = next.solver.timeBeforeSleep;
+      solverDraft.pointVelocitySleepThreshold = next.solver.pointVelocitySleepThreshold;
+    } else {
+      solverDraft.enabled = false;
+      solverDraft.velocitySteps = 10;
+      solverDraft.positionSteps = 2;
+      solverDraft.baumgarte = 0.2;
+      solverDraft.speculativeContactDistance = 0.02;
+      solverDraft.penetrationSlop = 0.02;
+      solverDraft.minVelocityForRestitution = 1.0;
+      solverDraft.timeBeforeSleep = 0.5;
+      solverDraft.pointVelocitySleepThreshold = 0.03;
+    }
   },
   { immediate: true, deep: true },
 );
@@ -339,6 +371,29 @@ function commitPhysics(): void {
       fixedDeltaSeconds: Number(physicsDraft.fixedDeltaSeconds),
     },
     "修改物理设置",
+  );
+}
+
+function commitPhysicsSolver(): void {
+  if (!physicsDraft.enabled) return;
+  if (!solverDraft.enabled) {
+    void store.execute("setPhysicsSolver", { enabled: false }, "关闭物理求解器");
+    return;
+  }
+  void store.execute(
+    "setPhysicsSolver",
+    {
+      enabled: true,
+      velocitySteps: Number(solverDraft.velocitySteps),
+      positionSteps: Number(solverDraft.positionSteps),
+      baumgarte: Number(solverDraft.baumgarte),
+      speculativeContactDistance: Number(solverDraft.speculativeContactDistance),
+      penetrationSlop: Number(solverDraft.penetrationSlop),
+      minVelocityForRestitution: Number(solverDraft.minVelocityForRestitution),
+      timeBeforeSleep: Number(solverDraft.timeBeforeSleep),
+      pointVelocitySleepThreshold: Number(solverDraft.pointVelocitySleepThreshold),
+    },
+    "修改物理求解器设置",
   );
 }
 
@@ -498,12 +553,127 @@ function applyPreset(preset: string): void {
               @change="commitPhysics()"
             />
           </div>
+          <div class="field-row">
+            <label>求解器配置</label>
+            <input
+              v-model="solverDraft.enabled"
+              type="checkbox"
+              data-testid="world-physics-solver-enabled"
+              @change="commitPhysicsSolver()"
+            />
+          </div>
+          <template v-if="solverDraft.enabled">
+            <div class="field-row">
+              <label for="world-physics-solver-velocity-steps">速度迭代</label>
+              <input
+                id="world-physics-solver-velocity-steps"
+                v-model.number="solverDraft.velocitySteps"
+                type="number"
+                step="1"
+                min="1"
+                max="64"
+                data-testid="world-physics-solver-velocity-steps"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-position-steps">位置迭代</label>
+              <input
+                id="world-physics-solver-position-steps"
+                v-model.number="solverDraft.positionSteps"
+                type="number"
+                step="1"
+                min="0"
+                max="32"
+                data-testid="world-physics-solver-position-steps"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-baumgarte">Baumgarte</label>
+              <input
+                id="world-physics-solver-baumgarte"
+                v-model.number="solverDraft.baumgarte"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                data-testid="world-physics-solver-baumgarte"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-speculative-contact-distance">投机接触距离</label>
+              <input
+                id="world-physics-solver-speculative-contact-distance"
+                v-model.number="solverDraft.speculativeContactDistance"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                data-testid="world-physics-solver-speculative-contact-distance"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-penetration-slop">穿透容差</label>
+              <input
+                id="world-physics-solver-penetration-slop"
+                v-model.number="solverDraft.penetrationSlop"
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                data-testid="world-physics-solver-penetration-slop"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-min-velocity-for-restitution">弹性最小速度</label>
+              <input
+                id="world-physics-solver-min-velocity-for-restitution"
+                v-model.number="solverDraft.minVelocityForRestitution"
+                type="number"
+                step="0.1"
+                min="0"
+                max="100"
+                data-testid="world-physics-solver-min-velocity-for-restitution"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-time-before-sleep">休眠延迟 (s)</label>
+              <input
+                id="world-physics-solver-time-before-sleep"
+                v-model.number="solverDraft.timeBeforeSleep"
+                type="number"
+                step="0.05"
+                min="0"
+                max="60"
+                data-testid="world-physics-solver-time-before-sleep"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+            <div class="field-row">
+              <label for="world-physics-solver-point-velocity-sleep-threshold">休眠速度阈值</label>
+              <input
+                id="world-physics-solver-point-velocity-sleep-threshold"
+                v-model.number="solverDraft.pointVelocitySleepThreshold"
+                type="number"
+                step="0.01"
+                min="0"
+                max="10"
+                data-testid="world-physics-solver-point-velocity-sleep-threshold"
+                @change="commitPhysicsSolver()"
+              />
+            </div>
+          </template>
         </template>
         <div class="field-row">
           <label>物理配置</label>
           <span class="readonly-value" data-testid="world-physics-summary">{{ physicsSummary }}</span>
         </div>
-        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒。</p>
+        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒，求解器参数越界会被校验回滚。</p>
       </section>
       <section class="details-block">
         <h3>灯光预设</h3>

@@ -318,6 +318,7 @@ describe("DemoHost", () => {
       jointCount: 0,
       hasCollisionMatrix: false,
       hasSolver: false,
+      solver: null,
     });
 
     const enabled = okSnapshot(host, {
@@ -418,6 +419,76 @@ describe("DemoHost", () => {
     });
     expect(cleared.selection?.physicsBody).toBeNull();
     expect(cleared.selection?.sections.map((section) => section.title)).not.toContain("物理");
+  });
+
+  it("enables and patches physics solver settings", () => {
+    const host = new DemoHost();
+    expect(okSnapshot(host, { type: "scene.snapshot" }).physics.solver).toBeNull();
+    expect(
+      host.handle({ id: 1, type: "command.execute", command: "setPhysicsSolver", args: { enabled: true, velocitySteps: 16 } }).error
+        ?.code,
+    ).toBe(ErrorCodes.commandFailed);
+
+    okSnapshot(host, { type: "command.execute", command: "setPhysics", args: { enabled: true } });
+    const enabled = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsSolver",
+      args: { enabled: true, velocitySteps: 16, baumgarte: 0.25, timeBeforeSleep: 1.2 },
+    });
+    expect(enabled.physics.hasSolver).toBe(true);
+    expect(enabled.physics.solver).toEqual({
+      velocitySteps: 16,
+      positionSteps: 2,
+      baumgarte: 0.25,
+      speculativeContactDistance: 0.02,
+      penetrationSlop: 0.02,
+      minVelocityForRestitution: 1,
+      timeBeforeSleep: 1.2,
+      pointVelocitySleepThreshold: 0.03,
+    });
+    expect(enabled.history.undoCount).toBe(2);
+
+    const patched = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsSolver",
+      args: { positionSteps: 4 },
+    });
+    expect(patched.physics.solver).toMatchObject({ velocitySteps: 16, positionSteps: 4, baumgarte: 0.25, timeBeforeSleep: 1.2 });
+    expect(patched.history.undoCount).toBe(3);
+
+    for (const badArgs of [
+      { velocitySteps: 0 },
+      { positionSteps: 33 },
+      { baumgarte: 1.5 },
+      { speculativeContactDistance: -0.1 },
+      { penetrationSlop: 1.2 },
+      { minVelocityForRestitution: 101 },
+      { timeBeforeSleep: 61 },
+      { pointVelocitySleepThreshold: 11 },
+    ]) {
+      expect(
+        host.handle({ id: 2, type: "command.execute", command: "setPhysicsSolver", args: badArgs }).error?.code,
+      ).toBe(ErrorCodes.commandFailed);
+    }
+    for (const badArgs of [{ velocitySteps: 1.5 }, { baumgarte: "x" }, { enabled: "yes" }]) {
+      expect(
+        host.handle({ id: 3, type: "command.execute", command: "setPhysicsSolver", args: badArgs }).error?.code,
+      ).toBe(ErrorCodes.invalidArguments);
+    }
+    const afterFailures = okSnapshot(host, { type: "scene.snapshot" });
+    expect(afterFailures.history.undoCount).toBe(3);
+    expect(afterFailures.physics.solver).toMatchObject({ velocitySteps: 16, positionSteps: 4, baumgarte: 0.25 });
+
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsSolver",
+      args: { enabled: false },
+    });
+    expect(cleared.physics.hasSolver).toBe(false);
+    expect(cleared.physics.solver).toBeNull();
+    const restored = okSnapshot(host, { type: "edit.undo" });
+    expect(restored.physics.hasSolver).toBe(true);
+    expect(restored.physics.solver).toMatchObject({ velocitySteps: 16, positionSteps: 4, baumgarte: 0.25 });
   });
 
   it("moves animation keyframes and trims clip ranges", () => {

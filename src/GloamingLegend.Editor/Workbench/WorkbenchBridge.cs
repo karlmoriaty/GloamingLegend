@@ -514,15 +514,27 @@ public sealed class WorkbenchBridge
     {
         if (physics is null)
         {
-            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, false);
+            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, false, null);
         }
+        var solver = physics.Solver is { } settings
+            ? new WorkbenchPhysicsSolverDto(
+                settings.VelocitySteps,
+                settings.PositionSteps,
+                settings.Baumgarte,
+                settings.SpeculativeContactDistance,
+                settings.PenetrationSlop,
+                settings.MinVelocityForRestitution,
+                settings.TimeBeforeSleep,
+                settings.PointVelocitySleepThreshold)
+            : null;
         return new WorkbenchPhysicsDto(
             true,
             physics.Gravity.ToArray(),
             physics.FixedDeltaSeconds,
             physics.Joints.Count,
             physics.CollisionMatrix is not null,
-            physics.Solver is not null);
+            physics.Solver is not null,
+            solver);
     }
 
     private static string KindText<TEnum>(TEnum value)

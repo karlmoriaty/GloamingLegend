@@ -224,6 +224,58 @@ public sealed class SceneAuthoringCommandTests
     }
 
     [Fact]
+    public void SetPhysicsSolverCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        document.Physics = new PhysicsSettings
+        {
+            Solver = new PhysicsSolverSettings { VelocitySteps = 8, Baumgarte = 0.3 },
+        };
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var next = new PhysicsSolverSettings
+        {
+            VelocitySteps = 16,
+            PositionSteps = 4,
+            Baumgarte = 0.25,
+            SpeculativeContactDistance = 0.03,
+            PenetrationSlop = 0.04,
+            MinVelocityForRestitution = 0.5,
+            TimeBeforeSleep = 1.2,
+            PointVelocitySleepThreshold = 0.05,
+        };
+        bus.Execute(new SetPhysicsSolverCommand(next));
+
+        var solver = document.Physics!.Solver!;
+        Assert.Equal(16, solver.VelocitySteps);
+        Assert.Equal(4, solver.PositionSteps);
+        Assert.Equal(0.25, solver.Baumgarte);
+        Assert.Equal(0.03, solver.SpeculativeContactDistance);
+        Assert.Equal(0.04, solver.PenetrationSlop);
+        Assert.Equal(0.5, solver.MinVelocityForRestitution);
+        Assert.Equal(1.2, solver.TimeBeforeSleep);
+        Assert.Equal(0.05, solver.PointVelocitySleepThreshold);
+        Assert.NotSame(next, solver);
+        next.Baumgarte = 0.9;
+        Assert.Equal(0.25, solver.Baumgarte);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Equal(8, document.Physics.Solver!.VelocitySteps);
+
+        bus.Execute(new SetPhysicsSolverCommand(null));
+        Assert.Null(document.Physics.Solver);
+        Assert.True(bus.Undo());
+        Assert.Equal(8, document.Physics.Solver!.VelocitySteps);
+
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsSolverCommand(next).Undo(document));
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsSolverCommand(next).Execute(CreateScene()));
+    }
+
+    [Fact]
     public void SetNodePhysicsBodyCommandRoundTripsAndUndoes()
     {
         var document = CreateScene();

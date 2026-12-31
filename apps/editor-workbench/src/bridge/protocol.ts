@@ -97,6 +97,17 @@ export interface PhysicsBodyDto {
   trigger: boolean;
 }
 
+export interface PhysicsSolverDto {
+  velocitySteps: number;
+  positionSteps: number;
+  baumgarte: number;
+  speculativeContactDistance: number;
+  penetrationSlop: number;
+  minVelocityForRestitution: number;
+  timeBeforeSleep: number;
+  pointVelocitySleepThreshold: number;
+}
+
 export interface PhysicsDto {
   enabled: boolean;
   gravity: number[];
@@ -104,6 +115,7 @@ export interface PhysicsDto {
   jointCount: number;
   hasCollisionMatrix: boolean;
   hasSolver: boolean;
+  solver: PhysicsSolverDto | null;
 }
 
 export interface InspectorFieldDto {
@@ -282,6 +294,7 @@ export type WorkbenchCommandName =
   | "setCameraProperty"
   | "setEnvironment"
   | "setPhysics"
+  | "setPhysicsSolver"
   | "setPhysicsBody"
   | "addNode"
   | "deleteNode"
