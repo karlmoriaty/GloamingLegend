@@ -933,6 +933,64 @@ test("captures a configurable frame count in the sequence ZIP", async ({ page })
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("captures sequence frames at a selected resolution", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const canvasSize = () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { renderer: { domElement: HTMLCanvasElement } } };
+    const canvas = host.__gloamingExperience?.renderer.domElement;
+    return { width: canvas?.width ?? 0, height: canvas?.height ?? 0 };
+  });
+  const resolution = page.getByTestId("sequence-resolution");
+  await expect(resolution).toHaveValue("native");
+  await page.getByTestId("aspect-16:9").click();
+  await expect.poll(async () => {
+    const size = await canvasSize();
+    return size.height > 0 ? size.width / size.height : 0;
+  }).toBeGreaterThan(1.7);
+  await resolution.selectOption("720p");
+  await page.getByTestId("sequence-frames").fill("2");
+  const nativeSize = await canvasSize();
+  expect(nativeSize.height).toBeGreaterThan(0);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { captureFrame(options?: { width?: number; height?: number }): string | null };
+    };
+    return [
+      host.__gloamingExperience?.captureFrame({ width: 640 }),
+      host.__gloamingExperience?.captureFrame({ width: 0, height: 720 }),
+      host.__gloamingExperience?.captureFrame({ width: 5000, height: 5000 }),
+    ];
+  })).toEqual([null, null, null]);
+
+  const zipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const zipPath = await (await zipPromise).path();
+  expect(zipPath).toBeTruthy();
+  const zipBuffer = readFileSync(zipPath as string);
+  const zipText = zipBuffer.toString("latin1");
+  const sizeMatch = /"width":(\d+),"height":(\d+)/.exec(zipText);
+  expect(sizeMatch).not.toBeNull();
+  const width = Number(sizeMatch![1]);
+  const height = Number(sizeMatch![2]);
+  expect(height).toBe(720);
+  expect(width % 2).toBe(0);
+  expect(Math.abs(width / height - nativeSize.width / nativeSize.height)).toBeLessThan(0.02);
+  const pngStart = zipBuffer.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  expect(pngStart).toBeGreaterThan(-1);
+  expect(zipBuffer.readUInt32BE(pngStart + 16)).toBe(width);
+  expect(zipBuffer.readUInt32BE(pngStart + 20)).toBe(height);
+  await expect(page.getByTestId("sequence-note")).toContainText("SAVED 2 FRAMES");
+  expect(await canvasSize()).toEqual(nativeSize);
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("edits camera keyframe field of view from the Director key pose controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
