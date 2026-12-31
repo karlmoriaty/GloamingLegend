@@ -373,6 +373,7 @@ export function App() {
   const [colliderPreviewState, setColliderPreviewState] = useState({ count: 0, wireCount: 0, visible: false });
   const [fxPreset, setFxPreset] = useState<"off" | "custom" | CinematicFxPreset>("off");
   const [fxNote, setFxNote] = useState("FX OFF");
+  const [exposure, setExposure] = useState(1);
   const [fxLutNote, setFxLutNote] = useState("CUBE LUT");
   const [webmRecording, setWebmRecording] = useState(false);
   const [webmNote, setWebmNote] = useState("WEBM CAPTURE");
@@ -452,6 +453,7 @@ export function App() {
     delete (window as GloamingWindow).__gloamingColliderPreview;
     setFxPreset("off");
     setFxNote("FX OFF");
+    setExposure(1);
     setFxLutNote("CUBE LUT");
     if (xmasPollRef.current !== null) {
       window.clearInterval(xmasPollRef.current);
@@ -519,6 +521,7 @@ export function App() {
         setFallbackReason(instance.fallbackReason ?? null);
         setStats(instance.stats);
         setClips(instance.animation.listClips());
+        setExposure(instance.getExposure());
         const anchorPose = instance.getCameraPose();
         timelineAnchorRef.current = anchorPose;
         const initialPreset = timelinePresetRef.current === "custom" ? "orbit-cw" : timelinePresetRef.current;
@@ -837,6 +840,13 @@ export function App() {
     setClipTime(time);
   };
 
+  const changeExposure = (value: number) => {
+    const instance = experience.current;
+    if (!instance || !Number.isFinite(value)) return;
+    const next = Math.min(3, Math.max(0.25, value));
+    if (!instance.setExposure(next)) return;
+    setExposure(next);
+  };
   const selectFxPreset = (value: string) => {
     const instance = experience.current;
     if (!instance) return;
@@ -2489,6 +2499,23 @@ export function App() {
             {fxPreset === "custom" ? <option value="custom">custom</option> : null}
             {CINEMATIC_FX_PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
           </select>
+          <div className="director-transport">
+            <label className="mono" htmlFor="director-exposure">EXPOSURE</label>
+            <input
+              id="director-exposure"
+              className="tool-range"
+              data-testid="director-exposure"
+              type="range"
+              min={0.25}
+              max={3}
+              step={0.05}
+              value={exposure}
+              disabled={!ready}
+              onChange={(event) => changeExposure(Number(event.target.value))}
+              aria-label="Exposure"
+            />
+            <span className="tool-readout" data-testid="director-exposure-readout">EV {exposure.toFixed(2)}</span>
+          </div>
           <div className="director-transport">
             <span className="tool-readout" data-testid="fx-status">{fxNote}</span>
           </div>

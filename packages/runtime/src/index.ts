@@ -204,6 +204,10 @@ export interface Experience {
   setPostSettings(post: PostSettings | null): boolean;
   /** Active runtime post-processing settings (environment extras or the latest setPostSettings call), or null. */
   getPostSettings(): PostSettings | null;
+  /** Current renderer tone-mapping exposure. */
+  getExposure(): number;
+  /** Sets renderer tone-mapping exposure (0 < exposure <= 10); returns false when disposed or invalid. */
+  setExposure(exposure: number): boolean;
   setGizmoMode(mode: unknown): GizmoMode;
   setGizmoSpace(space: unknown): GizmoSpace;
   setGizmoSnap(snap: number | null): number | null;
@@ -4339,11 +4343,21 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       getPostSettings() {
         return activeEnvironment.post ?? null;
       },
+      getExposure() {
+        return renderer.toneMappingExposure;
+      },
+      setExposure(exposure) {
+        if (disposed || !Number.isFinite(exposure) || exposure <= 0 || exposure > 10) return false;
+        renderer.toneMappingExposure = exposure;
+        activeEnvironment.exposure = exposure;
+        return true;
+      },
       applyLighting(update) {
         if (disposed) return;
         applyLightingToScene(scene, update);
         renderer.toneMapping = readToneMapping(update.environment.toneMapping);
         renderer.toneMappingExposure = update.environment.exposure ?? 1;
+        activeEnvironment.exposure = renderer.toneMappingExposure;
         if (update.environment.environmentIntensity !== undefined) {
           scene.environmentIntensity = update.environment.environmentIntensity;
         }
