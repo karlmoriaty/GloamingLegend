@@ -14,6 +14,7 @@ import {
   removeCameraKeyframe,
   removeCameraKeyframes,
   sampleCameraTimeline,
+  scaleCameraTimelineDuration,
   serializeCameraTimeline,
   setCameraKeyframeEasing,
   setCameraKeyframeEasings,
@@ -485,6 +486,44 @@ describe("Christmas director moves", () => {
     expect(second.keyframes[0]!.position[0]).toBe(0.6);
     expect(second.keyframes[0]!.fov).toBe(46);
     expect(() => christmasDirectorMove("christmas-1x1" as never)).toThrow(/Unknown Christmas director move/);
+  });
+});
+
+describe("camera timeline duration scaling", () => {
+  it("scales keyframe times proportionally while preserving poses, easing, curves and source", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], fov: 45, easing: "hold" },
+      { time: 2, position: [2, 1, 8], target: [0, 0.5, 0], fov: 50, easing: "bezier", curve: [0.2, 0.8, 0.4, 1] },
+      { time: 6, position: [4, 0, 5], target: [0, 0.5, 0], fov: 55, easing: "ease-out" },
+    ];
+    const scaled = scaleCameraTimelineDuration(source, 3);
+    expect(scaled.map((frame) => frame.time)).toEqual([0, 1, 3]);
+    expect(scaled[0]).toEqual(source[0]);
+    expect(scaled[1]).toEqual({ ...source[1], time: 1 });
+    expect(scaled[2]).toEqual({ ...source[2], time: 3 });
+    expect(scaled[1]!.curve).not.toBe(source[1]!.curve);
+    expect(source[1]!.time).toBe(2);
+    expect(cameraTimelineDuration(scaled)).toBe(3);
+    expect(sampleCameraTimeline(scaled, 1.5).position[0]).toBeCloseTo(
+      sampleCameraTimeline(source, 3).position[0],
+      6,
+    );
+  });
+
+  it("rejects invalid durations, single-keyframe timelines and zero-duration timelines", () => {
+    expect(() => scaleCameraTimelineDuration(baseFrames, 0)).toThrow(/duration/);
+    expect(() => scaleCameraTimelineDuration(baseFrames, -2)).toThrow(/duration/);
+    expect(() => scaleCameraTimelineDuration(baseFrames, Number.NaN)).toThrow(/duration/);
+    expect(() => scaleCameraTimelineDuration(baseFrames, 3601)).toThrow(/duration/);
+    expect(() => scaleCameraTimelineDuration([{ time: 0, position: [0, 0, 10], target: [0, 0, 0] }], 3)).toThrow(/at least two keyframes/);
+    expect(() => scaleCameraTimelineDuration([
+      { time: 1, position: [0, 0, 10], target: [0, 0, 0] },
+      { time: 1.0001, position: [1, 0, 10], target: [0, 0, 0] },
+    ], 1)).not.toThrow();
+    expect(() => scaleCameraTimelineDuration([
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0] },
+      { time: 0, position: [1, 0, 10], target: [0, 0, 0] },
+    ], 3)).toThrow(/strictly increasing/);
   });
 });
 

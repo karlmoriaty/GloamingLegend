@@ -196,6 +196,32 @@ export function cameraTimelineDuration(keyframes: readonly CameraKeyframe[]): nu
   return normalized[normalized.length - 1]!.time;
 }
 
+/** Proportionally rescales all keyframe times to a new total duration while preserving poses, easing and curves. */
+export function scaleCameraTimelineDuration(
+  keyframes: readonly CameraKeyframe[],
+  duration: number,
+): CameraKeyframe[] {
+  const normalized = normalizeKeyframes(keyframes);
+  if (normalized.length < 2) {
+    throw new Error("Scaling a camera timeline duration needs at least two keyframes.");
+  }
+  if (!isFiniteNumber(duration) || duration <= 0 || duration > 3600) {
+    throw new Error("Camera timeline duration must be a finite number in (0, 3600].");
+  }
+  const current = normalized[normalized.length - 1]!.time;
+  if (!(current > 0)) {
+    throw new Error("Cannot scale a zero-duration camera timeline.");
+  }
+  const ratio = duration / current;
+  return normalized.map((frame, index) => ({
+    ...frame,
+    position: [frame.position[0], frame.position[1], frame.position[2]],
+    target: [frame.target[0], frame.target[1], frame.target[2]],
+    ...(frame.curve !== undefined ? { curve: [...frame.curve] as CameraCubicBezier } : {}),
+    time: index === normalized.length - 1 ? duration : frame.time * ratio,
+  }));
+}
+
 /**
  * Samples a camera pose at an absolute timeline time. Times outside the timeline are clamped to
  * the first/last keyframe. `hold` keeps the departing keyframe pose until the next keyframe time.

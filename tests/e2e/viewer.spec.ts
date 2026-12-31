@@ -997,6 +997,56 @@ test("edits camera keyframe field of view from the Director key pose controls", 
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("rescales the camera timeline duration from the Director controls", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const durationInput = page.getByTestId("timeline-duration-input");
+  await expect(durationInput).toHaveValue("6");
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("6.00s");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+
+  await durationInput.fill("3");
+  await page.getByTestId("timeline-apply-duration").click();
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("3.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("DURATION → 3.00s");
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "1.50");
+  await expect(page.getByTestId("timeline-key-2")).toHaveAttribute("data-time", "3.00");
+
+  const zipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const zipPath = await (await zipPromise).path();
+  expect(zipPath).toBeTruthy();
+  const zipText = readFileSync(zipPath as string).toString("latin1");
+  expect(zipText).toContain('"duration":3,');
+  expect(zipText).toContain('"fps":1.667');
+  expect(zipText).toContain('"keyframes":[{"time":0,');
+  expect(zipText).toContain('"time":1.5,');
+  expect(zipText).toContain('"time":3,');
+  await expect(page.getByTestId("sequence-note")).toContainText("SAVED 6 FRAMES");
+
+  await durationInput.fill("0");
+  await page.getByTestId("timeline-apply-duration").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("DURATION FAILED");
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("3.00s");
+  await page.getByTestId("timeline-preset").selectOption("dolly-in");
+  await expect(durationInput).toHaveValue("6");
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("6.00s");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {

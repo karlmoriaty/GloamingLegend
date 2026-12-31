@@ -32,6 +32,7 @@ import {
   removeCameraKeyframes,
   resolveKeyAction,
   resolveWalkPosition,
+  scaleCameraTimelineDuration,
   serializeCameraTimeline,
   serializeCubeLut,
   setCameraKeyframeEasing,
@@ -333,6 +334,7 @@ export function App() {
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
+  const [timelineDurationInput, setTimelineDurationInput] = useState(String(TIMELINE_DURATION_SECONDS));
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
   const [timelineKeyCount, setTimelineKeyCount] = useState(TIMELINE_KEYFRAMES);
   const [timelineMarks, setTimelineMarks] = useState<Array<{ time: number; easing: CameraEasing }>>([]);
@@ -358,6 +360,10 @@ export function App() {
   } | null>(null);
   const timelinePathRef = useRef<TimelinePathHandle | null>(null);
   const selectedKeyTimesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    setTimelineDurationInput(String(Number(timelineDuration.toFixed(2))));
+  }, [timelineDuration]);
   selectedKeyTimesRef.current = selectedKeyTimes;
   const isKeySelected = (time: number) => selectedKeyTimes.some((selected) => Math.abs(selected - time) <= 0.02);
   const syncTimelinePathWindow = () => {
@@ -1211,6 +1217,36 @@ export function App() {
     if (!timeline) return;
     applyTimelineSample(timeline.seek(time));
     setTimelineTime(timeline.time);
+  };
+  const applyTimelineDuration = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const targetDuration = Number(timelineDurationInput);
+    let frames;
+    try {
+      frames = scaleCameraTimelineDuration(timeline.keyframes, targetDuration);
+    } catch {
+      setTimelineNote("DURATION FAILED");
+      return;
+    }
+    const previousDuration = timeline.duration;
+    const ratio = previousDuration > 0 ? targetDuration / previousDuration : 1;
+    const cursor = Math.max(0, Math.min(timeline.time * ratio, targetDuration));
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes((previous) => previous
+      .map((time) => Math.min(targetDuration, time * ratio))
+      .sort((left, right) => left - right));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setNewKeyTime(nextTimeline.time.toFixed(2));
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`DURATION → ${nextTimeline.duration.toFixed(2)}s`);
   };
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
@@ -2712,6 +2748,24 @@ export function App() {
             </button>
             <button type="button" className="tool-button" data-testid="timeline-stop" disabled={!ready} onClick={stopTimeline}>STOP</button>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
+          </div>
+          <div className="director-transport">
+            <label className="mono" htmlFor="timeline-duration-input">DURATION</label>
+            <input
+              id="timeline-duration-input"
+              className="select"
+              data-testid="timeline-duration-input"
+              type="number"
+              min={0.5}
+              max={3600}
+              step={0.5}
+              value={timelineDurationInput}
+              disabled={!ready}
+              onChange={(event) => setTimelineDurationInput(event.target.value)}
+              aria-label="Camera move duration in seconds"
+            />
+            <button type="button" className="tool-button" data-testid="timeline-apply-duration" disabled={!ready} onClick={applyTimelineDuration}>APPLY DURATION</button>
+            <span className="tool-readout" data-testid="timeline-duration-readout">{timelineDuration.toFixed(2)}s</span>
           </div>
           <div className="director-transport">
             <button
