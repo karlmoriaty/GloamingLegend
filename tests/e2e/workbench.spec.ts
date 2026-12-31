@@ -149,4 +149,45 @@ test.describe("workbench interaction checklist (demo host)", () => {
     await expect(page.getByTestId("snapshot-view")).toBeVisible();
     await expect(page.getByTestId("snapshot-empty")).toBeVisible();
   });
+
+  test("edits physics joints with the graphical form", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("status-host")).toContainText("演示宿主");
+
+    await expect(page.getByTestId("world-physics-joint-add-distance")).toHaveCount(0);
+    await page.getByTestId("world-physics-enabled").check();
+    await expect(page.getByTestId("world-physics-joints-empty")).toBeVisible();
+
+    await page.getByTestId("world-physics-joint-add-sixdof").click();
+    await expect(page.getByTestId("world-physics-joints-dirty")).toBeVisible();
+    await expect(page.getByTestId("world-physics-joint-0-axis-0")).toHaveCount(0);
+    await page.getByTestId("world-physics-joint-0-id").fill("arm");
+    await page.getByTestId("world-physics-joint-0-bodyA").selectOption("floor");
+    await page.getByTestId("world-physics-joint-0-bodyB").selectOption("table");
+    await page.getByTestId("world-physics-joint-0-pointB-0").fill("0.2");
+    await page.getByTestId("world-physics-joint-0-spring").check();
+    await page.getByTestId("world-physics-joint-0-spring-frequency").fill("abc");
+    await page.getByTestId("world-physics-joints-apply").click();
+    await expect(page.getByTestId("world-physics-joints-error")).toContainText("非法数字");
+
+    await page.getByTestId("world-physics-joint-0-spring-frequency").fill("2");
+    await page.getByTestId("world-physics-joint-0-spring-damping").fill("0.1");
+    await expect(page.getByTestId("world-physics-joint-0-linear-limits-0-min")).toBeDisabled();
+    await page.getByTestId("world-physics-joint-0-linear-limits-0-mode").selectOption("limited");
+    await page.getByTestId("world-physics-joint-0-linear-limits-0-min").fill("-1");
+    await page.getByTestId("world-physics-joint-0-linear-limits-0-max").fill("1");
+    await page.getByTestId("world-physics-joints-apply").click();
+    await expect(page.getByTestId("world-physics-joints-error")).toHaveCount(0);
+    await expect(page.getByTestId("world-physics-joints-dirty")).toHaveCount(0);
+
+    await page.getByTestId("world-physics-joint-0-id").fill("arm-edited");
+    await expect(page.getByTestId("world-physics-joints-dirty")).toBeVisible();
+    await page.getByTestId("world-physics-joints-reset").click();
+    await expect(page.getByTestId("world-physics-joint-0-id")).toHaveValue("arm");
+    await expect(page.getByTestId("world-physics-joints-dirty")).toHaveCount(0);
+
+    await page.getByTestId("world-physics-joint-add-distance").click();
+    await page.getByTestId("world-physics-joint-0-delete").click();
+    await expect(page.getByTestId("world-physics-joint-0-id")).toHaveValue("joint-2");
+  });
 });
