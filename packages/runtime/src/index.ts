@@ -1296,6 +1296,502 @@ export function readSceneAssets(source: THREE.Object3D): SceneAssetRegistryEntry
   return result;
 }
 
+export type ScenePhysicsMotion = "static" | "dynamic" | "kinematic";
+
+/** Per-node `physicsBody` extras exported into GLB `gloamingLegend.physicsBody`. */
+export interface ScenePhysicsBodySettings {
+  motion: ScenePhysicsMotion;
+  friction: number;
+  restitution: number;
+  linearDamping: number;
+  angularDamping: number;
+  collisionLayer: number;
+  trigger: boolean;
+  shape?: ScenePhysicsShape;
+  params?: number[];
+}
+
+export type ScenePhysicsShape = "box" | "sphere" | "plane";
+
+export type ScenePhysicsJointKind = "distance" | "point" | "hinge" | "slider" | "sixdof";
+export type ScenePhysicsAxisMode = "fixed" | "free" | "limited";
+
+export interface ScenePhysicsAxisLimit {
+  mode: ScenePhysicsAxisMode;
+  min?: number;
+  max?: number;
+}
+
+/** Scene joint metadata mirrored from canonical JSON in GLB scene extras. */
+export interface ScenePhysicsJointSettings {
+  id: string;
+  kind: ScenePhysicsJointKind;
+  bodyA: string;
+  bodyB: string;
+  pointA: [number, number, number];
+  pointB: [number, number, number];
+  axis?: [number, number, number];
+  min?: number;
+  max?: number;
+  springFrequency?: number;
+  springDamping?: number;
+  axisX?: [number, number, number];
+  axisY?: [number, number, number];
+  axisX2?: [number, number, number];
+  axisY2?: [number, number, number];
+  linearLimits?: ScenePhysicsAxisLimit[];
+  angularLimits?: ScenePhysicsAxisLimit[];
+}
+
+export interface ScenePhysicsSolverSettings {
+  velocitySteps: number;
+  positionSteps: number;
+  baumgarte: number;
+  speculativeContactDistance: number;
+  penetrationSlop: number;
+  minVelocityForRestitution: number;
+  timeBeforeSleep: number;
+  pointVelocitySleepThreshold: number;
+}
+
+/** Scene-level `physics` extras exported into GLB `gloamingLegend.physics`. */
+export interface ScenePhysicsSettings {
+  gravity: [number, number, number];
+  fixedDeltaSeconds: number;
+  collisionMatrix?: number[];
+  solver?: ScenePhysicsSolverSettings;
+  joints: ScenePhysicsJointSettings[];
+}
+
+const DEFAULT_PHYSICS_GRAVITY: [number, number, number] = [0, -9.81, 0];
+const DEFAULT_PHYSICS_FIXED_DELTA = 1 / 60;
+const DEFAULT_PHYSICS_SOLVER: ScenePhysicsSolverSettings = {
+  velocitySteps: 10,
+  positionSteps: 2,
+  baumgarte: 0.2,
+  speculativeContactDistance: 0.02,
+  penetrationSlop: 0.02,
+  minVelocityForRestitution: 1,
+  timeBeforeSleep: 0.5,
+  pointVelocitySleepThreshold: 0.03,
+};
+
+function readFiniteTuple3(value: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined;
+  if (!value.every((item) => typeof item === "number" && Number.isFinite(item))) return undefined;
+  return [value[0] as number, value[1] as number, value[2] as number];
+}
+
+function readPhysicsAxisLimit(value: unknown): ScenePhysicsAxisLimit | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.mode !== "fixed" && value.mode !== "free" && value.mode !== "limited") return undefined;
+  const limit: ScenePhysicsAxisLimit = { mode: value.mode };
+  if (typeof value.min === "number" && Number.isFinite(value.min)) limit.min = value.min;
+  if (typeof value.max === "number" && Number.isFinite(value.max)) limit.max = value.max;
+  return limit;
+}
+
+function readPhysicsAxisLimits(value: unknown): ScenePhysicsAxisLimit[] | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined;
+  const limits: ScenePhysicsAxisLimit[] = [];
+  for (const item of value) {
+    const limit = readPhysicsAxisLimit(item);
+    if (!limit) return undefined;
+    limits.push(limit);
+  }
+  return limits;
+}
+
+function readPhysicsJoint(value: unknown): ScenePhysicsJointSettings | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, kind, bodyA, bodyB } = value;
+  if (typeof id !== "string" || id.length === 0) return undefined;
+  if (kind !== "distance" && kind !== "point" && kind !== "hinge" && kind !== "slider" && kind !== "sixdof") return undefined;
+  if (typeof bodyA !== "string" || bodyA.length === 0 || typeof bodyB !== "string" || bodyB.length === 0) return undefined;
+  const pointA = readFiniteTuple3(value.pointA);
+  const pointB = readFiniteTuple3(value.pointB);
+  if (!pointA || !pointB) return undefined;
+  const joint: ScenePhysicsJointSettings = { id, kind, bodyA, bodyB, pointA, pointB };
+  const axis = readFiniteTuple3(value.axis);
+  if (axis) joint.axis = axis;
+  if (typeof value.min === "number" && Number.isFinite(value.min)) joint.min = value.min;
+  if (typeof value.max === "number" && Number.isFinite(value.max)) joint.max = value.max;
+  if (typeof value.springFrequency === "number" && Number.isFinite(value.springFrequency)) joint.springFrequency = value.springFrequency;
+  if (typeof value.springDamping === "number" && Number.isFinite(value.springDamping)) joint.springDamping = value.springDamping;
+  if (kind === "sixdof") {
+    const axisX = readFiniteTuple3(value.axisX);
+    const axisY = readFiniteTuple3(value.axisY);
+    const axisX2 = readFiniteTuple3(value.axisX2);
+    const axisY2 = readFiniteTuple3(value.axisY2);
+    const linearLimits = readPhysicsAxisLimits(value.linearLimits);
+    const angularLimits = readPhysicsAxisLimits(value.angularLimits);
+    if (!axisX || !axisY || !axisX2 || !axisY2 || !linearLimits || !angularLimits) return undefined;
+    joint.axisX = axisX;
+    joint.axisY = axisY;
+    joint.axisX2 = axisX2;
+    joint.axisY2 = axisY2;
+    joint.linearLimits = linearLimits;
+    joint.angularLimits = angularLimits;
+  }
+  return joint;
+}
+
+function readPhysicsCollisionMatrix(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length !== 32) return undefined;
+  const matrix: number[] = [];
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isInteger(item) || item < 0 || item > 0xffffffff) return undefined;
+    matrix.push(item);
+  }
+  for (let layerA = 0; layerA < 32; layerA += 1) {
+    for (let layerB = 0; layerB < 32; layerB += 1) {
+      const bitAB = (matrix[layerA]! >>> layerB) & 1;
+      const bitBA = (matrix[layerB]! >>> layerA) & 1;
+      if (bitAB !== bitBA) return undefined;
+    }
+  }
+  return matrix;
+}
+
+function readPhysicsSolver(value: unknown): ScenePhysicsSolverSettings | undefined {
+  if (!isRecord(value)) return undefined;
+  const solver = { ...DEFAULT_PHYSICS_SOLVER };
+  const readInteger = (key: keyof ScenePhysicsSolverSettings, min: number, max: number) => {
+    const raw = value[key];
+    if (typeof raw === "number" && Number.isInteger(raw) && raw >= min && raw <= max) solver[key] = raw;
+  };
+  const readReal = (key: keyof ScenePhysicsSolverSettings, min: number, max: number) => {
+    const raw = value[key];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= min && raw <= max) solver[key] = raw;
+  };
+  readInteger("velocitySteps", 1, 64);
+  readInteger("positionSteps", 0, 32);
+  readReal("baumgarte", 0, 1);
+  readReal("speculativeContactDistance", 0, 1);
+  readReal("penetrationSlop", 0, 1);
+  readReal("minVelocityForRestitution", 0, 100);
+  readReal("timeBeforeSleep", 0, 60);
+  readReal("pointVelocitySleepThreshold", 0, 10);
+  return solver;
+}
+
+/**
+ * Reads scene-level `physics` metadata from GLB extras (`gloamingLegend.physics`), searching nested scene roots.
+ * Returns null when absent; malformed optional fields fall back to schema defaults or are omitted.
+ */
+export function readScenePhysicsSettings(source: THREE.Object3D): ScenePhysicsSettings | null {
+  let rawPhysics: Record<string, unknown> | null = null;
+  source.traverse((object) => {
+    if (rawPhysics) return;
+    const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+    if (isRecord(raw) && isRecord(raw.physics)) rawPhysics = raw.physics;
+  });
+  if (!rawPhysics) return null;
+  const physics = rawPhysics as Record<string, unknown>;
+  const gravity = readFiniteTuple3(physics.gravity) ?? [...DEFAULT_PHYSICS_GRAVITY] as [number, number, number];
+  const fixedRaw = physics.fixedDeltaSeconds;
+  const fixedDeltaSeconds =
+    typeof fixedRaw === "number" && Number.isFinite(fixedRaw) && fixedRaw >= 0.001 && fixedRaw <= 0.25
+      ? fixedRaw
+      : DEFAULT_PHYSICS_FIXED_DELTA;
+  const result: ScenePhysicsSettings = { gravity, fixedDeltaSeconds, joints: [] };
+  const collisionMatrix = readPhysicsCollisionMatrix(physics.collisionMatrix);
+  if (collisionMatrix) result.collisionMatrix = collisionMatrix;
+  const solver = readPhysicsSolver(physics.solver);
+  if (solver) result.solver = solver;
+  if (Array.isArray(physics.joints)) {
+    for (const item of physics.joints) {
+      const joint = readPhysicsJoint(item);
+      if (joint) result.joints.push(joint);
+    }
+  }
+  return result;
+}
+
+/** Reads a node's `physicsBody` extras (`gloamingLegend.physicsBody`); returns null when absent. */
+export function readPhysicsBody(object: THREE.Object3D): ScenePhysicsBodySettings | null {
+  const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+  if (!isRecord(raw) || !isRecord(raw.physicsBody)) return null;
+  const body = raw.physicsBody;
+  const motion: ScenePhysicsMotion =
+    body.motion === "dynamic" || body.motion === "kinematic" ? body.motion : "static";
+  const friction =
+    typeof body.friction === "number" && Number.isFinite(body.friction) && body.friction >= 0 ? body.friction : 0.5;
+  const restitution =
+    typeof body.restitution === "number" && Number.isFinite(body.restitution) && body.restitution >= 0 && body.restitution <= 1
+      ? body.restitution
+      : 0;
+  const linearDamping =
+    typeof body.linearDamping === "number" && Number.isFinite(body.linearDamping) && body.linearDamping >= 0 && body.linearDamping <= 100
+      ? body.linearDamping
+      : 0.05;
+  const angularDamping =
+    typeof body.angularDamping === "number" && Number.isFinite(body.angularDamping) && body.angularDamping >= 0 && body.angularDamping <= 100
+      ? body.angularDamping
+      : 0.05;
+  const collisionLayer =
+    typeof body.collisionLayer === "number" && Number.isInteger(body.collisionLayer) && body.collisionLayer >= 0 && body.collisionLayer <= 31
+      ? body.collisionLayer
+      : 0;
+  const result: ScenePhysicsBodySettings = {
+    motion,
+    friction,
+    restitution,
+    linearDamping,
+    angularDamping,
+    collisionLayer,
+    trigger: body.trigger === true,
+  };
+  const shape = body.shape;
+  if (shape === "box" || shape === "sphere" || shape === "plane") {
+    const expected = shape === "box" ? 3 : shape === "sphere" ? 1 : 0;
+    const params = Array.isArray(body.params) ? body.params : null;
+    if (
+      params !== null &&
+      params.length === expected &&
+      params.every((value) => typeof value === "number" && Number.isFinite(value) && value > 0)
+    ) {
+      result.shape = shape;
+      result.params = [...params];
+    }
+  }
+  return result;
+}
+
+export interface ScenePhysicsVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface ScenePhysicsQuat {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+export interface ScenePhysicsAssemblyBody {
+  nodeId: string;
+  shape: ScenePhysicsShape;
+  motion: ScenePhysicsMotion;
+  params: number[];
+  position: ScenePhysicsVec3;
+  rotation: ScenePhysicsQuat;
+  friction: number;
+  restitution: number;
+  linearDamping: number;
+  angularDamping: number;
+  collisionLayer: number;
+  trigger: boolean;
+}
+
+export type ScenePhysicsJointCommandKind =
+  | "addDistanceConstraint"
+  | "addPointConstraint"
+  | "addHingeConstraint"
+  | "addSliderConstraint"
+  | "addSixDofConstraint";
+
+export interface ScenePhysicsJointCommand {
+  step: number;
+  kind: ScenePhysicsJointCommandKind;
+  body: number;
+  bodyB: number;
+  value: ScenePhysicsVec3;
+  pointB: ScenePhysicsVec3;
+  axis?: ScenePhysicsVec3;
+  limitMin?: number;
+  limitMax?: number;
+  minDistance?: number;
+  maxDistance?: number;
+  springFrequency?: number;
+  springDamping?: number;
+  axisX?: ScenePhysicsVec3;
+  axisY?: ScenePhysicsVec3;
+  axisX2?: ScenePhysicsVec3;
+  axisY2?: ScenePhysicsVec3;
+  linearLimits?: ScenePhysicsAxisLimit[];
+  angularLimits?: ScenePhysicsAxisLimit[];
+}
+
+/** Scene physics metadata assembled into a Jolt WASM world definition plus initial joint commands. */
+export interface ScenePhysicsWorldDefinition {
+  fixedDeltaSeconds: number;
+  gravity: ScenePhysicsVec3;
+  collisionMatrix?: number[];
+  solver?: ScenePhysicsSolverSettings;
+  bodies: ScenePhysicsAssemblyBody[];
+  commands: ScenePhysicsJointCommand[];
+  bodyIndexByNodeId: Record<string, number>;
+}
+
+function toScenePhysicsVec3(tuple: readonly number[]): ScenePhysicsVec3 {
+  return { x: tuple[0]!, y: tuple[1]!, z: tuple[2]! };
+}
+
+function readSceneNodeId(object: THREE.Object3D): string | null {
+  const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+  if (isRecord(raw) && typeof raw.id === "string" && raw.id.length > 0) return raw.id;
+  return object.name.length > 0 ? object.name : null;
+}
+
+function appendJointSpring(command: ScenePhysicsJointCommand, joint: ScenePhysicsJointSettings): void {
+  const frequency = joint.springFrequency;
+  const damping = joint.springDamping;
+  if ((frequency === undefined) !== (damping === undefined)) {
+    throw new Error(`Physics joint '${joint.id}' spring requires both springFrequency and springDamping.`);
+  }
+  if (frequency !== undefined && damping !== undefined) {
+    command.springFrequency = frequency;
+    command.springDamping = damping;
+  }
+}
+
+function rejectJointSpring(joint: ScenePhysicsJointSettings): void {
+  if (joint.springFrequency !== undefined || joint.springDamping !== undefined) {
+    throw new Error(`Physics joint '${joint.id}' of kind '${joint.kind}' does not accept spring parameters.`);
+  }
+}
+
+/**
+ * Builds a physics world definition from GLB scene/node extras (`physics` and `physicsBody`).
+ * Node world transforms become body transforms; box/sphere/plane collider shapes come from exported `shape`/`params`.
+ * Throws for invalid physics metadata; returns an empty body list when no node has a usable collider.
+ */
+export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorldDefinition {
+  const settings = readScenePhysicsSettings(source);
+  const world: ScenePhysicsWorldDefinition = {
+    fixedDeltaSeconds: settings?.fixedDeltaSeconds ?? DEFAULT_PHYSICS_FIXED_DELTA,
+    gravity: toScenePhysicsVec3(settings?.gravity ?? DEFAULT_PHYSICS_GRAVITY),
+    bodies: [],
+    commands: [],
+    bodyIndexByNodeId: {},
+  };
+  if (settings?.collisionMatrix) world.collisionMatrix = settings.collisionMatrix;
+  if (settings?.solver) world.solver = settings.solver;
+
+  source.updateMatrixWorld(true);
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  source.traverse((object) => {
+    const body = readPhysicsBody(object);
+    if (!body || !body.shape || !body.params) return;
+    const nodeId = readSceneNodeId(object);
+    if (!nodeId) throw new Error("Physics body node is missing gloamingLegend.id.");
+    if (Object.prototype.hasOwnProperty.call(world.bodyIndexByNodeId, nodeId)) {
+      throw new Error(`Duplicate physics body node id '${nodeId}'.`);
+    }
+    if (body.shape === "plane" && (body.motion !== "static" || body.trigger)) {
+      throw new Error(`Plane physics body '${nodeId}' must be static and non-trigger.`);
+    }
+    object.matrixWorld.decompose(position, quaternion, scale);
+    const index = world.bodies.length;
+    world.bodyIndexByNodeId[nodeId] = index;
+    world.bodies.push({
+      nodeId,
+      shape: body.shape,
+      motion: body.motion,
+      params: [...body.params],
+      position: { x: position.x, y: position.y, z: position.z },
+      rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+      friction: body.friction,
+      restitution: body.restitution,
+      linearDamping: body.linearDamping,
+      angularDamping: body.angularDamping,
+      collisionLayer: body.collisionLayer,
+      trigger: body.trigger,
+    });
+  });
+
+  if (settings) {
+    for (const joint of settings.joints) {
+      const bodyA = world.bodyIndexByNodeId[joint.bodyA];
+      const bodyB = world.bodyIndexByNodeId[joint.bodyB];
+      if (bodyA === undefined || bodyB === undefined) {
+        throw new Error(`Physics joint '${joint.id}' references a node without a physics body.`);
+      }
+      const base = {
+        step: 0,
+        body: bodyA,
+        bodyB,
+        value: toScenePhysicsVec3(joint.pointA),
+        pointB: toScenePhysicsVec3(joint.pointB),
+      };
+      switch (joint.kind) {
+        case "distance": {
+          if (joint.min === undefined || joint.max === undefined) {
+            throw new Error(`Distance joint '${joint.id}' requires min and max.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: "addDistanceConstraint",
+            minDistance: joint.min,
+            maxDistance: joint.max,
+          };
+          appendJointSpring(command, joint);
+          world.commands.push(command);
+          break;
+        }
+        case "point":
+          rejectJointSpring(joint);
+          world.commands.push({ ...base, kind: "addPointConstraint" });
+          break;
+        case "hinge":
+        case "slider": {
+          rejectJointSpring(joint);
+          const axis = joint.axis;
+          if (!axis) throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' requires an axis.`);
+          if (axis[0] === 0 && axis[1] === 0 && axis[2] === 0) {
+            throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' axis must be non-zero.`);
+          }
+          if ((joint.min === undefined) !== (joint.max === undefined)) {
+            throw new Error(`${joint.kind === "hinge" ? "Hinge" : "Slider"} joint '${joint.id}' min and max must be provided together.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: joint.kind === "hinge" ? "addHingeConstraint" : "addSliderConstraint",
+            axis: toScenePhysicsVec3(axis),
+          };
+          if (joint.min !== undefined && joint.max !== undefined) {
+            command.limitMin = joint.min;
+            command.limitMax = joint.max;
+          }
+          world.commands.push(command);
+          break;
+        }
+        case "sixdof": {
+          if (
+            !joint.axisX ||
+            !joint.axisY ||
+            !joint.axisX2 ||
+            !joint.axisY2 ||
+            !joint.linearLimits ||
+            !joint.angularLimits
+          ) {
+            throw new Error(`Sixdof joint '${joint.id}' requires axes and axis limits.`);
+          }
+          const command: ScenePhysicsJointCommand = {
+            ...base,
+            kind: "addSixDofConstraint",
+            axisX: toScenePhysicsVec3(joint.axisX),
+            axisY: toScenePhysicsVec3(joint.axisY),
+            axisX2: toScenePhysicsVec3(joint.axisX2),
+            axisY2: toScenePhysicsVec3(joint.axisY2),
+            linearLimits: joint.linearLimits.map((limit) => ({ ...limit })),
+            angularLimits: joint.angularLimits.map((limit) => ({ ...limit })),
+          };
+          appendJointSpring(command, joint);
+          world.commands.push(command);
+          break;
+        }
+      }
+    }
+  }
+  return world;
+}
+
 export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":

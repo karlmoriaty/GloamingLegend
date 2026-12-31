@@ -263,7 +263,88 @@ public static class GltfExporter
             }
             legend["assets"] = assets;
         }
+        if (scene.Physics is { } physics)
+        {
+            legend["physics"] = CreatePhysicsExtras(physics);
+        }
         return new JsonObject { ["gloamingLegend"] = legend };
+    }
+
+    private static JsonObject CreatePhysicsExtras(PhysicsSettings physics)
+    {
+        var extras = new JsonObject
+        {
+            ["gravity"] = NumberArray(physics.Gravity),
+            ["fixedDeltaSeconds"] = physics.FixedDeltaSeconds,
+        };
+        if (physics.CollisionMatrix is { } collisionMatrix)
+        {
+            extras["collisionMatrix"] = new JsonArray(collisionMatrix
+                .Select(static mask => (JsonNode)JsonValue.Create(mask)).ToArray());
+        }
+        if (physics.Solver is { } solver)
+        {
+            extras["solver"] = new JsonObject
+            {
+                ["velocitySteps"] = solver.VelocitySteps,
+                ["positionSteps"] = solver.PositionSteps,
+                ["baumgarte"] = solver.Baumgarte,
+                ["speculativeContactDistance"] = solver.SpeculativeContactDistance,
+                ["penetrationSlop"] = solver.PenetrationSlop,
+                ["minVelocityForRestitution"] = solver.MinVelocityForRestitution,
+                ["timeBeforeSleep"] = solver.TimeBeforeSleep,
+                ["pointVelocitySleepThreshold"] = solver.PointVelocitySleepThreshold,
+            };
+        }
+        if (physics.Joints.Count > 0)
+        {
+            var joints = new JsonArray();
+            foreach (var joint in physics.Joints.OrderBy(static item => item.Id, StringComparer.Ordinal))
+            {
+                var entry = new JsonObject
+                {
+                    ["id"] = joint.Id,
+                    ["kind"] = joint.Kind.ToString().ToLowerInvariant(),
+                    ["bodyA"] = joint.BodyA,
+                    ["bodyB"] = joint.BodyB,
+                    ["pointA"] = NumberArray(joint.PointA),
+                    ["pointB"] = NumberArray(joint.PointB),
+                };
+                if (joint.Axis is { } axis) entry["axis"] = NumberArray(axis);
+                if (joint.Min is { } min) entry["min"] = min;
+                if (joint.Max is { } max) entry["max"] = max;
+                if (joint.SpringFrequency is { } springFrequency) entry["springFrequency"] = springFrequency;
+                if (joint.SpringDamping is { } springDamping) entry["springDamping"] = springDamping;
+                if (joint.Kind == PhysicsJointKind.SixDof)
+                {
+                    double[] axisX = joint.AxisX is null ? [1, 0, 0] : [.. joint.AxisX];
+                    double[] axisY = joint.AxisY is null ? [0, 1, 0] : [.. joint.AxisY];
+                    entry["axisX"] = NumberArray(axisX);
+                    entry["axisY"] = NumberArray(axisY);
+                    entry["axisX2"] = NumberArray(joint.AxisX2 ?? axisX);
+                    entry["axisY2"] = NumberArray(joint.AxisY2 ?? axisY);
+                    entry["linearLimits"] = CreateAxisLimitsExtras(joint.LinearLimits);
+                    entry["angularLimits"] = CreateAxisLimitsExtras(joint.AngularLimits);
+                }
+                joints.Add((JsonNode)entry);
+            }
+            extras["joints"] = joints;
+        }
+        return extras;
+    }
+
+    private static JsonArray CreateAxisLimitsExtras(IReadOnlyList<PhysicsAxisLimit>? limits)
+    {
+        var array = new JsonArray();
+        if (limits is null) return array;
+        foreach (var limit in limits)
+        {
+            var entry = new JsonObject { ["mode"] = limit.Mode.ToString().ToLowerInvariant() };
+            if (limit.Min is { } min) entry["min"] = min;
+            if (limit.Max is { } max) entry["max"] = max;
+            array.Add((JsonNode)entry);
+        }
+        return array;
     }
 
     private static JsonObject CreateEnvironmentExtras(EnvironmentSettings environment)
@@ -368,18 +449,52 @@ public static class GltfExporter
             slots.Add((JsonNode)entry);
         }
 
+        var legend = new JsonObject
+        {
+            ["id"] = node.Id,
+            ["parentId"] = node.ParentId,
+            ["tags"] = new JsonArray(node.Tags.OrderBy(static item => item, StringComparer.Ordinal)
+                .Select(static item => (JsonNode)item).ToArray()),
+            ["opaque"] = node.Opaque,
+            ["anchors"] = anchors,
+            ["slots"] = slots,
+        };
+        if (node.PhysicsBody is { } physicsBody)
+        {
+            var body = new JsonObject
+            {
+                ["motion"] = physicsBody.Motion.ToString().ToLowerInvariant(),
+            };
+            if (physicsBody.Friction != 0.5) body["friction"] = physicsBody.Friction;
+            if (physicsBody.Restitution != 0) body["restitution"] = physicsBody.Restitution;
+            if (physicsBody.LinearDamping != 0.05) body["linearDamping"] = physicsBody.LinearDamping;
+            if (physicsBody.AngularDamping != 0.05) body["angularDamping"] = physicsBody.AngularDamping;
+            if (physicsBody.CollisionLayer != 0) body["collisionLayer"] = physicsBody.CollisionLayer;
+            if (physicsBody.Trigger) body["trigger"] = true;
+            if (node.Geometry is { } geometry)
+            {
+                switch (geometry.Kind)
+                {
+                    case GeometryKind.Box when geometry.Size is { Count: 3 } size:
+                        body["shape"] = "box";
+                        body["params"] = NumberArray([size[0] / 2, size[1] / 2, size[2] / 2]);
+                        break;
+                    case GeometryKind.Sphere when geometry.Radius is { } radius:
+                        body["shape"] = "sphere";
+                        body["params"] = NumberArray([radius]);
+                        break;
+                    case GeometryKind.Plane:
+                        body["shape"] = "plane";
+                        body["params"] = new JsonArray();
+                        break;
+                }
+            }
+            legend["physicsBody"] = body;
+        }
+
         return new JsonObject
         {
-            ["gloamingLegend"] = new JsonObject
-            {
-                ["id"] = node.Id,
-                ["parentId"] = node.ParentId,
-                ["tags"] = new JsonArray(node.Tags.OrderBy(static item => item, StringComparer.Ordinal)
-                    .Select(static item => (JsonNode)item).ToArray()),
-                ["opaque"] = node.Opaque,
-                ["anchors"] = anchors,
-                ["slots"] = slots,
-            },
+            ["gloamingLegend"] = legend,
         };
     }
 

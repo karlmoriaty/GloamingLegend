@@ -434,5 +434,190 @@ public sealed class GltfExporterTests
         Assert.Null(plain["scenes"]![0]!["extras"]!["gloamingLegend"]!["assets"]);
     }
 
+    [Fact]
+    public void PhysicsMetadataIsExportedToSceneAndNodeExtras()
+    {
+        var matrix = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        var scene = new SceneBuilder("physics", "Physics")
+            .Node("a", "A", NodeKind.Mesh, node => node
+                .Box(1, 1, 1)
+                .PhysicsBody(PhysicsMotionKind.Dynamic, friction: 0.3, restitution: 0.2, linearDamping: 0.2, angularDamping: 0.4, collisionLayer: 2))
+            .Node("b", "B", NodeKind.Mesh, node => node
+                .Box(1, 1, 1)
+                .PhysicsBody(PhysicsMotionKind.Kinematic))
+            .Node("c", "C", NodeKind.Group)
+            .Physics(physics => physics
+                .Gravity(0, -3.71, 0)
+                .FixedDeltaSeconds(0.02)
+                .CollisionMatrix(matrix)
+                .Solver(new PhysicsSolverSettings
+                {
+                    VelocitySteps = 14,
+                    PositionSteps = 4,
+                    Baumgarte = 0.3,
+                    SpeculativeContactDistance = 0.03,
+                    PenetrationSlop = 0.04,
+                    MinVelocityForRestitution = 1.5,
+                    TimeBeforeSleep = 0.8,
+                    PointVelocitySleepThreshold = 0.05,
+                })
+                .Joint(new PhysicsJointSettings
+                {
+                    Id = "rope",
+                    Kind = PhysicsJointKind.Distance,
+                    BodyA = "a",
+                    BodyB = "b",
+                    PointA = [0, 0, 0],
+                    PointB = [0, 1, 0],
+                    Min = 0.5,
+                    Max = 2,
+                    SpringFrequency = 4,
+                    SpringDamping = 0.8,
+                })
+                .Joint(new PhysicsJointSettings
+                {
+                    Id = "door",
+                    Kind = PhysicsJointKind.Hinge,
+                    BodyA = "a",
+                    BodyB = "c",
+                    PointA = [0, 0, 0],
+                    PointB = [0, 1, 0],
+                    Axis = [0, 1, 0],
+                    Min = -0.5,
+                    Max = 0.5,
+                })
+                .Joint(new PhysicsJointSettings
+                {
+                    Id = "six",
+                    Kind = PhysicsJointKind.SixDof,
+                    BodyA = "b",
+                    BodyB = "c",
+                    PointA = [0, 0, 0],
+                    PointB = [0, 0, 0],
+                    LinearLimits =
+                    [
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Limited, Min = -0.5, Max = 0.5 },
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed },
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Free },
+                    ],
+                    AngularLimits =
+                    [
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Fixed },
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Limited, Min = -0.25, Max = 0.25 },
+                        new PhysicsAxisLimit { Mode = PhysicsAxisMode.Free },
+                    ],
+                }))
+            .Build();
+
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var physics = json["scenes"]![0]!["extras"]!["gloamingLegend"]!["physics"]!;
+        AssertClose(0, physics["gravity"]![0]);
+        AssertClose(-3.71, physics["gravity"]![1]);
+        AssertClose(0, physics["gravity"]![2]);
+        AssertClose(0.02, physics["fixedDeltaSeconds"]);
+        var exportedMatrix = physics["collisionMatrix"]!.AsArray();
+        Assert.Equal(32, exportedMatrix.Count);
+        Assert.Equal(0xFFFFFFFFL, exportedMatrix[0]!.GetValue<long>());
+
+        var solver = physics["solver"]!;
+        Assert.Equal(14, solver["velocitySteps"]!.GetValue<int>());
+        Assert.Equal(4, solver["positionSteps"]!.GetValue<int>());
+        AssertClose(0.3, solver["baumgarte"]);
+        AssertClose(0.03, solver["speculativeContactDistance"]);
+        AssertClose(0.04, solver["penetrationSlop"]);
+        AssertClose(1.5, solver["minVelocityForRestitution"]);
+        AssertClose(0.8, solver["timeBeforeSleep"]);
+        AssertClose(0.05, solver["pointVelocitySleepThreshold"]);
+
+        var joints = physics["joints"]!.AsArray();
+        Assert.Equal(["door", "rope", "six"], joints.Select(item => item!["id"]!.GetValue<string>()));
+        var hinge = joints[0]!;
+        Assert.Equal("hinge", hinge["kind"]!.GetValue<string>());
+        AssertClose(0, hinge["axis"]![0]);
+        AssertClose(1, hinge["axis"]![1]);
+        AssertClose(-0.5, hinge["min"]);
+        AssertClose(0.5, hinge["max"]);
+        Assert.Null(hinge["springFrequency"]);
+
+        var rope = joints[1]!;
+        Assert.Equal("distance", rope["kind"]!.GetValue<string>());
+        AssertClose(0.5, rope["min"]);
+        AssertClose(2, rope["max"]);
+        AssertClose(4, rope["springFrequency"]);
+        AssertClose(0.8, rope["springDamping"]);
+
+        var six = joints[2]!;
+        Assert.Equal("sixdof", six["kind"]!.GetValue<string>());
+        AssertClose(1, six["axisX"]![0]);
+        AssertClose(0, six["axisX"]![1]);
+        AssertClose(1, six["axisY"]![1]);
+        AssertClose(1, six["axisX2"]![0]);
+        AssertClose(1, six["axisY2"]![1]);
+        var linearLimits = six["linearLimits"]!.AsArray();
+        Assert.Equal(["limited", "fixed", "free"], linearLimits.Select(item => item!["mode"]!.GetValue<string>()));
+        AssertClose(-0.5, linearLimits[0]!["min"]);
+        AssertClose(0.5, linearLimits[0]!["max"]);
+        Assert.Null(linearLimits[1]!["min"]);
+        var angularLimits = six["angularLimits"]!.AsArray();
+        Assert.Equal(["fixed", "limited", "free"], angularLimits.Select(item => item!["mode"]!.GetValue<string>()));
+        AssertClose(-0.25, angularLimits[1]!["min"]);
+        AssertClose(0.25, angularLimits[1]!["max"]);
+
+        var bodyA = NodeById(json, "a")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("dynamic", bodyA["motion"]!.GetValue<string>());
+        AssertClose(0.3, bodyA["friction"]);
+        AssertClose(0.2, bodyA["restitution"]);
+        AssertClose(0.2, bodyA["linearDamping"]);
+        AssertClose(0.4, bodyA["angularDamping"]);
+        Assert.Equal(2, bodyA["collisionLayer"]!.GetValue<int>());
+        Assert.Null(bodyA["trigger"]);
+
+        var bodyB = NodeById(json, "b")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("kinematic", bodyB["motion"]!.GetValue<string>());
+        Assert.Null(bodyB["friction"]);
+        Assert.Null(bodyB["restitution"]);
+        Assert.Null(bodyB["linearDamping"]);
+        Assert.Null(bodyB["angularDamping"]);
+        Assert.Null(bodyB["collisionLayer"]);
+        Assert.Null(NodeById(json, "c")["extras"]!["gloamingLegend"]!["physicsBody"]);
+
+        var (plain, _) = GlbContainer.Parse(GltfExporter.Export(SampleScene()));
+        Assert.Null(plain["scenes"]![0]!["extras"]!["gloamingLegend"]!["physics"]);
+        Assert.Null(NodeById(plain, "sofa")["extras"]!["gloamingLegend"]!["physicsBody"]);
+    }
+
+    [Fact]
+    public void PhysicsBodyExtrasIncludeDerivedColliderShape()
+    {
+        var scene = new SceneBuilder("shapes", "Shapes")
+            .Node("box", "Box", NodeKind.Mesh, node => node
+                .Box(2.0, 1.0, 0.5)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Node("sphere", "Sphere", NodeKind.Mesh, node => node
+                .Sphere(0.25, 16)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Node("ground", "Ground", NodeKind.Mesh, node => node
+                .Plane(4, 3)
+                .PhysicsBody(PhysicsMotionKind.Static))
+            .Node("group", "Group", NodeKind.Group, node => node
+                .PhysicsBody(PhysicsMotionKind.Kinematic))
+            .Build();
+
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var box = NodeById(json, "box")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("box", box["shape"]!.GetValue<string>());
+        Assert.Equal([1.0, 0.5, 0.25], box["params"]!.AsArray().Select(item => item!.GetValue<double>()).ToArray());
+        var sphere = NodeById(json, "sphere")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("sphere", sphere["shape"]!.GetValue<string>());
+        AssertClose(0.25, sphere["params"]![0]);
+        var ground = NodeById(json, "ground")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("plane", ground["shape"]!.GetValue<string>());
+        Assert.Empty(ground["params"]!.AsArray());
+        var group = NodeById(json, "group")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("kinematic", group["motion"]!.GetValue<string>());
+        Assert.Null(group["shape"]);
+        Assert.Null(group["params"]);
+    }
+
     private static JsonNode JsonValue(float value) => System.Text.Json.Nodes.JsonValue.Create((double)value)!;
 }
