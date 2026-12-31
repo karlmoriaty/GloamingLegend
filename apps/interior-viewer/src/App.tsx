@@ -96,6 +96,7 @@ interface ClipInfo {
 const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
+const PIE_CAPTURE_STEPS_PER_FRAME = 6;
 type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up" | "christmas-16x9" | "christmas-9x16";
 type TimelinePresetValue = TimelinePresetId | "custom";
 const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string; demoOnly?: boolean; aspect?: AspectOption; buttonLabel?: string }> = [
@@ -1724,6 +1725,18 @@ export function App() {
     const animationClipDuration = Math.max(0.01, clips.find((clip) => clip.id === animationClip)?.duration ?? 0.01);
     const savedAnimation = animationClip ? { time: animation.time, paused: animation.isPaused } : null;
     const animationFrames: number[] = [];
+    const pieHandle = pieRef.current;
+    const pieSnapshot = pieHandle?.snapshot();
+    const pieCapture = pieHandle && pieSnapshot?.active
+      ? {
+          handle: pieHandle,
+          mode: pieSnapshot.mode,
+          bodyCount: pieSnapshot.bodyCount,
+          wasPaused: pieSnapshot.paused,
+          frames: [] as Array<{ step: number; elapsedSeconds: number }>,
+        }
+      : null;
+    pieCapture?.handle.setPaused(true);
     try {
       const frameCount = 6;
       const entries: Array<{ name: string; data: Uint8Array }> = [];
@@ -1746,6 +1759,16 @@ export function App() {
           animation.pause();
           animation.seek(clipAt);
           animationFrames.push(Number(clipAt.toFixed(4)));
+        }
+        if (pieCapture) {
+          if (index > 0) {
+            for (let step = 0; step < PIE_CAPTURE_STEPS_PER_FRAME; step += 1) pieCapture.handle.stepOnce();
+          }
+          const snapshot = pieCapture.handle.snapshot();
+          pieCapture.frames.push({
+            step: snapshot.stepIndex,
+            elapsedSeconds: Number(snapshot.elapsedSeconds.toFixed(4)),
+          });
         }
         const dataUrl = instance.captureFrame();
         if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("capture failed");
@@ -1785,6 +1808,14 @@ export function App() {
       if (animationClip) {
         manifestPayload.animation = { clip: animationClip, frames: animationFrames };
       }
+      if (pieCapture) {
+        manifestPayload.physics = {
+          mode: pieCapture.mode,
+          bodyCount: pieCapture.bodyCount,
+          stepsPerFrame: PIE_CAPTURE_STEPS_PER_FRAME,
+          frames: pieCapture.frames,
+        };
+      }
       const manifest = new TextEncoder().encode(`${JSON.stringify(manifestPayload)}\n`);
       entries.push({ name: "sequence.json", data: manifest });
       const zip = buildStoredZip(entries);
@@ -1810,6 +1841,7 @@ export function App() {
         animation.seek(savedAnimation.time);
         if (!savedAnimation.paused) animation.resume();
       }
+      if (pieCapture) pieCapture.handle.setPaused(pieCapture.wasPaused);
       setSequenceBusy(false);
     }
   };

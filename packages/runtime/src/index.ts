@@ -151,6 +151,32 @@ export interface ExperiencePhysics {
     worldPointA: ScenePhysicsVec3,
     worldPointB: ScenePhysicsVec3,
   ): number | null;
+  /** Adds a hinge constraint around a shared world axis, optionally limited; returns id or null when inactive/unknown/same/removed. */
+  addHingeConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    axis: ScenePhysicsVec3,
+    limits?: ScenePhysicsJointLimits,
+  ): number | null;
+  /** Adds a slider constraint along a shared world axis, optionally limited; returns id or null when inactive/unknown/same/removed. */
+  addSliderConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    axis: ScenePhysicsVec3,
+    limits?: ScenePhysicsJointLimits,
+  ): number | null;
+  /** Adds a configurable six-DOF constraint; returns id or null when inactive/unknown/same/removed. */
+  addSixDofConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    options: ScenePhysicsSixDofConstraintOptions,
+  ): number | null;
   /** Removes a live constraint by id; returns false when inactive or unknown, throws on invalid ids. */
   removeConstraint(constraintId: number): boolean;
 }
@@ -1386,6 +1412,21 @@ export interface ScenePhysicsAxisLimit {
   max?: number;
 }
 
+export interface ScenePhysicsJointLimits {
+  min: number;
+  max: number;
+}
+
+export interface ScenePhysicsSixDofConstraintOptions {
+  axisX?: ScenePhysicsVec3;
+  axisY?: ScenePhysicsVec3;
+  axisX2?: ScenePhysicsVec3;
+  axisY2?: ScenePhysicsVec3;
+  linearLimits: ScenePhysicsAxisLimit[];
+  angularLimits: ScenePhysicsAxisLimit[];
+  spring?: { frequency: number; damping: number };
+}
+
 /** Scene joint metadata mirrored from canonical JSON in GLB scene extras. */
 export interface ScenePhysicsJointSettings {
   id: string;
@@ -2192,6 +2233,32 @@ export interface ScenePhysicsPlayback {
     worldPointA: ScenePhysicsVec3,
     worldPointB: ScenePhysicsVec3,
   ): number | null;
+  /** Adds a hinge constraint around a shared world axis, optionally limited; returns id or null when disposed/unknown/same/removed. */
+  addHingeConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    axis: ScenePhysicsVec3,
+    limits?: ScenePhysicsJointLimits,
+  ): number | null;
+  /** Adds a slider constraint along a shared world axis, optionally limited; returns id or null when disposed/unknown/same/removed. */
+  addSliderConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    axis: ScenePhysicsVec3,
+    limits?: ScenePhysicsJointLimits,
+  ): number | null;
+  /** Adds a configurable six-DOF constraint; returns id or null when disposed/unknown/same/removed. */
+  addSixDofConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    options: ScenePhysicsSixDofConstraintOptions,
+  ): number | null;
   /** Removes a live constraint by id; returns false when disposed or unknown, throws on invalid ids. */
   removeConstraint(constraintId: number): boolean;
   dispose(): void;
@@ -2282,6 +2349,32 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     const bodyB = bodyIndex(nodeB);
     if (bodyA === null || bodyB === null || bodyA === bodyB) return null;
     return [bodyA, bodyB];
+  };
+  const addAxisConstraint = (
+    kind: "addHingeConstraint" | "addSliderConstraint",
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    axis: ScenePhysicsVec3,
+    limits?: ScenePhysicsJointLimits,
+  ): number | null => {
+    if (disposed) return null;
+    const pair = constraintBodyPair(nodeA, nodeB);
+    if (pair === null) return null;
+    const base = {
+      step: stepIndex,
+      kind,
+      body: pair[0],
+      bodyB: pair[1],
+      value: worldPointA,
+      pointB: worldPointB,
+      axis,
+    };
+    const constraintId = session.applyCommand(
+      limits === undefined ? base : { ...base, limitMin: limits.min, limitMax: limits.max },
+    );
+    return typeof constraintId === "number" ? constraintId : null;
   };
 
   return {
@@ -2429,6 +2522,39 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
         value: worldPointA,
         pointB: worldPointB,
       });
+      return typeof constraintId === "number" ? constraintId : null;
+    },
+    addHingeConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) {
+      return addAxisConstraint("addHingeConstraint", nodeA, nodeB, worldPointA, worldPointB, axis, limits);
+    },
+    addSliderConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) {
+      return addAxisConstraint("addSliderConstraint", nodeA, nodeB, worldPointA, worldPointB, axis, limits);
+    },
+    addSixDofConstraint(nodeA, nodeB, worldPointA, worldPointB, options) {
+      if (disposed) return null;
+      const pair = constraintBodyPair(nodeA, nodeB);
+      if (pair === null) return null;
+      const base = {
+        step: stepIndex,
+        kind: "addSixDofConstraint" as const,
+        body: pair[0],
+        bodyB: pair[1],
+        value: worldPointA,
+        pointB: worldPointB,
+        linearLimits: options.linearLimits.map((limit) => ({ ...limit })),
+        angularLimits: options.angularLimits.map((limit) => ({ ...limit })),
+      };
+      const command = {
+        ...base,
+        ...(options.axisX === undefined ? {} : { axisX: options.axisX }),
+        ...(options.axisY === undefined ? {} : { axisY: options.axisY }),
+        ...(options.axisX2 === undefined ? {} : { axisX2: options.axisX2 }),
+        ...(options.axisY2 === undefined ? {} : { axisY2: options.axisY2 }),
+        ...(options.spring === undefined
+          ? {}
+          : { springFrequency: options.spring.frequency, springDamping: options.spring.damping }),
+      };
+      const constraintId = session.applyCommand(command);
       return typeof constraintId === "number" ? constraintId : null;
     },
     removeConstraint(constraintId) {
@@ -3936,6 +4062,15 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       addPointConstraint(nodeA, nodeB, worldPointA, worldPointB) {
         return physicsPlayback?.addPointConstraint(nodeA, nodeB, worldPointA, worldPointB) ?? null;
+      },
+      addHingeConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) {
+        return physicsPlayback?.addHingeConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) ?? null;
+      },
+      addSliderConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) {
+        return physicsPlayback?.addSliderConstraint(nodeA, nodeB, worldPointA, worldPointB, axis, limits) ?? null;
+      },
+      addSixDofConstraint(nodeA, nodeB, worldPointA, worldPointB, options) {
+        return physicsPlayback?.addSixDofConstraint(nodeA, nodeB, worldPointA, worldPointB, options) ?? null;
       },
       removeConstraint(constraintId) {
         return physicsPlayback?.removeConstraint(constraintId) ?? false;
