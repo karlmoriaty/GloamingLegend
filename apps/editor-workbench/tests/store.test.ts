@@ -119,6 +119,22 @@ describe("workbench store", () => {
     expect(store.state.ui.playMode).toBe(false);
     expect(store.state.ui.playPaused).toBe(false);
 
+    store.togglePhysicsPreview();
+    expect(store.state.ui.physicsPreview).toBe(true);
+    expect(store.state.ui.playMode).toBe(true);
+    expect(posted.some((command) => command.command === "set-physics-preview" && command.enabled === true)).toBe(true);
+    store.togglePhysicsPreview();
+    expect(store.state.ui.physicsPreview).toBe(false);
+    expect(posted.some((command) => command.command === "set-physics-preview" && command.enabled === false)).toBe(true);
+    store.togglePhysicsPreview();
+    store.togglePlay();
+    expect(store.state.ui.playMode).toBe(false);
+    expect(store.state.ui.physicsPreview).toBe(false);
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "physics-preview", active: true, bodyCount: 2 });
+    expect(store.state.ui.physicsPreview).toBe(true);
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "physics-preview", active: false });
+    expect(store.state.ui.physicsPreview).toBe(false);
+
     store.toggleMaximize();
     expect(store.state.ui.viewportMaximized).toBe(true);
     store.togglePalette(true);

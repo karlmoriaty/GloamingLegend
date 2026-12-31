@@ -88,6 +88,16 @@ function onSnapStepChange(event: Event): void {
       >
         {{ ui.playMode ? "运行中" : "运行" }}
       </button>
+      <button
+        type="button"
+        class="tool-button"
+        :class="{ 'is-active': ui.physicsPreview }"
+        data-testid="tool-physics-preview"
+        title="运行场景物理预览（读取场景 physics 元数据）"
+        @click="store.togglePhysicsPreview()"
+      >
+        {{ ui.physicsPreview ? "物理预览中" : "物理预览" }}
+      </button>
       <button type="button" class="tool-button" data-testid="tool-pause" :disabled="!ui.playMode" title="暂停 / 继续" @click="store.togglePause()">
         {{ ui.playPaused ? "继续" : "暂停" }}
       </button>

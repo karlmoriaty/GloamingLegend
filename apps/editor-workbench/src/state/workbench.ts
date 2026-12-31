@@ -43,6 +43,7 @@ export interface WorkbenchUiState {
   snapStep: number;
   playMode: boolean;
   playPaused: boolean;
+  physicsPreview: boolean;
   viewportMaximized: boolean;
   bottomTab: BottomTabId;
   paletteOpen: boolean;
@@ -87,6 +88,7 @@ export interface WorkbenchStore {
   toggleSnap(): void;
   setSnapStep(step: number): void;
   togglePlay(): void;
+  togglePhysicsPreview(): void;
   togglePause(): void;
   exitPlay(): void;
   toggleMaximize(): void;
@@ -132,6 +134,7 @@ function createInitialUi(): WorkbenchUiState {
     snapStep: 0.25,
     playMode: false,
     playPaused: false,
+    physicsPreview: false,
     viewportMaximized: false,
     bottomTab: "output",
     paletteOpen: false,
@@ -201,6 +204,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     pushToViewer("set-gizmo-snap", { snap: state.ui.snapEnabled ? state.ui.snapStep : null });
     pushToViewer("set-play-mode", { playing: state.ui.playMode });
     pushToViewer("set-paused", { paused: state.ui.playPaused });
+    pushToViewer("set-physics-preview", { enabled: state.ui.physicsPreview && state.ui.playMode });
     const selected = state.snapshot?.selection?.nodeId ?? null;
     pushToViewer("set-selection", { nodeIds: selected ? [selected] : [] });
     lastSelectionPushed = selected;
@@ -404,12 +408,36 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     if (state.ui.snapEnabled) pushToViewer("set-gizmo-snap", { snap: step });
   }
 
+  function stopPhysicsPreview(): void {
+    if (!state.ui.physicsPreview) return;
+    state.ui.physicsPreview = false;
+    pushToViewer("set-physics-preview", { enabled: false });
+  }
+
   function togglePlay(): void {
     state.ui.playMode = !state.ui.playMode;
     state.ui.playPaused = false;
+    if (!state.ui.playMode) stopPhysicsPreview();
     pushToViewer("set-play-mode", { playing: state.ui.playMode });
     pushToViewer("set-paused", { paused: false });
     log("info", state.ui.playMode ? "进入运行模式（PIE）" : "退出运行模式");
+  }
+
+  function togglePhysicsPreview(): void {
+    if (state.ui.physicsPreview) {
+      stopPhysicsPreview();
+      log("info", "已停止物理预览");
+      return;
+    }
+    state.ui.physicsPreview = true;
+    if (!state.ui.playMode) {
+      state.ui.playMode = true;
+      state.ui.playPaused = false;
+      pushToViewer("set-play-mode", { playing: true });
+      pushToViewer("set-paused", { paused: false });
+    }
+    pushToViewer("set-physics-preview", { enabled: true });
+    log("info", "开始物理预览");
   }
 
   function togglePause(): void {
@@ -425,6 +453,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     if (!state.ui.playMode) return;
     state.ui.playMode = false;
     state.ui.playPaused = false;
+    stopPhysicsPreview();
     pushToViewer("set-play-mode", { playing: false });
     pushToViewer("set-paused", { paused: false });
     log("info", "已退出运行模式");
@@ -568,6 +597,17 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
         if (typeof message.nodeId === "string" && message.nodeId.length > 0) void select(message.nodeId);
         break;
       }
+      case "physics-preview": {
+        if (message.active === true) {
+          state.ui.physicsPreview = true;
+          const bodyCount = typeof message.bodyCount === "number" ? message.bodyCount : 0;
+          log("info", `物理预览运行中（${bodyCount} 刚体）`);
+        } else if (state.ui.physicsPreview) {
+          state.ui.physicsPreview = false;
+          log("warn", "物理预览未启动：场景缺少物理元数据或尚未就绪");
+        }
+        break;
+      }
       case "transform-commit": {
         const commit = message.commit as
           | { nodeId?: unknown; translation?: unknown; rotation?: unknown; scale?: unknown }
@@ -671,6 +711,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     toggleSnap,
     setSnapStep,
     togglePlay,
+    togglePhysicsPreview,
     togglePause,
     exitPlay,
     toggleMaximize,
