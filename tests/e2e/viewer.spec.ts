@@ -92,6 +92,80 @@ function withScenePhysics(glb: Buffer, options?: { kinematicFloor?: boolean }): 
   return Buffer.concat([header, padded, rest]);
 }
 
+/** Re-encodes a GLB with a 1s vertical nod animation on the Sofa node. */
+function withSofaAnimation(glb: Buffer): Buffer {
+  const jsonLength = glb.readUInt32LE(12);
+  if (glb.readUInt32LE(16) !== 0x4e4f534a) throw new Error("GLB JSON chunk is missing.");
+  const binHeader = 20 + jsonLength;
+  if (glb.readUInt32LE(binHeader + 4) !== 0x004e4942) throw new Error("GLB BIN chunk is missing.");
+  const binLength = glb.readUInt32LE(binHeader);
+  const bin = glb.subarray(binHeader + 8, binHeader + 8 + binLength);
+  const json = JSON.parse(glb.toString("utf8", 20, 20 + jsonLength)) as {
+    buffers?: Array<{ byteLength: number }>;
+    bufferViews?: Array<{ buffer: number; byteOffset: number; byteLength: number }>;
+    accessors?: Array<Record<string, unknown>>;
+    animations?: unknown[];
+    nodes?: Array<{ name?: string; translation?: number[] }>;
+  };
+  const nodeIndex = json.nodes?.findIndex((node) => node.name === "Sofa") ?? -1;
+  const baseTranslation = nodeIndex >= 0 ? json.nodes?.[nodeIndex]?.translation ?? [0, 0, 0] : null;
+  if (nodeIndex < 0 || !baseTranslation || !json.buffers || !json.bufferViews || !json.accessors) {
+    throw new Error("Animation fixture node is missing.");
+  }
+  const timeOffset = binLength;
+  const translationOffset = binLength + 8;
+  const append = Buffer.alloc(32);
+  append.writeFloatLE(0, 0);
+  append.writeFloatLE(1, 4);
+  for (let index = 0; index < 2; index += 1) {
+    const offset = 8 + index * 12;
+    append.writeFloatLE(baseTranslation[0] ?? 0, offset);
+    append.writeFloatLE((baseTranslation[1] ?? 0) + index, offset + 4);
+    append.writeFloatLE(baseTranslation[2] ?? 0, offset + 8);
+  }
+  const timeView = json.bufferViews.length;
+  json.bufferViews.push({ buffer: 0, byteOffset: timeOffset, byteLength: 8 });
+  json.bufferViews.push({ buffer: 0, byteOffset: translationOffset, byteLength: 24 });
+  const timeAccessor = json.accessors.length;
+  json.accessors.push({
+    bufferView: timeView,
+    componentType: 5126,
+    count: 2,
+    type: "SCALAR",
+    min: [0],
+    max: [1],
+  });
+  json.accessors.push({
+    bufferView: timeView + 1,
+    componentType: 5126,
+    count: 2,
+    type: "VEC3",
+  });
+  json.animations = [
+    {
+      name: "sofa-bob",
+      samplers: [{ input: timeAccessor, output: timeAccessor + 1, interpolation: "LINEAR" }],
+      channels: [{ sampler: 0, target: { node: nodeIndex, path: "translation" } }],
+    },
+  ];
+  json.buffers[0]!.byteLength = binLength + append.length;
+  const jsonBytes = Buffer.from(JSON.stringify(json), "utf8");
+  const paddedJsonLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const paddedJson = Buffer.alloc(paddedJsonLength, 0x20);
+  jsonBytes.copy(paddedJson);
+  const newBin = Buffer.concat([bin, append]);
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + paddedJsonLength + 8 + newBin.length, 8);
+  header.writeUInt32LE(paddedJsonLength, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  const binChunkHeader = Buffer.alloc(8);
+  binChunkHeader.writeUInt32LE(newBin.length, 0);
+  binChunkHeader.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([header, paddedJson, binChunkHeader, newBin]);
+}
+
 test("renders the deterministic interior GLB through WebGL2", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
@@ -669,6 +743,47 @@ test("adjusts tone mapping exposure from the Director controls", async ({ page }
   })).toBeCloseTo(0.45, 5);
   await setExposure(3);
   await expect(page.getByTestId("director-exposure-readout")).toHaveText("EV 3.00");
+});
+
+test("records GLB animation clip frames in the sequence ZIP capture and restores time", async ({ page }) => {
+  const patchedGlb = withSofaAnimation(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+  await page.goto("/?backend=webgl2");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const clipSelect = page.getByTestId("clip-select");
+  await expect(clipSelect).toBeVisible();
+  await clipSelect.selectOption("sofa-bob");
+  await expect(page.getByTestId("clip-time")).toHaveText("0.00s");
+  await expect(page.getByTestId("clip-toggle")).toContainText("PLAY");
+  const seek = page.getByTestId("clip-seek");
+  await seek.evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 0.4);
+  await expect(page.getByTestId("clip-time")).toHaveText("0.40s");
+  const sofaY = async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { getObjectByName(name: string): { position: { y: number } } | null } };
+    };
+    return host.__gloamingExperience?.scene.getObjectByName("Sofa")?.position.y ?? null;
+  });
+  await expect.poll(sofaY).toBeCloseTo(0.85, 2);
+
+  const zipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const zipDownload = await zipPromise;
+  const zipPath = await zipDownload.path();
+  expect(zipPath).toBeTruthy();
+  const zipText = readFileSync(zipPath as string).toString("latin1");
+  expect(zipText).toContain('"animation":{"clip":"sofa-bob","frames":[0,0.2,0.4,0.6,0.8,1]}');
+  expect(zipText).toContain("frames/frame_005.png");
+  await expect(page.getByTestId("clip-time")).toHaveText("0.40s");
+  await expect(page.getByTestId("clip-toggle")).toContainText("PLAY");
+  await expect.poll(sofaY).toBeCloseTo(0.85, 2);
 });
 test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
