@@ -38,6 +38,58 @@ function withSplatAssetRegistry(glb: Buffer): Buffer {
   return Buffer.concat([header, padded, rest]);
 }
 
+/** Re-encodes a GLB with scene physics settings and a static floor + dynamic sofa collider. */
+function withScenePhysics(glb: Buffer): Buffer {
+  const jsonLength = glb.readUInt32LE(12);
+  if (glb.readUInt32LE(16) !== 0x4e4f534a) throw new Error("GLB JSON chunk is missing.");
+  const json = JSON.parse(glb.toString("utf8", 20, 20 + jsonLength)) as {
+    scene?: number;
+    scenes?: Array<{ extras?: { gloamingLegend?: Record<string, unknown> } }>;
+    nodes?: Array<{
+      name?: string;
+      translation?: number[];
+      extras?: { gloamingLegend?: Record<string, unknown> };
+    }>;
+  };
+  const scene = json.scenes?.[json.scene ?? 0];
+  if (!scene) throw new Error("GLB scene is missing.");
+  scene.extras ??= {};
+  scene.extras.gloamingLegend ??= {};
+  scene.extras.gloamingLegend.physics = {
+    gravity: [0, -9.81, 0],
+    fixedDeltaSeconds: 1 / 60,
+    solver: { velocitySteps: 12 },
+  };
+  const floor = json.nodes?.find((node) => node.extras?.gloamingLegend?.id === "floor");
+  const sofa = json.nodes?.find((node) => node.extras?.gloamingLegend?.id === "sofa-01");
+  if (!floor || !sofa) throw new Error("Physics fixture nodes are missing.");
+  floor.extras ??= {};
+  floor.extras.gloamingLegend ??= {};
+  floor.extras.gloamingLegend.physicsBody = { motion: "static", shape: "plane", params: [] };
+  sofa.translation = [0, 1.5, -2.4];
+  sofa.extras ??= {};
+  sofa.extras.gloamingLegend ??= {};
+  sofa.extras.gloamingLegend.physicsBody = {
+    motion: "dynamic",
+    shape: "box",
+    params: [0.7, 0.45, 0.5],
+    friction: 0.5,
+    restitution: 0.1,
+  };
+  const jsonBytes = Buffer.from(JSON.stringify(json), "utf8");
+  const paddedLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const padded = Buffer.alloc(paddedLength, 0x20);
+  jsonBytes.copy(padded);
+  const rest = glb.subarray(20 + jsonLength);
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + paddedLength + rest.length, 8);
+  header.writeUInt32LE(paddedLength, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, padded, rest]);
+}
+
 test("renders the deterministic interior GLB through WebGL2", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
@@ -572,6 +624,68 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-pie-root")) || host.__gloamingPie?.status !== "idle";
   })).toBe(false);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
+test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · SCENE · 2 BODIES");
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { traverse(callback: (object: unknown) => void): void } };
+      __gloamingPie?: { status?: string; mode?: string; stepIndex?: number; contactSolveCount?: number };
+    };
+    const pie = host.__gloamingPie;
+    if (pie?.status !== "running" || pie.mode !== "scene" || (pie.stepIndex ?? 0) < 90 || (pie.contactSolveCount ?? 0) <= 0) {
+      return false;
+    }
+    let sofaY: number | null = null;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      const node = object as { userData?: { gloamingLegend?: { id?: string } }; position?: { y: number } };
+      if (node.userData?.gloamingLegend?.id === "sofa-01" && node.position) sofaY = node.position.y;
+    });
+    return sofaY !== null && sofaY < 0.9 && sofaY > 0.3;
+  }, undefined, { timeout: 30_000 });
+  const snapshot = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { traverse(callback: (object: unknown) => void): void } };
+      __gloamingPie?: { mode?: string; bodyCount?: number; contactSolveCount?: number };
+    };
+    let sofaY: number | null = null;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      const node = object as { userData?: { gloamingLegend?: { id?: string } }; position?: { y: number } };
+      if (node.userData?.gloamingLegend?.id === "sofa-01" && node.position) sofaY = node.position.y;
+    });
+    return {
+      mode: host.__gloamingPie?.mode,
+      bodyCount: host.__gloamingPie?.bodyCount ?? 0,
+      solves: host.__gloamingPie?.contactSolveCount ?? 0,
+      sofaY,
+    };
+  });
+  expect(snapshot.mode).toBe("scene");
+  expect(snapshot.bodyCount).toBe(2);
+  expect(snapshot.solves).toBeGreaterThan(0);
+  expect(snapshot.sofaY).not.toBeNull();
+  expect(snapshot.sofaY!).toBeLessThan(0.9);
+  expect(snapshot.sofaY!).toBeGreaterThan(0.3);
+
+  await page.getByTestId("pie-wire").click();
+  await expect(page.getByTestId("pie-wire")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { wireframe?: boolean; wireframeBodyCount?: number } };
+    return { enabled: host.__gloamingPie?.wireframe === true, count: host.__gloamingPie?.wireframeBodyCount ?? 0 };
+  })).toEqual({ enabled: true, count: 1 });
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
+  await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
 });
 test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const consoleErrors: string[] = [];
