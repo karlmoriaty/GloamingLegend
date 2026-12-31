@@ -29,6 +29,7 @@ internal static class WorkbenchCommandFactory
             "setEnvironment" => CreateEnvironment(document, args),
             "setPhysics" => CreatePhysics(document, args),
             "setPhysicsSolver" => CreatePhysicsSolver(document, args),
+            "setPhysicsCollisionMatrix" => CreatePhysicsCollisionMatrix(document, args),
             "setPhysicsBody" => CreatePhysicsBody(document, args),
             "applyLightingPreset" => new ApplyLightingPresetCommand(RequireString(args, "preset")),
             "addNode" => CreateAddNode(args),
@@ -219,6 +220,32 @@ internal static class WorkbenchCommandFactory
             next.PointVelocitySleepThreshold = RequireDouble(pointVelocitySleepThreshold, "pointVelocitySleepThreshold");
         }
         return new SetPhysicsSolverCommand(next);
+    }
+
+    private static IEditorCommand CreatePhysicsCollisionMatrix(SceneDocument document, JsonElement args)
+    {
+        var existing = document.Physics?.CollisionMatrix;
+        var enabled = existing is not null;
+        if (args.TryGetProperty("enabled", out var enabledElement))
+        {
+            enabled = RequireBool(enabledElement, "enabled");
+        }
+        if (document.Physics is null)
+        {
+            throw new InvalidOperationException("Physics settings are not enabled.");
+        }
+        if (!enabled)
+        {
+            return new SetPhysicsCollisionMatrixCommand(null);
+        }
+        var next = existing is null
+            ? Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray()
+            : existing.ToArray();
+        if (args.TryGetProperty("matrix", out var matrix))
+        {
+            next = RequireLongs(matrix, 32, "matrix");
+        }
+        return new SetPhysicsCollisionMatrixCommand(next);
     }
 
     private static IEditorCommand CreatePhysicsBody(SceneDocument document, JsonElement args)
@@ -546,6 +573,31 @@ internal static class WorkbenchCommandFactory
             throw Invalid($"字段 '{field}' 必须是整数。");
         }
         return value;
+    }
+
+    private static long RequireLong(JsonElement element, string field)
+    {
+        if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt64(out var value))
+        {
+            throw Invalid($"字段 '{field}' 必须是整数。");
+        }
+        return value;
+    }
+
+    private static long[] RequireLongs(JsonElement element, int length, string field)
+    {
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() != length)
+        {
+            throw Invalid($"字段 '{field}' 必须是长度 {length} 的整数数组。");
+        }
+        var values = new long[length];
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            values[index] = RequireLong(item, $"{field}[{index}]");
+            index++;
+        }
+        return values;
     }
 
     private static bool RequireBool(JsonElement element, string field)

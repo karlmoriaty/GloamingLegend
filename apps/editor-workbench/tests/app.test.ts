@@ -204,12 +204,15 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-physics"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
     await settle();
     expect(store.state.snapshot?.physics.enabled).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-collision-mask-0"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-velocity-steps"]').exists()).toBe(false);
 
     const gravityY = wrapper.find('[data-testid="world-physics-gravity-1"]');
@@ -254,6 +257,30 @@ describe("App shell", () => {
     await wrapper.find('[data-testid="tool-undo"]').trigger("click");
     await settle();
     expect(store.state.snapshot?.physics.solver).toMatchObject({ velocitySteps: 16, baumgarte: 0.25 });
+
+    await wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').setValue(true);
+    await settle();
+    expect(store.state.snapshot?.physics.hasCollisionMatrix).toBe(true);
+    expect(store.state.snapshot?.physics.collisionMatrix).toEqual(Array.from({ length: 32 }, () => 0xffffffff));
+    const mask0 = wrapper.find('[data-testid="world-physics-collision-mask-0"]');
+    await mask0.setValue("3");
+    await mask0.trigger("change");
+    await settle();
+    let collisionMatrix = store.state.snapshot?.physics.collisionMatrix;
+    expect(collisionMatrix).toHaveLength(32);
+    expect(collisionMatrix?.[0]).toBe(3);
+    expect(collisionMatrix?.[1]).toBe(0xffffffff);
+    expect(collisionMatrix?.slice(2).every((mask) => mask === 0xfffffffe)).toBe(true);
+
+    await wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').setValue(false);
+    await settle();
+    expect(store.state.snapshot?.physics.hasCollisionMatrix).toBe(false);
+    expect(store.state.snapshot?.physics.collisionMatrix).toBeNull();
+    await wrapper.find('[data-testid="tool-undo"]').trigger("click");
+    await settle();
+    collisionMatrix = store.state.snapshot?.physics.collisionMatrix;
+    expect(collisionMatrix?.[0]).toBe(3);
+    expect(collisionMatrix?.[2]).toBe(0xfffffffe);
 
     await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
     await settle();

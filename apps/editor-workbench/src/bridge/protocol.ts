@@ -114,6 +114,7 @@ export interface PhysicsDto {
   fixedDeltaSeconds: number;
   jointCount: number;
   hasCollisionMatrix: boolean;
+  collisionMatrix: number[] | null;
   hasSolver: boolean;
   solver: PhysicsSolverDto | null;
 }
@@ -295,6 +296,7 @@ export type WorkbenchCommandName =
   | "setEnvironment"
   | "setPhysics"
   | "setPhysicsSolver"
+  | "setPhysicsCollisionMatrix"
   | "setPhysicsBody"
   | "addNode"
   | "deleteNode"

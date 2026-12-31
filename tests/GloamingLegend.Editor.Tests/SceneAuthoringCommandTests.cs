@@ -276,6 +276,47 @@ public sealed class SceneAuthoringCommandTests
     }
 
     [Fact]
+    public void SetPhysicsCollisionMatrixCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        var previous = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        document.Physics = new PhysicsSettings
+        {
+            CollisionMatrix = Array.AsReadOnly(previous.ToArray()),
+        };
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var next = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        next[0] = 0xFFFFFFFDL;
+        next[1] = 0xFFFFFFFEL;
+        bus.Execute(new SetPhysicsCollisionMatrixCommand(next));
+
+        var matrix = document.Physics!.CollisionMatrix!;
+        Assert.Equal(32, matrix.Count);
+        Assert.Equal(0xFFFFFFFDL, matrix[0]);
+        Assert.Equal(0xFFFFFFFEL, matrix[1]);
+        Assert.Equal(0xFFFFFFFFL, matrix[2]);
+        Assert.NotSame(next, matrix);
+        next[0] = 0;
+        Assert.Equal(0xFFFFFFFDL, matrix[0]);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Equal(0xFFFFFFFFL, document.Physics.CollisionMatrix![0]);
+
+        bus.Execute(new SetPhysicsCollisionMatrixCommand(null));
+        Assert.Null(document.Physics.CollisionMatrix);
+        Assert.True(bus.Undo());
+        Assert.Equal(0xFFFFFFFFL, document.Physics.CollisionMatrix![0]);
+
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsCollisionMatrixCommand(next).Undo(document));
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsCollisionMatrixCommand(next).Execute(CreateScene()));
+    }
+
+    [Fact]
     public void SetNodePhysicsBodyCommandRoundTripsAndUndoes()
     {
         var document = CreateScene();

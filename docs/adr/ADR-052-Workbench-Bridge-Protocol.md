@@ -75,6 +75,13 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     启停/参数越界校验失败自动回滚，可撤销/重做），Details World 物理区在启用
     物理后提供求解器开关与 8 项参数编辑；DemoHost 同语义镜像。
     `protocolVersion` 保持 1，旧客户端忽略新增字段不受影响。
+16. **物理碰撞矩阵扩展（M13-C 追加，向后兼容 v1）**：快照 `physics` 新增可空
+    `collisionMatrix`（32 个无符号 32 位整数掩码，未配置时为 `null`）；`command.execute`
+    新增 `setPhysicsCollisionMatrix`（可选 `enabled` 与长度 32 的整数数组 `matrix`，
+    启用但省略 `matrix` 时默认全 `4294967295` 全层碰撞，需先启用世界物理，否则
+    `GLW2001`；形状/长度错误 `GLW1004`，范围越界与不对称经场景校验回滚 `GLW2001`，
+    可撤销/重做），Details World 物理区在启用物理后提供碰撞矩阵开关与 32 层掩码输入
+    （修改某层时自动同步对称位）；DemoHost 同语义镜像。`protocolVersion` 保持 1。
 
 ## 后果
 

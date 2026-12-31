@@ -311,6 +311,7 @@ function createInitialDocument(): DemoDocument {
       fixedDeltaSeconds: 1 / 60,
       jointCount: 0,
       hasCollisionMatrix: false,
+      collisionMatrix: null,
       hasSolver: false,
       solver: null,
     },
@@ -692,6 +693,7 @@ export class DemoHost {
             fixedDeltaSeconds: 1 / 60,
             jointCount: 0,
             hasCollisionMatrix: false,
+            collisionMatrix: null,
             hasSolver: false,
             solver: null,
           };
@@ -769,6 +771,46 @@ export class DemoHost {
           next[field] = value;
         }
         this.document.physics = { ...this.document.physics, hasSolver: true, solver: next };
+        return;
+      }
+      case "setPhysicsCollisionMatrix": {
+        if (!this.document.physics.enabled) {
+          throw new HostError(ErrorCodes.commandFailed, "Physics settings are not enabled.");
+        }
+        const existing = this.document.physics.collisionMatrix ?? null;
+        const enabled = args.enabled === undefined ? existing !== null : requireBool(args.enabled, "enabled");
+        if (!enabled) {
+          this.document.physics = { ...this.document.physics, hasCollisionMatrix: false, collisionMatrix: null };
+          return;
+        }
+        let next: number[] = existing ? [...existing] : Array.from({ length: 32 }, () => 0xffffffff);
+        if (args.matrix !== undefined) {
+          if (!Array.isArray(args.matrix) || args.matrix.length !== 32) {
+            throw new HostError(ErrorCodes.invalidArguments, "matrix 必须是长度 32 的整数数组");
+          }
+          next = args.matrix.map((item, index) => requireInteger(item, `matrix[${index}]`));
+        }
+        for (let index = 0; index < 32; index++) {
+          if (next[index] < 0 || next[index] > 0xffffffff) {
+            throw new HostError(
+              ErrorCodes.commandFailed,
+              "场景校验失败：Collision mask must be an unsigned 32-bit integer.",
+            );
+          }
+        }
+        for (let layerA = 0; layerA < 32; layerA++) {
+          for (let layerB = layerA + 1; layerB < 32; layerB++) {
+            const allowedAB = ((next[layerA] >> layerB) & 1) !== 0;
+            const allowedBA = ((next[layerB] >> layerA) & 1) !== 0;
+            if (allowedAB !== allowedBA) {
+              throw new HostError(
+                ErrorCodes.commandFailed,
+                `场景校验失败：Collision matrix must be symmetric between layers ${layerA} and ${layerB}.`,
+              );
+            }
+          }
+        }
+        this.document.physics = { ...this.document.physics, hasCollisionMatrix: true, collisionMatrix: next };
         return;
       }
       case "setPhysicsBody": {

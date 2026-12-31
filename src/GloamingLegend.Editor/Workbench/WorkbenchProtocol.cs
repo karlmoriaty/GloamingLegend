@@ -120,6 +120,7 @@ public sealed record WorkbenchPhysicsDto(
     double FixedDeltaSeconds,
     int JointCount,
     bool HasCollisionMatrix,
+    IReadOnlyList<long>? CollisionMatrix,
     bool HasSolver,
     WorkbenchPhysicsSolverDto? Solver);
 

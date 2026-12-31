@@ -514,7 +514,7 @@ public sealed class WorkbenchBridge
     {
         if (physics is null)
         {
-            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, false, null);
+            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, null, false, null);
         }
         var solver = physics.Solver is { } settings
             ? new WorkbenchPhysicsSolverDto(
@@ -533,6 +533,7 @@ public sealed class WorkbenchBridge
             physics.FixedDeltaSeconds,
             physics.Joints.Count,
             physics.CollisionMatrix is not null,
+            physics.CollisionMatrix?.ToArray(),
             physics.Solver is not null,
             solver);
     }
