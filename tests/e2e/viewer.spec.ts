@@ -735,6 +735,46 @@ test("advances physics PIE across frames in the sequence ZIP capture", async ({ 
   await page.getByTestId("pie-toggle").click();
   await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
 });
+
+test("captures a configurable frame count in the sequence ZIP", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const framesInput = page.getByTestId("sequence-frames");
+  const captureButton = page.getByTestId("sequence-capture");
+  await expect(framesInput).toHaveValue("6");
+  await expect(captureButton).toHaveText("CAPTURE 6 FRAMES ZIP");
+
+  await framesInput.fill("4");
+  await expect(captureButton).toHaveText("CAPTURE 4 FRAMES ZIP");
+  const zipPromise = page.waitForEvent("download");
+  await captureButton.click();
+  const zipPath = await (await zipPromise).path();
+  expect(zipPath).toBeTruthy();
+  const zipText = readFileSync(zipPath as string).toString("latin1");
+  expect(zipText).toContain("frames/frame_000.png");
+  expect(zipText).toContain("frames/frame_003.png");
+  expect(zipText).not.toContain("frames/frame_004.png");
+  expect(zipText).toContain('"frames":4,"fps":0.5');
+  expect(zipText).toContain('"time":6,');
+  await expect(page.getByTestId("sequence-note")).toContainText("SAVED 4 FRAMES");
+
+  await framesInput.fill("1");
+  await expect(captureButton).toHaveText("CAPTURE 2 FRAMES ZIP");
+  await framesInput.blur();
+  await expect(framesInput).toHaveValue("2");
+  await framesInput.fill("99");
+  await expect(captureButton).toHaveText("CAPTURE 24 FRAMES ZIP");
+  await framesInput.blur();
+  await expect(framesInput).toHaveValue("24");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
