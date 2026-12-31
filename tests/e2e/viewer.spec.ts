@@ -991,6 +991,70 @@ test("captures sequence frames at a selected resolution", async ({ page }) => {
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("edits camera keyframe field of view from the Director key pose controls", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await page.getByTestId("timeline-px").fill("3");
+  await page.getByTestId("timeline-py").fill("2.4");
+  await page.getByTestId("timeline-pz").fill("4");
+  await page.getByTestId("timeline-tx").fill("0.5");
+  await page.getByTestId("timeline-ty").fill("1.2");
+  await page.getByTestId("timeline-tz").fill("0.2");
+  await page.getByTestId("timeline-fov").fill("70");
+  await page.getByTestId("timeline-apply-pose").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("POSE + FOV · 3.00s");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getCameraPose(): { fov?: number } } };
+    return host.__gloamingExperience?.getCameraPose().fov;
+  })).toBeCloseTo(70, 3);
+
+  const poseExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const poseExport = await poseExportPromise;
+  const posePath = await poseExport.path();
+  expect(posePath).toBeTruthy();
+  const poseDoc = JSON.parse(readFileSync(posePath as string, "utf8"));
+  expect(poseDoc.keyframes[1].time).toBe(3);
+  expect(poseDoc.keyframes[1].position).toEqual([3, 2.4, 4]);
+  expect(poseDoc.keyframes[1].target).toEqual([0.5, 1.2, 0.2]);
+  expect(poseDoc.keyframes[1].fov).toBe(70);
+
+  await page.getByTestId("timeline-fov").fill("130");
+  await page.getByTestId("timeline-apply-pose").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("POSE FAILED");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getCameraPose(): { fov?: number } } };
+    return host.__gloamingExperience?.getCameraPose().fov;
+  })).toBeCloseTo(70, 3);
+
+  await page.getByTestId("timeline-fov").fill("");
+  await page.getByTestId("timeline-px").fill("3.2");
+  await page.getByTestId("timeline-apply-pose").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("POSE · 3.00s");
+  const keepExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const keepExport = await keepExportPromise;
+  const keepPath = await keepExport.path();
+  expect(keepPath).toBeTruthy();
+  const keepDoc = JSON.parse(readFileSync(keepPath as string, "utf8"));
+  expect(keepDoc.keyframes[1].position).toEqual([3.2, 2.4, 4]);
+  expect(keepDoc.keyframes[1].fov).toBe(70);
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("rescales the camera timeline duration from the Director controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
