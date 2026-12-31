@@ -988,6 +988,17 @@ test("captures sequence frames at a selected resolution", async ({ page }) => {
   expect(zipBuffer.readUInt32BE(pngStart + 20)).toBe(height);
   await expect(page.getByTestId("sequence-note")).toContainText("SAVED 2 FRAMES");
   expect(await canvasSize()).toEqual(nativeSize);
+
+  const pngPromise = page.waitForEvent("download");
+  await page.getByTestId("capture-frame").click();
+  const pngPath = await (await pngPromise).path();
+  expect(pngPath).toBeTruthy();
+  const pngBuffer = readFileSync(pngPath as string);
+  expect(pngBuffer.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  expect(pngBuffer.readUInt32BE(16)).toBe(width);
+  expect(pngBuffer.readUInt32BE(20)).toBe(height);
+  await expect(page.getByTestId("capture-note")).toContainText("SAVED");
+  expect(await canvasSize()).toEqual(nativeSize);
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
