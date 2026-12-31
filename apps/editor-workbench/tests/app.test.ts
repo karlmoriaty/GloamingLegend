@@ -205,6 +205,7 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-joints"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
     await settle();
@@ -214,6 +215,8 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-collision-mask-0"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-velocity-steps"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-joints"]').exists()).toBe(true);
+    expect((wrapper.find('[data-testid="world-physics-joints"]').element as HTMLTextAreaElement).value).toBe("[]");
 
     const gravityY = wrapper.find('[data-testid="world-physics-gravity-1"]');
     await gravityY.setValue("-12");
@@ -281,6 +284,87 @@ describe("App shell", () => {
     collisionMatrix = store.state.snapshot?.physics.collisionMatrix;
     expect(collisionMatrix?.[0]).toBe(3);
     expect(collisionMatrix?.[2]).toBe(0xfffffffe);
+
+    const jointsTextarea = wrapper.find('[data-testid="world-physics-joints"]');
+    await jointsTextarea.setValue("{");
+    await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joints-error"]').text()).toContain("JSON 解析失败");
+    expect(store.state.snapshot?.physics.joints).toEqual([]);
+
+    await jointsTextarea.setValue(
+      JSON.stringify([
+        {
+          id: "rope",
+          kind: "distance",
+          bodyA: "floor",
+          bodyB: "table",
+          pointA: [0, 1, 0],
+          pointB: [0, 0, 0],
+          min: 0,
+          max: 2,
+          springFrequency: 4,
+          springDamping: 0.5,
+        },
+      ]),
+    );
+    await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.physics.jointCount).toBe(1);
+    expect(store.state.snapshot?.physics.joints).toEqual([
+      {
+        id: "rope",
+        kind: "distance",
+        bodyA: "floor",
+        bodyB: "table",
+        pointA: [0, 1, 0],
+        pointB: [0, 0, 0],
+        axis: null,
+        min: 0,
+        max: 2,
+        springFrequency: 4,
+        springDamping: 0.5,
+        axisX: null,
+        axisY: null,
+        axisX2: null,
+        axisY2: null,
+        linearLimits: null,
+        angularLimits: null,
+      },
+    ]);
+    expect(wrapper.find('[data-testid="world-physics-joints-error"]').exists()).toBe(false);
+
+    const undoBefore = store.state.snapshot?.history.undoCount;
+    await jointsTextarea.setValue(
+      JSON.stringify([
+        {
+          id: "rope",
+          kind: "distance",
+          bodyA: "ghost",
+          bodyB: "table",
+          pointA: [0, 1, 0],
+          pointB: [0, 0, 0],
+          min: 0,
+          max: 2,
+        },
+      ]),
+    );
+    await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joints-error"]').text()).toContain("约束校验失败");
+    expect(store.state.snapshot?.physics.joints).toHaveLength(1);
+    expect(store.state.snapshot?.physics.joints[0].bodyA).toBe("floor");
+    expect(store.state.snapshot?.history.undoCount).toBe(undoBefore);
+
+    await jointsTextarea.setValue("[]");
+    await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.physics.jointCount).toBe(0);
+    expect(store.state.snapshot?.physics.joints).toEqual([]);
+    await wrapper.find('[data-testid="tool-undo"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.physics.joints).toHaveLength(1);
+    expect(store.state.snapshot?.physics.joints[0].id).toBe("rope");
 
     await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
     await settle();

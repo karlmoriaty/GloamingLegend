@@ -773,6 +773,67 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void PhysicsJointCommandsRoundTripAndUndo()
+    {
+        var (_, _, bridge) = Create();
+        var initial = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(0, initial.GetProperty("physics").GetProperty("jointCount").GetInt32());
+        Assert.Equal(0, initial.GetProperty("physics").GetProperty("joints").GetArrayLength());
+
+        var disabled = Error(bridge, Command(2, "setPhysicsJoints", "{\"joints\":[]}"));
+        Assert.Equal("GLW2001", disabled.GetProperty("code").GetString());
+        Assert.Equal("Physics settings are not enabled.", disabled.GetProperty("message").GetString());
+
+        Ok(bridge, Command(3, "setPhysics", "{\"enabled\":true}"));
+        const string rope = "{\"id\":\"rope\",\"kind\":\"distance\",\"bodyA\":\"room\",\"bodyB\":\"light\",\"pointA\":[0,1,0],\"pointB\":[0,0,0],\"min\":0,\"max\":2,\"springFrequency\":4,\"springDamping\":0.5}";
+        const string sixDof = "{\"id\":\"arm\",\"kind\":\"sixdof\",\"bodyA\":\"room\",\"bodyB\":\"light\",\"pointA\":[0,0,0],\"pointB\":[0,0,0],\"springFrequency\":5,\"springDamping\":0.2,\"linearLimits\":[{\"mode\":\"fixed\"},{\"mode\":\"limited\",\"min\":-1,\"max\":1},{\"mode\":\"free\"}],\"angularLimits\":[{\"mode\":\"free\"},{\"mode\":\"limited\",\"min\":-0.5,\"max\":0.5},{\"mode\":\"fixed\"}]}";
+        var applied = Ok(bridge, Command(4, "setPhysicsJoints", $"{{\"joints\":[{rope},{sixDof}]}}"));
+        var physics = applied.GetProperty("physics");
+        Assert.Equal(2, physics.GetProperty("jointCount").GetInt32());
+        var joints = physics.GetProperty("joints");
+        Assert.Equal(2, joints.GetArrayLength());
+        Assert.Equal("rope", joints[0].GetProperty("id").GetString());
+        Assert.Equal("distance", joints[0].GetProperty("kind").GetString());
+        Assert.Equal(1, joints[0].GetProperty("pointA")[1].GetDouble());
+        Assert.Equal(4, joints[0].GetProperty("springFrequency").GetDouble());
+        Assert.Equal(JsonValueKind.Null, joints[0].GetProperty("axis").ValueKind);
+        var arm = joints[1];
+        Assert.Equal("sixdof", arm.GetProperty("kind").GetString());
+        Assert.Equal("free", arm.GetProperty("angularLimits")[0].GetProperty("mode").GetString());
+        Assert.Equal(-0.5, arm.GetProperty("angularLimits")[1].GetProperty("min").GetDouble());
+        Assert.Equal(2, applied.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var undoBefore = applied.GetProperty("history").GetProperty("undoCount").GetInt32();
+        var unknownBody = Error(bridge, Command(5, "setPhysicsJoints", "{\"joints\":[{\"id\":\"rope\",\"kind\":\"distance\",\"bodyA\":\"ghost\",\"bodyB\":\"light\",\"pointA\":[0,0,0],\"pointB\":[0,0,0],\"min\":0,\"max\":2}]}"));
+        Assert.Equal("GLW2001", unknownBody.GetProperty("code").GetString());
+        Assert.Equal(
+            "场景校验失败：GL1702 /physics/joints/0/bodyA: Joint bodyA references unknown node 'ghost'.",
+            unknownBody.GetProperty("message").GetString());
+        var missingAxis = Error(bridge, Command(6, "setPhysicsJoints", "{\"joints\":[{\"id\":\"hinge\",\"kind\":\"hinge\",\"bodyA\":\"room\",\"bodyB\":\"light\",\"pointA\":[0,0,0],\"pointB\":[0,0,0]}]}"));
+        Assert.Equal("GLW2001", missingAxis.GetProperty("code").GetString());
+        Assert.Equal(
+            "场景校验失败：GL1702 /physics/joints/0/axis: Hinge joints require an axis.",
+            missingAxis.GetProperty("message").GetString());
+        var badDistance = Error(bridge, Command(7, "setPhysicsJoints", "{\"joints\":[{\"id\":\"rope\",\"kind\":\"distance\",\"bodyA\":\"room\",\"bodyB\":\"light\",\"pointA\":[0,0,0],\"pointB\":[0,0,0],\"min\":2,\"max\":1}]}"));
+        Assert.Equal("GLW2001", badDistance.GetProperty("code").GetString());
+        Assert.Equal(
+            "场景校验失败：GL1702 /physics/joints/0/max: Distance joint requires 0 <= min <= max.",
+            badDistance.GetProperty("message").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(8, "setPhysicsJoints", "{\"joints\":{}}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(9, "setPhysicsJoints", "{\"joints\":[{\"id\":\"rope\",\"kind\":\"distance\",\"bodyA\":\"room\",\"bodyB\":\"light\",\"pointA\":[0,0]}]}")).GetProperty("code").GetString());
+        var afterFailures = Ok(bridge, "{\"id\":10,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(undoBefore, afterFailures.GetProperty("history").GetProperty("undoCount").GetInt32());
+        Assert.Equal(2, afterFailures.GetProperty("physics").GetProperty("joints").GetArrayLength());
+
+        var cleared = Ok(bridge, Command(11, "setPhysicsJoints", "{\"joints\":[]}"));
+        Assert.Equal(0, cleared.GetProperty("physics").GetProperty("jointCount").GetInt32());
+        Assert.Equal(0, cleared.GetProperty("physics").GetProperty("joints").GetArrayLength());
+        var restored = Ok(bridge, "{\"id\":12,\"type\":\"edit.undo\"}");
+        Assert.Equal(2, restored.GetProperty("physics").GetProperty("joints").GetArrayLength());
+        Assert.Equal("rope", restored.GetProperty("physics").GetProperty("joints")[0].GetProperty("id").GetString());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

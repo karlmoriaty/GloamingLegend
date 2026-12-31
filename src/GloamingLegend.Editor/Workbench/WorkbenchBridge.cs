@@ -514,7 +514,7 @@ public sealed class WorkbenchBridge
     {
         if (physics is null)
         {
-            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, null, false, null);
+            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, [], false, null, false, null);
         }
         var solver = physics.Solver is { } settings
             ? new WorkbenchPhysicsSolverDto(
@@ -532,10 +532,38 @@ public sealed class WorkbenchBridge
             physics.Gravity.ToArray(),
             physics.FixedDeltaSeconds,
             physics.Joints.Count,
+            physics.Joints.Select(ToPhysicsJointDto).ToArray(),
             physics.CollisionMatrix is not null,
             physics.CollisionMatrix?.ToArray(),
             physics.Solver is not null,
             solver);
+    }
+
+    private static WorkbenchPhysicsJointDto ToPhysicsJointDto(PhysicsJointSettings joint)
+    {
+        return new WorkbenchPhysicsJointDto(
+            joint.Id,
+            KindText(joint.Kind),
+            joint.BodyA,
+            joint.BodyB,
+            joint.PointA.ToArray(),
+            joint.PointB.ToArray(),
+            joint.Axis?.ToArray(),
+            joint.Min,
+            joint.Max,
+            joint.SpringFrequency,
+            joint.SpringDamping,
+            joint.AxisX?.ToArray(),
+            joint.AxisY?.ToArray(),
+            joint.AxisX2?.ToArray(),
+            joint.AxisY2?.ToArray(),
+            ToAxisLimitDtos(joint.LinearLimits),
+            ToAxisLimitDtos(joint.AngularLimits));
+    }
+
+    private static IReadOnlyList<WorkbenchPhysicsAxisLimitDto>? ToAxisLimitDtos(IReadOnlyList<PhysicsAxisLimit>? limits)
+    {
+        return limits?.Select(limit => new WorkbenchPhysicsAxisLimitDto(KindText(limit.Mode), limit.Min, limit.Max)).ToArray();
     }
 
     private static string KindText<TEnum>(TEnum value)

@@ -317,6 +317,65 @@ public sealed class SceneAuthoringCommandTests
     }
 
     [Fact]
+    public void SetPhysicsJointsCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        var initialJoint = new PhysicsJointSettings
+        {
+            Id = "rope-initial",
+            Kind = PhysicsJointKind.Distance,
+            BodyA = "room",
+            BodyB = "light",
+            PointA = [0, 1, 0],
+            PointB = [0, 0, 0],
+            Min = 0.5,
+            Max = 1.5,
+        };
+        document.Physics = new PhysicsSettings { Joints = [initialJoint] };
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var hinge = new PhysicsJointSettings
+        {
+            Id = "hinge-arm",
+            Kind = PhysicsJointKind.Hinge,
+            BodyA = "room",
+            BodyB = "light",
+            PointA = [0, 0.5, 0],
+            PointB = [0, 0.5, 0],
+            Axis = [0, 0, 1],
+            Min = -0.5,
+            Max = 0.5,
+        };
+        var next = new List<PhysicsJointSettings> { hinge };
+        bus.Execute(new SetPhysicsJointsCommand(next));
+
+        var joints = document.Physics!.Joints;
+        Assert.Single(joints);
+        Assert.Equal("hinge-arm", joints[0].Id);
+        Assert.NotSame(next, joints);
+        Assert.NotSame(hinge, joints[0]);
+        hinge.PointA = [9, 9, 9];
+        hinge.Axis = [9, 9, 9];
+        Assert.Equal(new double[] { 0, 0.5, 0 }, joints[0].PointA);
+        Assert.Equal(new double[] { 0, 0, 1 }, joints[0].Axis);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Equal("rope-initial", document.Physics.Joints[0].Id);
+
+        bus.Execute(new SetPhysicsJointsCommand([]));
+        Assert.Empty(document.Physics.Joints);
+        Assert.True(bus.Undo());
+        Assert.Single(document.Physics.Joints);
+
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsJointsCommand([]).Undo(document));
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsJointsCommand([]).Execute(CreateScene()));
+    }
+
+    [Fact]
     public void SetNodePhysicsBodyCommandRoundTripsAndUndoes()
     {
         var document = CreateScene();

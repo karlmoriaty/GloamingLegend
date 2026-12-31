@@ -30,6 +30,7 @@ internal static class WorkbenchCommandFactory
             "setPhysics" => CreatePhysics(document, args),
             "setPhysicsSolver" => CreatePhysicsSolver(document, args),
             "setPhysicsCollisionMatrix" => CreatePhysicsCollisionMatrix(document, args),
+            "setPhysicsJoints" => CreatePhysicsJoints(document, args),
             "setPhysicsBody" => CreatePhysicsBody(document, args),
             "applyLightingPreset" => new ApplyLightingPresetCommand(RequireString(args, "preset")),
             "addNode" => CreateAddNode(args),
@@ -246,6 +247,133 @@ internal static class WorkbenchCommandFactory
             next = RequireLongs(matrix, 32, "matrix");
         }
         return new SetPhysicsCollisionMatrixCommand(next);
+    }
+
+    private static IEditorCommand CreatePhysicsJoints(SceneDocument document, JsonElement args)
+    {
+        if (document.Physics is null)
+        {
+            throw new InvalidOperationException("Physics settings are not enabled.");
+        }
+        var jointsElement = RequireProperty(args, "joints");
+        if (jointsElement.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid("字段 'joints' 必须是数组。");
+        }
+        var joints = new List<PhysicsJointSettings>();
+        var index = 0;
+        foreach (var item in jointsElement.EnumerateArray())
+        {
+            joints.Add(ParsePhysicsJoint(item, $"joints[{index}]"));
+            index++;
+        }
+        return new SetPhysicsJointsCommand(joints);
+    }
+
+    private static PhysicsJointSettings ParsePhysicsJoint(JsonElement element, string path)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid($"字段 '{path}' 必须是对象。");
+        }
+        var joint = new PhysicsJointSettings
+        {
+            Id = RequireNestedString(element, "id", path),
+            Kind = ParseEnum<PhysicsJointKind>(RequireNestedString(element, "kind", path), $"{path}.kind"),
+            BodyA = RequireNestedString(element, "bodyA", path),
+            BodyB = RequireNestedString(element, "bodyB", path),
+            PointA = RequireNestedNumbers(element, "pointA", 3, path),
+            PointB = RequireNestedNumbers(element, "pointB", 3, path),
+            Min = OptionalDouble(element, "min", path),
+            Max = OptionalDouble(element, "max", path),
+            SpringFrequency = OptionalDouble(element, "springFrequency", path),
+            SpringDamping = OptionalDouble(element, "springDamping", path),
+            LinearLimits = OptionalAxisLimits(element, "linearLimits", path),
+            AngularLimits = OptionalAxisLimits(element, "angularLimits", path),
+        };
+        if (element.TryGetProperty("axis", out var axis) && axis.ValueKind != JsonValueKind.Null)
+        {
+            joint.Axis = RequireNumbers(axis, 3, $"{path}.axis");
+        }
+        if (element.TryGetProperty("axisX", out var axisX) && axisX.ValueKind != JsonValueKind.Null)
+        {
+            joint.AxisX = RequireNumbers(axisX, 3, $"{path}.axisX");
+        }
+        if (element.TryGetProperty("axisY", out var axisY) && axisY.ValueKind != JsonValueKind.Null)
+        {
+            joint.AxisY = RequireNumbers(axisY, 3, $"{path}.axisY");
+        }
+        if (element.TryGetProperty("axisX2", out var axisX2) && axisX2.ValueKind != JsonValueKind.Null)
+        {
+            joint.AxisX2 = RequireNumbers(axisX2, 3, $"{path}.axisX2");
+        }
+        if (element.TryGetProperty("axisY2", out var axisY2) && axisY2.ValueKind != JsonValueKind.Null)
+        {
+            joint.AxisY2 = RequireNumbers(axisY2, 3, $"{path}.axisY2");
+        }
+        return joint;
+    }
+
+    private static string RequireNestedString(JsonElement element, string name, string path)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            throw Invalid($"缺少字符串字段 '{path}.{name}'。");
+        }
+        var text = value.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw Invalid($"字段 '{path}.{name}' 不能为空。");
+        }
+        return text;
+    }
+
+    private static double[] RequireNestedNumbers(JsonElement element, string name, int length, string path)
+    {
+        if (!element.TryGetProperty(name, out var value))
+        {
+            throw Invalid($"缺少字段 '{path}.{name}'。");
+        }
+        return RequireNumbers(value, length, $"{path}.{name}");
+    }
+
+    private static double? OptionalDouble(JsonElement element, string name, string path)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+        return RequireDouble(value, $"{path}.{name}");
+    }
+
+    private static IReadOnlyList<PhysicsAxisLimit>? OptionalAxisLimits(JsonElement element, string name, string path)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid($"字段 '{path}.{name}' 必须是数组或 null。");
+        }
+        var limits = new List<PhysicsAxisLimit>();
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            var itemPath = $"{path}.{name}[{index}]";
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw Invalid($"字段 '{itemPath}' 必须是对象。");
+            }
+            limits.Add(new PhysicsAxisLimit
+            {
+                Mode = ParseEnum<PhysicsAxisMode>(RequireNestedString(item, "mode", itemPath), $"{itemPath}.mode"),
+                Min = OptionalDouble(item, "min", itemPath),
+                Max = OptionalDouble(item, "max", itemPath),
+            });
+            index++;
+        }
+        return limits.AsReadOnly();
     }
 
     private static IEditorCommand CreatePhysicsBody(SceneDocument document, JsonElement args)

@@ -225,6 +225,8 @@
 
 - M13-C（编辑器工作台物理求解器设置）：C# 新增 `SetPhysicsSolverCommand` 与 `SceneCloner.ClonePhysicsSolver`，工作台协议向后兼容扩展 `snapshot.physics.solver`（可空 8 字段 DTO）与 `setPhysicsSolver` 命令（可选 `enabled` 与 velocitySteps/positionSteps/baumgarte/speculativeContactDistance/penetrationSlop/minVelocityForRestitution/timeBeforeSleep/pointVelocitySleepThreshold，按字段合并；需先启用世界物理；形状/类型错误 `GLW1004`，范围/未启用 `GLW2001`，校验失败自动回滚，可撤销/重做）；Vue Details 世界物理区新增求解器开关与 8 项参数编辑，DemoHost 同步同语义；Editor 测试 52/52、workbench 85/85（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
 
+- M13-C（编辑器工作台物理约束编辑）：C# 新增 `SetPhysicsJointsCommand` 与 `SceneCloner.ClonePhysicsJoints`/`ClonePhysicsJoint`，工作台协议向后兼容扩展 `snapshot.physics.joints`（完整关节 DTO 数组：id/kind/bodyA/bodyB/pointA/pointB/axis/min/max/springFrequency/springDamping/axisX/axisY/axisX2/axisY2/linearLimits/angularLimits，未启用物理时为空数组）与 `setPhysicsJoints` 命令（`joints` 数组整体替换；需先启用世界物理；形状/类型错误 `GLW1004`，节点引用/关节 ID/轴/弹簧/限位语义校验失败 `GLW2001` 并自动回滚，可撤销/重做）；Vue Details 世界物理区新增约束 JSON 文本编辑与应用按钮（本地解析错误与宿主校验错误分别提示且保持场景不变），DemoHost 同步同语义；Editor 测试 56/56、workbench 87/87（typecheck 与 build 通过），同步更新 ADR-052、M13 契约与验收报告。
+
 - M13-C（编辑器工作台物理碰撞矩阵设置）：C# 新增 `SetPhysicsCollisionMatrixCommand` 与 `SceneCloner.CloneCollisionMatrix`，工作台协议向后兼容扩展 `snapshot.physics.collisionMatrix`（32 个无符号 32 位整数掩码，可空）与 `setPhysicsCollisionMatrix` 命令（可选 `enabled` 与长度 32 的 `matrix` 整数数组，启用但省略 `matrix` 默认全 `4294967295`；需先启用世界物理；形状/长度错误 `GLW1004`，越界/不对称 `GLW2001`，校验失败自动回滚，可撤销/重做）；Vue Details 世界物理区新增碰撞矩阵开关与 32 层掩码输入（修改某层自动同步对称位），DemoHost 同步同语义；Editor 测试 54/54、workbench 86/86（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
 
 ### Fixed
