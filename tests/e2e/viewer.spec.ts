@@ -627,6 +627,49 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   })).toBe(false);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("adjusts tone mapping exposure from the Director controls", async ({ page }) => {
+  await page.goto("/?backend=webgl2");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.getByTestId("director-exposure-readout")).toHaveText("EV 1.00");
+  const slider = page.getByTestId("director-exposure");
+  await expect(slider).toBeEnabled();
+  const setExposure = async (value: number) => {
+    await slider.evaluate((element, next) => {
+      const input = element as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, String(next));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  };
+  await setExposure(1.75);
+  await expect(page.getByTestId("director-exposure-readout")).toHaveText("EV 1.75");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { renderer: { toneMappingExposure: number } } };
+    return host.__gloamingExperience?.renderer.toneMappingExposure;
+  })).toBeCloseTo(1.75, 5);
+  expect(await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { setExposure(value: number): boolean; getExposure(): number };
+    };
+    const instance = host.__gloamingExperience;
+    if (!instance) return null;
+    return {
+      zero: instance.setExposure(0),
+      negative: instance.setExposure(-1),
+      huge: instance.setExposure(11),
+      nan: instance.setExposure(Number.NaN),
+      current: instance.getExposure(),
+    };
+  })).toEqual({ zero: false, negative: false, huge: false, nan: false, current: 1.75 });
+  await setExposure(0.45);
+  await expect(page.getByTestId("director-exposure-readout")).toHaveText("EV 0.45");
+  expect(await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getExposure(): number } };
+    return host.__gloamingExperience?.getExposure();
+  })).toBeCloseTo(0.45, 5);
+  await setExposure(3);
+  await expect(page.getByTestId("director-exposure-readout")).toHaveText("EV 3.00");
+});
 test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
