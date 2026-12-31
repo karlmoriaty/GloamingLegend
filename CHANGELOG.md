@@ -215,6 +215,8 @@
 
 - M13-D（runtime 胶囊角色控制器）：新增 `@gloaminglegend/runtime/character-controller` 子路径导出 `createCharacterController`，基于 `WasmPhysicsSession.castRay` 实现胶囊角色行走（X/Z 轴分离多射线停墙/沿墙滑动）、重力与地面吸附、跳跃、天花板钳制、`grounded` 状态与 `teleport`，按 ≤1/60s 子步进并校验配置/输入；新增 `tests/runtime/character-controller.test.ts` 6 项，runtime 167/167，同步更新 M13 契约与验收报告。
 
+- M13-B/D（runtime 碰撞代理装配）：`buildScenePhysicsWorld` 识别 `_col_convex`/`_col_trimesh` 节点后缀与 `collision_type`/`gloamingLegend.collision.type` 元数据，将无显式 `physicsBody` 的代理节点按子树网格世界 AABB 装配为静态盒刚体（显式 `physicsBody` 优先，退化/无几何代理跳过，缺 id/重复 id 抛错）；`tests/runtime/scene-physics.test.ts` 新增 4 项，runtime 171/171，同步更新 M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。

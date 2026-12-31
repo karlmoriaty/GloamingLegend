@@ -1654,9 +1654,61 @@ function rejectJointSpring(joint: ScenePhysicsJointSettings): void {
   }
 }
 
+function readCollisionProxyKind(object: THREE.Object3D): "convex" | "trimesh" | null {
+  const raw = object.userData as Record<string, unknown>;
+  const direct = raw.collision_type;
+  if (direct === "convex" || direct === "trimesh") return direct;
+  const legend = raw.gloamingLegend;
+  if (isRecord(legend) && isRecord(legend.collision)) {
+    const type = legend.collision.type;
+    if (type === "convex" || type === "trimesh") return type;
+  }
+  if (object.name.endsWith("_col_convex")) return "convex";
+  if (object.name.endsWith("_col_trimesh")) return "trimesh";
+  return null;
+}
+
+function computeCollisionProxyBounds(
+  object: THREE.Object3D,
+): { position: ScenePhysicsVec3; params: [number, number, number] } | null {
+  object.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3();
+  bounds.makeEmpty();
+  const corner = new THREE.Vector3();
+  let meshCount = 0;
+  object.traverse((child) => {
+    const candidate = child as THREE.Object3D & { isMesh?: boolean; geometry?: THREE.BufferGeometry };
+    if (candidate.isMesh !== true || !candidate.geometry) return;
+    const geometry = candidate.geometry;
+    if (!geometry || typeof geometry.computeBoundingBox !== "function") return;
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    if (!box || box.isEmpty()) return;
+    for (let index = 0; index < 8; index += 1) {
+      corner
+        .set(
+          index & 1 ? box.max.x : box.min.x,
+          index & 2 ? box.max.y : box.min.y,
+          index & 4 ? box.max.z : box.min.z,
+        )
+        .applyMatrix4(child.matrixWorld);
+      bounds.expandByPoint(corner);
+    }
+    meshCount += 1;
+  });
+  if (meshCount === 0 || bounds.isEmpty()) return null;
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const params: [number, number, number] = [size.x / 2, size.y / 2, size.z / 2];
+  if (!params.every((value) => Number.isFinite(value) && value > 0)) return null;
+  return { position: { x: center.x, y: center.y, z: center.z }, params };
+}
+
 /**
  * Builds a physics world definition from GLB scene/node extras (`physics` and `physicsBody`).
  * Node world transforms become body transforms; box/sphere/plane collider shapes come from exported `shape`/`params`.
+ * Collision proxy nodes named `*_col_convex` / `*_col_trimesh` (or carrying `collision_type` /
+ * `gloamingLegend.collision.type`) without an explicit physicsBody become static box bodies from their world AABB.
  * Throws for invalid physics metadata; returns an empty body list when no node has a usable collider.
  */
 export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorldDefinition {
@@ -1677,31 +1729,57 @@ export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorl
   const scale = new THREE.Vector3();
   source.traverse((object) => {
     const body = readPhysicsBody(object);
-    if (!body || !body.shape || !body.params) return;
+    if (body && body.shape && body.params) {
+      const nodeId = readSceneNodeId(object);
+      if (!nodeId) throw new Error("Physics body node is missing gloamingLegend.id.");
+      if (Object.prototype.hasOwnProperty.call(world.bodyIndexByNodeId, nodeId)) {
+        throw new Error(`Duplicate physics body node id '${nodeId}'.`);
+      }
+      if (body.shape === "plane" && (body.motion !== "static" || body.trigger)) {
+        throw new Error(`Plane physics body '${nodeId}' must be static and non-trigger.`);
+      }
+      object.matrixWorld.decompose(position, quaternion, scale);
+      const index = world.bodies.length;
+      world.bodyIndexByNodeId[nodeId] = index;
+      world.bodies.push({
+        nodeId,
+        shape: body.shape,
+        motion: body.motion,
+        params: [...body.params],
+        position: { x: position.x, y: position.y, z: position.z },
+        rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+        friction: body.friction,
+        restitution: body.restitution,
+        linearDamping: body.linearDamping,
+        angularDamping: body.angularDamping,
+        collisionLayer: body.collisionLayer,
+        trigger: body.trigger,
+      });
+      return;
+    }
+    if (readCollisionProxyKind(object) === null) return;
     const nodeId = readSceneNodeId(object);
-    if (!nodeId) throw new Error("Physics body node is missing gloamingLegend.id.");
+    if (!nodeId) throw new Error("Collision proxy node is missing a name or gloamingLegend.id.");
     if (Object.prototype.hasOwnProperty.call(world.bodyIndexByNodeId, nodeId)) {
       throw new Error(`Duplicate physics body node id '${nodeId}'.`);
     }
-    if (body.shape === "plane" && (body.motion !== "static" || body.trigger)) {
-      throw new Error(`Plane physics body '${nodeId}' must be static and non-trigger.`);
-    }
-    object.matrixWorld.decompose(position, quaternion, scale);
+    const bounds = computeCollisionProxyBounds(object);
+    if (!bounds) return;
     const index = world.bodies.length;
     world.bodyIndexByNodeId[nodeId] = index;
     world.bodies.push({
       nodeId,
-      shape: body.shape,
-      motion: body.motion,
-      params: [...body.params],
-      position: { x: position.x, y: position.y, z: position.z },
-      rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
-      friction: body.friction,
-      restitution: body.restitution,
-      linearDamping: body.linearDamping,
-      angularDamping: body.angularDamping,
-      collisionLayer: body.collisionLayer,
-      trigger: body.trigger,
+      shape: "box",
+      motion: "static",
+      params: [...bounds.params],
+      position: bounds.position,
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      friction: 0.5,
+      restitution: 0,
+      linearDamping: 0.05,
+      angularDamping: 0.05,
+      collisionLayer: 0,
+      trigger: false,
     });
   });
 
