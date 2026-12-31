@@ -290,6 +290,7 @@ export function App() {
   const demoMode = new URLSearchParams(window.location.search).get("demo") === "christmas";
   const embedMode = new URLSearchParams(window.location.search).get("embed") === "1";
   const toolsMode = new URLSearchParams(window.location.search).get("tools") === "1" || embedMode;
+  const physicsMode = new URLSearchParams(window.location.search).has("physics");
   const postToHost = (payload: Record<string, unknown>) => {
     if (embedMode) {
       if (window.parent !== window) {
@@ -469,6 +470,7 @@ export function App() {
       cameraNodeId: cameraId,
       controls: !driftMode,
       gizmo: toolsMode,
+      physics: physicsMode,
       resolveAssetUrl: resolveSceneAssetUrl,
       ...(backendPreference ? { backend: backendPreference } : {}),
       onNodePick: (nodeId) => {

@@ -32,6 +32,7 @@ import {
 } from "./gizmo.js";
 import { applyLookAngles, applyLookDelta, anglesFromCamera, type LookAngles } from "./play.js";
 import { validateCameraPose, type CameraPose } from "./camera-timeline.js";
+import type { WasmBodyState } from "./physics-wasm.js";
 
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
@@ -98,9 +99,19 @@ export interface CreateExperienceOptions {
   onTransformCommit?: (commit: TransformCommit) => void;
   /** Resolves texture/HDRI asset IDs (scene v2 material slots) to loadable URLs. */
   resolveAssetUrl?: AssetUrlResolver;
+  /** Starts scene physics playback from GLB physics metadata before `onReady`; ignored when the scene has no bodies. */
+  physics?: boolean;
 }
 
 export type AssetUrlResolver = (assetId: string) => string | undefined;
+
+export interface ExperiencePhysics {
+  readonly active: boolean;
+  readonly bodyCount: number;
+  readonly stepIndex: number;
+  start(): Promise<boolean>;
+  stop(): void;
+}
 
 export interface Experience {
   readonly scene: THREE.Scene;
@@ -109,6 +120,7 @@ export interface Experience {
   readonly stats: RuntimeStats;
   readonly animation: AnimationController;
   readonly viewport: ViewportController;
+  readonly physics: ExperiencePhysics;
   readonly cameraNodeId: string;
   readonly backend: RenderBackend;
   readonly fallbackReason: string | undefined;
@@ -1870,6 +1882,104 @@ export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorl
   return world;
 }
 
+export interface ScenePhysicsPlayback {
+  readonly bodyCount: number;
+  readonly fixedDeltaSeconds: number;
+  readonly stepIndex: number;
+  /** Advances up to 6 fixed steps (clamped by 0.25s) and writes non-static body transforms back to scene nodes. */
+  advance(deltaSeconds: number): number;
+  dispose(): void;
+}
+
+const MAX_PLAYBACK_STEPS_PER_ADVANCE = 6;
+
+/**
+ * Creates a live Jolt WASM playback for the GLB scene's physics metadata and drives scene nodes in their parent
+ * space. Returns null when the scene exposes no physics bodies.
+ */
+export async function createScenePhysicsPlayback(source: THREE.Object3D): Promise<ScenePhysicsPlayback | null> {
+  const world = buildScenePhysicsWorld(source);
+  if (world.bodies.length === 0) return null;
+  const nodeById = new Map<string, THREE.Object3D>();
+  source.traverse((object) => {
+    const nodeId = readSceneNodeId(object);
+    if (nodeId && !nodeById.has(nodeId)) nodeById.set(nodeId, object);
+  });
+  const nodes = world.bodies.map((body) => {
+    const node = nodeById.get(body.nodeId);
+    if (!node) throw new Error(`Physics body node '${body.nodeId}' is missing from the scene.`);
+    return node;
+  });
+  const { createPhysicsSession } = await import("./physics-wasm.js");
+  const session = await createPhysicsSession(world);
+  try {
+    for (const command of world.commands) session.applyCommand({ ...command, step: 0 });
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+
+  const fixedDeltaSeconds = world.fixedDeltaSeconds;
+  const worldPosition = new THREE.Vector3();
+  const worldQuaternion = new THREE.Quaternion();
+  const parentQuaternion = new THREE.Quaternion();
+  let accumulator = 0;
+  let stepIndex = 0;
+  let disposed = false;
+
+  const applyStates = (states: WasmBodyState[]) => {
+    for (let index = 0; index < nodes.length; index += 1) {
+      const state = states[index];
+      const node = nodes[index];
+      const body = world.bodies[index];
+      if (!state || !node || !body || body.motion === "static") continue;
+      worldPosition.set(state.position.x, state.position.y, state.position.z);
+      worldQuaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
+      const parent = node.parent;
+      if (!parent) {
+        node.position.copy(worldPosition);
+        node.quaternion.copy(worldQuaternion);
+        continue;
+      }
+      parent.updateWorldMatrix(true, false);
+      parent.getWorldQuaternion(parentQuaternion);
+      node.position.copy(parent.worldToLocal(worldPosition));
+      node.quaternion.copy(parentQuaternion.invert().multiply(worldQuaternion));
+    }
+  };
+
+  return {
+    bodyCount: world.bodies.length,
+    fixedDeltaSeconds,
+    get stepIndex() {
+      return stepIndex;
+    },
+    advance(deltaSeconds) {
+      if (disposed || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return 0;
+      accumulator += Math.min(deltaSeconds, 0.25);
+      let stepped = 0;
+      while (accumulator >= fixedDeltaSeconds && stepped < MAX_PLAYBACK_STEPS_PER_ADVANCE) {
+        try {
+          const result = session.step();
+          stepIndex = result.step + 1;
+          applyStates(result.bodies);
+        } catch {
+          break;
+        }
+        accumulator -= fixedDeltaSeconds;
+        stepped += 1;
+      }
+      if (stepped === MAX_PLAYBACK_STEPS_PER_ADVANCE) accumulator = 0;
+      return stepped;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      session.dispose();
+    },
+  };
+}
+
 export function readToneMapping(value: unknown): THREE.ToneMapping {
   switch (value) {
     case "aces":
@@ -3278,6 +3388,52 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     resizeObserver.observe(options.container);
     rebuildPostPipeline();
 
+    let physicsPlayback: ScenePhysicsPlayback | null = null;
+    let physicsBodyCount = 0;
+    let physicsGeneration = 0;
+    let physicsStarting: Promise<boolean> | null = null;
+    const stopPhysics = () => {
+      physicsGeneration += 1;
+      physicsPlayback?.dispose();
+      physicsPlayback = null;
+      physicsBodyCount = 0;
+    };
+    const startPhysics = (): Promise<boolean> => {
+      if (disposed) return Promise.resolve(false);
+      if (physicsPlayback) return Promise.resolve(true);
+      if (physicsStarting) return physicsStarting;
+      const generation = physicsGeneration;
+      physicsStarting = (async () => {
+        try {
+          const playback = await createScenePhysicsPlayback(scene);
+          if (disposed || generation !== physicsGeneration) {
+            playback?.dispose();
+            return false;
+          }
+          if (!playback) return false;
+          physicsPlayback = playback;
+          physicsBodyCount = playback.bodyCount;
+          return true;
+        } finally {
+          physicsStarting = null;
+        }
+      })();
+      return physicsStarting;
+    };
+    const experiencePhysics: ExperiencePhysics = {
+      get active() {
+        return physicsPlayback !== null && !disposed;
+      },
+      get bodyCount() {
+        return physicsBodyCount;
+      },
+      get stepIndex() {
+        return physicsPlayback?.stepIndex ?? 0;
+      },
+      start: startPhysics,
+      stop: stopPhysics,
+    };
+
     let lastTime = 0;
     const frameTimes: number[] = [];
     const renderFrame = (deltaSeconds: number) => {
@@ -3296,7 +3452,10 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         if (frameTimes.length > 120) frameTimes.shift();
       }
       const deltaSeconds = lastTime > 0 ? (now - lastTime) / 1000 : 0;
-      if (!paused) animation.update(deltaSeconds);
+      if (!paused) {
+        animation.update(deltaSeconds);
+        if (playing) physicsPlayback?.advance(deltaSeconds);
+      }
       lastTime = now;
       if (!playing) controls?.update();
       for (const entry of selectionHelpers) entry.helper.update();
@@ -3311,6 +3470,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       animation,
       viewport,
+      physics: experiencePhysics,
       renderer,
       get backend() {
         return backendResult.backend;
@@ -3560,6 +3720,10 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       dispose() {
         if (disposed) return;
         disposed = true;
+        physicsGeneration += 1;
+        physicsPlayback?.dispose();
+        physicsPlayback = null;
+        physicsBodyCount = 0;
         viewport.dispose();
         renderer.setAnimationLoop(null);
         resizeObserver?.disconnect();
@@ -3589,6 +3753,8 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         canvas.remove();
       },
     };
+
+    if (options.physics) await startPhysics();
 
     renderFrame(0);
     firstFrameMs = performance.now() - firstFrameStarted;
