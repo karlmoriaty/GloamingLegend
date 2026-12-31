@@ -345,7 +345,7 @@ export function App() {
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const [timelineCurve, setTimelineCurve] = useState<[string, string, string, string]>(["0.42", "0", "0.58", "1"]);
   const [newKeyTime, setNewKeyTime] = useState("0");
-  const [keyPose, setKeyPose] = useState({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
+  const [keyPose, setKeyPose] = useState({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0", fov: "" });
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineAnchorRef = useRef<CameraPose | null>(null);
   const timelinePresetRef = useRef<TimelinePresetValue>("orbit-cw");
@@ -454,7 +454,7 @@ export function App() {
     setTimelineEasing("ease-in-out");
     setTimelineCurve(["0.42", "0", "0.58", "1"]);
     setNewKeyTime("0");
-    setKeyPose({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0" });
+    setKeyPose({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0", fov: "" });
     if (piePollRef.current !== null) {
       window.clearInterval(piePollRef.current);
       piePollRef.current = null;
@@ -1449,12 +1449,20 @@ export function App() {
       setTimelineNote("POSE FAILED");
       return;
     }
+    const fovText = keyPose.fov.trim();
+    const fov = fovText === "" ? undefined : Number(fovText);
+    if (fov !== undefined && !Number.isFinite(fov)) {
+      setTimelineNote("POSE FAILED");
+      return;
+    }
+    const nextPose: CameraPose = {
+      position: [px!, py!, pz!],
+      target: [tx!, ty!, tz!],
+      ...(fov !== undefined ? { fov } : {}),
+    };
     let frames;
     try {
-      frames = setCameraKeyframePose(timeline.keyframes, timeline.time, {
-        position: [px!, py!, pz!],
-        target: [tx!, ty!, tz!],
-      });
+      frames = setCameraKeyframePose(timeline.keyframes, timeline.time, nextPose);
     } catch {
       setTimelineNote("POSE FAILED");
       return;
@@ -1470,7 +1478,7 @@ export function App() {
     setTimelinePlaying(false);
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
-    setTimelineNote(`POSE · ${cursor.toFixed(2)}s`);
+    setTimelineNote(`${fov !== undefined ? "POSE + FOV" : "POSE"} · ${cursor.toFixed(2)}s`);
   };
   const removeTimelineKeyAtCursor = () => {
     const timeline = timelineRef.current;
@@ -2979,8 +2987,23 @@ export function App() {
             ))}
           </div>
           <div className="director-transport">
+            <label className="mono" htmlFor="timeline-fov">FOV</label>
+            <input
+              id="timeline-fov"
+              className="select"
+              data-testid="timeline-fov"
+              type="number"
+              min={10}
+              max={120}
+              step={1}
+              placeholder="KEEP"
+              value={keyPose.fov}
+              disabled={!ready}
+              onChange={(event) => setKeyPose((previous) => ({ ...previous, fov: event.target.value }))}
+              aria-label="Keyframe field of view"
+            />
             <button type="button" className="tool-button" data-testid="timeline-apply-pose" disabled={!ready} onClick={applyTimelinePose}>APPLY POSE</button>
-            <span className="tool-readout">X/Y/Z · TGT</span>
+            <span className="tool-readout">X/Y/Z · TGT · DEG</span>
           </div>
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="timeline-export" disabled={!ready} onClick={exportTimeline}>EXPORT MOVE</button>
