@@ -219,6 +219,8 @@
 
 - M13-C（viewer 编辑态碰撞线框预览）：新增 `apps/interior-viewer/src/colliderPreview.ts`，场景加载后基于 `buildScenePhysicsWorld` 生成世界空间 `gloaming-collider-preview` 线框组（盒/球线框、跳过无限平面、附带 `nodeId`/`shape`），Director Physics PIE 区新增 `COLLIDERS` 开关与计数状态（无碰撞体或 PIE 运行中禁用、启动 PIE 自动隐藏、重载/卸载释放资源）；viewer E2E 新增编辑态碰撞线框切换用例并通过场景 PIE 回归，同步更新 M13 契约与验收报告。
 
+- M13-D（runtime `createExperience` 场景物理回放）：新增 `createScenePhysicsPlayback`，基于 `buildScenePhysicsWorld` 创建 WASM 实时会话并将动态刚体世界变换换算回父空间写回节点；`createExperience` 新增 `physics?: boolean` 与 `Experience.physics`（`active`/`bodyCount`/`stepIndex`/`start`/`stop`），回放仅在播放且未暂停时随动画循环固定步进；viewer 支持 `?physics` 启用；`tests/runtime/scene-physics.test.ts` 新增 2 项（21 项），`npm run test:runtime` 173/173；viewer E2E 新增 `runs scene physics playback through createExperience` 并通过 3 项物理 E2E 回归，同步更新 M13 契约、验收报告与 M15 进度。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
