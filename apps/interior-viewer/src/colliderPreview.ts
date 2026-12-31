@@ -1,16 +1,13 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import {
-  BoxGeometry,
-  EdgesGeometry,
   Group,
   LineBasicMaterial,
   LineSegments,
-  SphereGeometry,
-  WireframeGeometry,
   type Scene,
 } from "three";
 import { buildScenePhysicsWorld } from "@gloaminglegend/runtime";
+import { createPhysicsWireGeometry } from "./physicsWireGeometry";
 
 export interface ColliderPreviewHandle {
   readonly count: number;
@@ -21,8 +18,9 @@ export interface ColliderPreviewHandle {
 }
 
 /**
- * Builds an edit-mode collider overlay from the scene's physics metadata. Box and sphere bodies render as
- * world-space wireframes under a single `gloaming-collider-preview` group; infinite planes are counted but skipped.
+ * Builds an edit-mode collider overlay from the scene's physics metadata. Box, sphere, convex hull and trimesh
+ * bodies render as world-space wireframes under a single `gloaming-collider-preview` group; infinite planes are
+ * counted but skipped.
  */
 export function attachColliderPreview(scene: Scene): ColliderPreviewHandle {
   const world = buildScenePhysicsWorld(scene);
@@ -38,12 +36,8 @@ export function attachColliderPreview(scene: Scene): ColliderPreviewHandle {
   let wireCount = 0;
   world.bodies.forEach((body, index) => {
     if (body.shape === "plane") return;
-    const geometry =
-      body.shape === "box"
-        ? new BoxGeometry(body.params[0]! * 2, body.params[1]! * 2, body.params[2]! * 2)
-        : new SphereGeometry(body.params[0]!, 16, 12);
-    const wireGeometry = body.shape === "box" ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry);
-    geometry.dispose();
+    const wireGeometry = createPhysicsWireGeometry(body);
+    if (!wireGeometry) return;
     const wire = new LineSegments(wireGeometry, material);
     wire.name = `collider-preview-${index}`;
     wire.position.set(body.position.x, body.position.y, body.position.z);

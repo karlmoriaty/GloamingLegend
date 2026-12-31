@@ -54,6 +54,32 @@ export interface GloamingJoltModule {
     collisionLayer: number,
     isSensor: number,
   ): number;
+  _gj_world_add_convex_hull_body(
+    world: number,
+    points: number,
+    pointCount: number,
+    motion: number,
+    position: number,
+    rotation: number,
+    friction: number,
+    restitution: number,
+    collisionLayer: number,
+    isSensor: number,
+  ): number;
+  _gj_world_add_mesh_body(
+    world: number,
+    vertices: number,
+    vertexCount: number,
+    indices: number,
+    indexCount: number,
+    motion: number,
+    position: number,
+    rotation: number,
+    friction: number,
+    restitution: number,
+    collisionLayer: number,
+    isSensor: number,
+  ): number;
   _gj_world_remove_body(world: number, bodyId: number): number;
   _gj_world_set_linear_velocity(world: number, bodyId: number, x: number, y: number, z: number): number;
   _gj_world_apply_impulse(world: number, bodyId: number, x: number, y: number, z: number): number;

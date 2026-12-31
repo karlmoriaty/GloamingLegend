@@ -17,13 +17,19 @@ export interface WasmQuat {
   w: number;
 }
 
-export type WasmShape = "box" | "sphere" | "capsule" | "plane";
+export type WasmShape = "box" | "sphere" | "capsule" | "plane" | "convex" | "trimesh";
 export type WasmMotion = "static" | "dynamic" | "kinematic";
 
 export interface WasmReplayBody {
   shape: WasmShape;
   motion: WasmMotion;
   params: number[];
+  /** Flat xyz triples for `convex` hull shapes (4..256 points). */
+  points?: number[];
+  /** Flat xyz triples for static `trimesh` shapes. */
+  vertices?: number[];
+  /** Triangle index triples into `vertices` for static `trimesh` shapes. */
+  indices?: number[];
   position: WasmVec3;
   rotation?: WasmQuat;
   friction?: number;
@@ -169,7 +175,8 @@ export interface WasmPhysicsSession {
   dispose(): void;
 }
 
-const SHAPE_CODES: Record<WasmShape, number> = { box: 0, sphere: 1, capsule: 2, plane: 3 };
+const SHAPE_CODES: Record<"box" | "sphere" | "capsule" | "plane", number> = { box: 0, sphere: 1, capsule: 2, plane: 3 };
+const MAX_CONVEX_HULL_POINTS = 256;
 const MOTION_CODES: Record<WasmMotion, number> = { static: 0, dynamic: 1, kinematic: 2 };
 const DEFAULT_SOLVER: WasmSolverSettings = {
   velocitySteps: 10,
@@ -265,6 +272,119 @@ function readRotation(value: unknown): [number, number, number, number] {
     throw new Error("Replay rotation must be complete and finite.");
   }
   return [quat.x, quat.y, quat.z, quat.w];
+}
+
+function readConvexHullPoints(body: WasmReplayBody, index: number): number[] {
+  if (!Array.isArray(body.points) || !body.points.every(isFiniteNumber)) {
+    throw new Error(`Replay body ${index} convex points must be finite numbers.`);
+  }
+  if (body.points.length % 3 !== 0) throw new Error(`Replay body ${index} convex points must be flat xyz triples.`);
+  const count = body.points.length / 3;
+  if (count < 4 || count > MAX_CONVEX_HULL_POINTS) {
+    throw new Error(`Replay body ${index} convex hull requires between 4 and ${MAX_CONVEX_HULL_POINTS} points.`);
+  }
+  return body.points;
+}
+
+function readMeshData(body: WasmReplayBody, index: number): { vertices: number[]; indices: number[] } {
+  if (!Array.isArray(body.vertices) || !body.vertices.every(isFiniteNumber)) {
+    throw new Error(`Replay body ${index} mesh vertices must be finite numbers.`);
+  }
+  if (body.vertices.length % 3 !== 0) throw new Error(`Replay body ${index} mesh vertices must be flat xyz triples.`);
+  const vertexCount = body.vertices.length / 3;
+  if (vertexCount < 3) throw new Error(`Replay body ${index} mesh requires at least 3 vertices.`);
+  if (!Array.isArray(body.indices) || !body.indices.every((value) => Number.isInteger(value))) {
+    throw new Error(`Replay body ${index} mesh indices must be integers.`);
+  }
+  if (body.indices.length < 3 || body.indices.length % 3 !== 0) {
+    throw new Error(`Replay body ${index} mesh indices must contain a positive multiple of 3 entries.`);
+  }
+  for (let triangle = 0; triangle < body.indices.length; triangle += 3) {
+    const i0 = body.indices[triangle]!;
+    const i1 = body.indices[triangle + 1]!;
+    const i2 = body.indices[triangle + 2]!;
+    if (i0 < 0 || i0 >= vertexCount || i1 < 0 || i1 >= vertexCount || i2 < 0 || i2 >= vertexCount) {
+      throw new Error(`Replay body ${index} mesh index out of range.`);
+    }
+    if (i0 === i1 || i1 === i2 || i0 === i2) {
+      throw new Error(`Replay body ${index} mesh triangle indices must be distinct.`);
+    }
+  }
+  return { vertices: body.vertices, indices: body.indices };
+}
+
+function createWasmBody(
+  module: GloamingJoltModule,
+  world: number,
+  allocate: (values: readonly number[]) => number,
+  allocateInts: (values: readonly number[]) => number,
+  body: WasmReplayBody,
+  index: number,
+): number {
+  const motionCode = MOTION_CODES[body.motion];
+  if (motionCode === undefined) throw new Error(`Unknown replay body motion '${String(body.motion)}'.`);
+  if (!isFiniteVec(body.position)) throw new Error(`Replay body ${index} position must be finite.`);
+  if (body.trigger === true && body.shape === "plane") throw new Error("Plane bodies cannot be triggers.");
+  const positionPointer = allocate([body.position.x, body.position.y, body.position.z, 0]);
+  const rotationPointer = allocate(readRotation(body.rotation));
+  const friction = body.friction ?? 0.5;
+  const restitution = body.restitution ?? 0;
+  const collisionLayer = body.collisionLayer ?? 0;
+  const isSensor = body.trigger === true ? 1 : 0;
+  let bodyId = -1;
+  if (body.shape === "convex") {
+    const points = readConvexHullPoints(body, index);
+    const pointsPointer = allocate(points);
+    bodyId = module._gj_world_add_convex_hull_body(
+      world,
+      pointsPointer,
+      points.length / 3,
+      motionCode,
+      positionPointer,
+      rotationPointer,
+      friction,
+      restitution,
+      collisionLayer,
+      isSensor,
+    );
+  } else if (body.shape === "trimesh") {
+    if (motionCode !== 0) throw new Error(`Replay body ${index} trimesh must be static.`);
+    const mesh = readMeshData(body, index);
+    const verticesPointer = allocate(mesh.vertices);
+    const indicesPointer = allocateInts(mesh.indices);
+    bodyId = module._gj_world_add_mesh_body(
+      world,
+      verticesPointer,
+      mesh.vertices.length / 3,
+      indicesPointer,
+      mesh.indices.length,
+      motionCode,
+      positionPointer,
+      rotationPointer,
+      friction,
+      restitution,
+      collisionLayer,
+      isSensor,
+    );
+  } else {
+    const shapeCode = SHAPE_CODES[body.shape];
+    if (shapeCode === undefined) throw new Error(`Unknown replay body shape '${String(body.shape)}'.`);
+    if (!Array.isArray(body.params) || !body.params.every(isFiniteNumber)) throw new Error(`Replay body ${index} params must be finite numbers.`);
+    bodyId = module._gj_world_add_body(
+      world,
+      shapeCode,
+      allocate(body.params),
+      motionCode,
+      positionPointer,
+      rotationPointer,
+      friction,
+      restitution,
+      collisionLayer,
+      isSensor,
+    );
+  }
+  if (bodyId < 1) throw new Error(`Jolt WASM body creation failed for body ${index}: ${lastError(module)}`);
+  return bodyId;
 }
 
 interface SingleRun {
@@ -493,30 +613,8 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
     const states: Array<WasmBodyState | undefined> = [];
     for (let index = 0; index < definition.bodies.length; index += 1) {
       const body = definition.bodies[index]!;
-      const shapeCode = SHAPE_CODES[body.shape];
-      const motionCode = MOTION_CODES[body.motion];
-      if (shapeCode === undefined) throw new Error(`Unknown replay body shape '${String(body.shape)}'.`);
-      if (motionCode === undefined) throw new Error(`Unknown replay body motion '${String(body.motion)}'.`);
-      if (!Array.isArray(body.params) || !body.params.every(isFiniteNumber)) throw new Error(`Replay body ${index} params must be finite numbers.`);
-      if (!isFiniteVec(body.position)) throw new Error(`Replay body ${index} position must be finite.`);
-      if (body.trigger === true && body.shape === "plane") throw new Error("Plane bodies cannot be triggers.");
-      const paramsPointer = allocate(body.params);
-      const bodyPositionPointer = allocate([body.position.x, body.position.y, body.position.z, 0]);
-      const bodyRotationPointer = allocate(readRotation(body.rotation));
-      const bodyId = module._gj_world_add_body(
-        world,
-        shapeCode,
-        paramsPointer,
-        motionCode,
-        bodyPositionPointer,
-        bodyRotationPointer,
-        body.friction ?? 0.5,
-        body.restitution ?? 0,
-        body.collisionLayer ?? 0,
-        body.trigger === true ? 1 : 0,
-      );
-      if (bodyId < 1) throw new Error(`Jolt WASM body creation failed for body ${index}: ${lastError(module)}`);
-      if (motionCode !== 0) {
+      const bodyId = createWasmBody(module, world, allocate, allocateInts, body, index);
+      if (body.motion !== "static") {
         const dampingApplied = module._gj_world_set_body_damping(world, bodyId, body.linearDamping ?? 0.05, body.angularDamping ?? 0.05);
         if (dampingApplied !== 1) throw new Error(`Jolt WASM damping update failed for body ${index}: ${lastError(module)}`);
       }
@@ -698,7 +796,7 @@ async function simulateOnce(definition: WasmReplayDefinition): Promise<SingleRun
 
 /**
  * Runs a replay definition twice on fresh Jolt WASM worlds and verifies identical final body states and trigger events.
- * Supports rigid bodies (box/sphere/capsule/static plane), friction/restitution/damping, collision layers/matrix, solver settings,
+ * Supports rigid bodies (box/sphere/capsule/static plane/convex hull/static trimesh), friction/restitution/damping, collision layers/matrix, solver settings,
  * trigger sensors, basic commands (setVelocity/applyImpulse/setAngularVelocity/applyTorque/moveKinematic/setGravity/removeBody)
  * and constraints (addDistanceConstraint with optional spring, addPointConstraint, addHingeConstraint/addSliderConstraint with
  * optional limits, addSixDofConstraint with frames/limits/optional translation spring).
@@ -813,27 +911,8 @@ export async function createPhysicsSession(definition: WasmPhysicsWorldDefinitio
     const states: Array<WasmBodyState | undefined> = [];
     for (let index = 0; index < definition.bodies.length; index += 1) {
       const body = definition.bodies[index]!;
-      const shapeCode = SHAPE_CODES[body.shape];
-      const motionCode = MOTION_CODES[body.motion];
-      if (shapeCode === undefined) throw new Error(`Unknown replay body shape '${String(body.shape)}'.`);
-      if (motionCode === undefined) throw new Error(`Unknown replay body motion '${String(body.motion)}'.`);
-      if (!Array.isArray(body.params) || !body.params.every(isFiniteNumber)) throw new Error(`Replay body ${index} params must be finite numbers.`);
-      if (!isFiniteVec(body.position)) throw new Error(`Replay body ${index} position must be finite.`);
-      if (body.trigger === true && body.shape === "plane") throw new Error("Plane bodies cannot be triggers.");
-      const bodyId = module._gj_world_add_body(
-        world,
-        shapeCode,
-        allocate(body.params),
-        motionCode,
-        allocate([body.position.x, body.position.y, body.position.z, 0]),
-        allocate(readRotation(body.rotation)),
-        body.friction ?? 0.5,
-        body.restitution ?? 0,
-        body.collisionLayer ?? 0,
-        body.trigger === true ? 1 : 0,
-      );
-      if (bodyId < 1) throw new Error(`Jolt WASM body creation failed for body ${index}: ${lastError(module)}`);
-      if (motionCode !== 0) {
+      const bodyId = createWasmBody(module, world, allocate, allocateInts, body, index);
+      if (body.motion !== "static") {
         const dampingApplied = module._gj_world_set_body_damping(world, bodyId, body.linearDamping ?? 0.05, body.angularDamping ?? 0.05);
         if (dampingApplied !== 1) throw new Error(`Jolt WASM damping update failed for body ${index}: ${lastError(module)}`);
       }
