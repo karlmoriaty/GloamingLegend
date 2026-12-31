@@ -1043,6 +1043,71 @@ describe("scene physics world assembly", () => {
     expect(playback!.moveKinematic("platform", { x: 1, y: 1, z: 0 })).toBe(false);
     expect(playback!.removeBody("platform")).toBe(false);
   });
+
+  it("adds and removes distance and point constraints through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 3, 0]);
+    const ball = physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }, [4, 6, 0]);
+    root.add(ground, box, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.addPointConstraint("missing", "box", { x: 0, y: 5, z: 0 }, { x: 0, y: 3, z: 0 })).toBeNull();
+      expect(playback!.addPointConstraint("ground", "missing", { x: 0, y: 5, z: 0 }, { x: 0, y: 3, z: 0 })).toBeNull();
+      expect(playback!.addPointConstraint("ground", "ground", { x: 0, y: 5, z: 0 }, { x: 0, y: 3, z: 0 })).toBeNull();
+      expect(
+        playback!.addDistanceConstraint("box", "box", { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 0.5, 1),
+      ).toBeNull();
+      expect(() =>
+        playback!.addDistanceConstraint("ground", "box", { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 2, 1),
+      ).toThrow(/minDistance/);
+      expect(() =>
+        playback!.addPointConstraint("ground", "box", { x: Number.NaN, y: 5, z: 0 }, { x: 0, y: 3, z: 0 }),
+      ).toThrow(/finite/);
+
+      const pointId = playback!.addPointConstraint(
+        "ground",
+        "box",
+        { x: 0, y: 5, z: 0 },
+        { x: 0, y: 3, z: 0 },
+      );
+      expect(pointId).not.toBeNull();
+      expect(pointId!).toBeGreaterThan(0);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(box.position.y).toBeGreaterThan(3.2);
+      expect(playback!.removeConstraint(pointId!)).toBe(true);
+      expect(playback!.removeConstraint(pointId!)).toBe(false);
+
+      const distanceId = playback!.addDistanceConstraint(
+        "ground",
+        "ball",
+        { x: 4, y: 2, z: 0 },
+        { x: 4, y: 6, z: 0 },
+        0.5,
+        1.5,
+        { frequency: 4, damping: 0.5 },
+      );
+      expect(distanceId).not.toBeNull();
+      expect(distanceId!).toBeGreaterThan(0);
+      expect(distanceId).not.toBe(pointId);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(ball.position.y).toBeLessThan(5.8);
+      expect(playback!.removeConstraint(distanceId!)).toBe(true);
+      expect(playback!.removeConstraint(distanceId!)).toBe(false);
+      expect(() => playback!.removeConstraint(0)).toThrow(/positive integer/);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.addPointConstraint("ground", "box", { x: 0, y: 5, z: 0 }, { x: 0, y: 3, z: 0 })).toBeNull();
+    expect(
+      playback!.addDistanceConstraint("ground", "ball", { x: 4, y: 2, z: 0 }, { x: 4, y: 6, z: 0 }, 0.5, 1.5),
+    ).toBeNull();
+    expect(playback!.removeConstraint(1)).toBe(false);
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {
