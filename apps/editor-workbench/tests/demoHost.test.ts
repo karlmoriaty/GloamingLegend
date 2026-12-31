@@ -316,6 +316,7 @@ describe("DemoHost", () => {
       gravity: [0, -9.81, 0],
       fixedDeltaSeconds: 1 / 60,
       jointCount: 0,
+      joints: [],
       hasCollisionMatrix: false,
       collisionMatrix: null,
       hasSolver: false,
@@ -581,6 +582,143 @@ describe("DemoHost", () => {
       args: { enabled: true },
     });
     expect(defaultMatrix.physics.collisionMatrix).toEqual(Array.from({ length: 32 }, () => 0xffffffff));
+  });
+
+  it("replaces and validates physics joints", () => {
+    const host = new DemoHost();
+    expect(okSnapshot(host, { type: "scene.snapshot" }).physics.joints).toEqual([]);
+    expect(
+      host.handle({
+        id: 1,
+        type: "command.execute",
+        command: "setPhysicsJoints",
+        args: { joints: [] },
+      }).error,
+    ).toEqual({ code: ErrorCodes.commandFailed, message: "Physics settings are not enabled." });
+
+    okSnapshot(host, { type: "command.execute", command: "setPhysics", args: { enabled: true } });
+    const joints = [
+      {
+        id: "rope",
+        kind: "distance",
+        bodyA: "floor",
+        bodyB: "table",
+        pointA: [0, 1, 0],
+        pointB: [0, 0, 0],
+        min: 0,
+        max: 2,
+        springFrequency: 4,
+        springDamping: 0.5,
+      },
+      {
+        id: "arm",
+        kind: "sixdof",
+        bodyA: "floor",
+        bodyB: "table",
+        pointA: [0, 0, 0],
+        pointB: [0, 0, 0],
+        springFrequency: null,
+        springDamping: null,
+        linearLimits: [
+          { mode: "fixed", min: null, max: null },
+          { mode: "limited", min: -1, max: 1 },
+          { mode: "free", min: null, max: null },
+        ],
+        angularLimits: [
+          { mode: "free", min: null, max: null },
+          { mode: "limited", min: -0.5, max: 0.5 },
+          { mode: "fixed", min: null, max: null },
+        ],
+      },
+    ];
+    const applied = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsJoints",
+      args: { joints },
+    });
+    expect(applied.physics.jointCount).toBe(2);
+    expect(applied.physics.joints).toHaveLength(2);
+    expect(applied.physics.joints[0]).toMatchObject({
+      id: "rope",
+      kind: "distance",
+      bodyA: "floor",
+      bodyB: "table",
+      axis: null,
+      min: 0,
+      max: 2,
+      springFrequency: 4,
+      springDamping: 0.5,
+      linearLimits: null,
+      angularLimits: null,
+    });
+    expect(applied.physics.joints[1].kind).toBe("sixdof");
+    expect(applied.physics.joints[1].angularLimits?.[1]).toEqual({ mode: "limited", min: -0.5, max: 0.5 });
+
+    const unknownBody = host.handle({
+      id: 2,
+      type: "command.execute",
+      command: "setPhysicsJoints",
+      args: { joints: [{ ...joints[0], bodyA: "ghost" }] },
+    });
+    expect(unknownBody.error).toEqual({
+      code: ErrorCodes.commandFailed,
+      message: "场景校验失败：Joint bodyA references unknown node 'ghost'.",
+    });
+    const duplicate = host.handle({
+      id: 3,
+      type: "command.execute",
+      command: "setPhysicsJoints",
+      args: { joints: [joints[0], joints[0]] },
+    });
+    expect(duplicate.error).toEqual({
+      code: ErrorCodes.commandFailed,
+      message: "场景校验失败：Duplicate physics joint id 'rope'.",
+    });
+    const missingAxis = host.handle({
+      id: 4,
+      type: "command.execute",
+      command: "setPhysicsJoints",
+      args: {
+        joints: [
+          {
+            id: "hinge",
+            kind: "hinge",
+            bodyA: "floor",
+            bodyB: "table",
+            pointA: [0, 0, 0],
+            pointB: [0, 0, 0],
+          },
+        ],
+      },
+    });
+    expect(missingAxis.error).toEqual({
+      code: ErrorCodes.commandFailed,
+      message: "场景校验失败：Hinge joints require an axis.",
+    });
+    for (const badArgs of [{ joints: "no" }, { joints: [{ ...joints[0], kind: "weld" }] }]) {
+      expect(
+        host.handle({
+          id: 5,
+          type: "command.execute",
+          command: "setPhysicsJoints",
+          args: badArgs,
+        }).error?.code,
+      ).toBe(ErrorCodes.invalidArguments);
+    }
+    const afterFailures = okSnapshot(host, { type: "scene.snapshot" });
+    expect(afterFailures.history.undoCount).toBe(2);
+    expect(afterFailures.physics.joints).toHaveLength(2);
+
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsJoints",
+      args: { joints: [] },
+    });
+    expect(cleared.physics.jointCount).toBe(0);
+    expect(cleared.physics.joints).toEqual([]);
+    const restored = okSnapshot(host, { type: "edit.undo" });
+    expect(restored.physics.joints).toHaveLength(2);
+    expect(restored.physics.joints[0].id).toBe("rope");
   });
 
   it("moves animation keyframes and trims clip ranges", () => {

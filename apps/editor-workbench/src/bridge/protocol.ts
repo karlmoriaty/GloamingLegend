@@ -108,11 +108,41 @@ export interface PhysicsSolverDto {
   pointVelocitySleepThreshold: number;
 }
 
+export type PhysicsJointKind = "distance" | "point" | "hinge" | "slider" | "sixdof";
+export type PhysicsAxisMode = "fixed" | "free" | "limited";
+
+export interface PhysicsAxisLimitDto {
+  mode: PhysicsAxisMode;
+  min: number | null;
+  max: number | null;
+}
+
+export interface PhysicsJointDto {
+  id: string;
+  kind: PhysicsJointKind;
+  bodyA: string;
+  bodyB: string;
+  pointA: number[];
+  pointB: number[];
+  axis: number[] | null;
+  min: number | null;
+  max: number | null;
+  springFrequency: number | null;
+  springDamping: number | null;
+  axisX: number[] | null;
+  axisY: number[] | null;
+  axisX2: number[] | null;
+  axisY2: number[] | null;
+  linearLimits: PhysicsAxisLimitDto[] | null;
+  angularLimits: PhysicsAxisLimitDto[] | null;
+}
+
 export interface PhysicsDto {
   enabled: boolean;
   gravity: number[];
   fixedDeltaSeconds: number;
   jointCount: number;
+  joints: PhysicsJointDto[];
   hasCollisionMatrix: boolean;
   collisionMatrix: number[] | null;
   hasSolver: boolean;
@@ -297,6 +327,7 @@ export type WorkbenchCommandName =
   | "setPhysics"
   | "setPhysicsSolver"
   | "setPhysicsCollisionMatrix"
+  | "setPhysicsJoints"
   | "setPhysicsBody"
   | "addNode"
   | "deleteNode"

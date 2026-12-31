@@ -17,8 +17,11 @@ import {
   type LightKind,
   type MaterialDto,
   type NodeKind,
+  type PhysicsAxisLimitDto,
   type PhysicsBodyDto,
   type PhysicsDto,
+  type PhysicsJointDto,
+  type PhysicsJointKind,
   type PhysicsMotionKind,
   type PhysicsSolverDto,
   type PostSettingsDto,
@@ -126,6 +129,193 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], field: st
     if (allowed.includes(lowered)) return lowered;
   }
   throw new HostError(ErrorCodes.invalidArguments, `${field} 取值无效`);
+}
+
+function nullableVector(value: unknown, field: string): number[] | null {
+  if (value === null || value === undefined) return null;
+  return numberArray(value, 3, field);
+}
+
+const JOINT_KIND_NAMES: Record<PhysicsJointKind, string> = {
+  distance: "Distance",
+  point: "Point",
+  hinge: "Hinge",
+  slider: "Slider",
+  sixdof: "SixDof",
+};
+
+function parseAxisLimit(value: unknown, field: string): PhysicsAxisLimitDto {
+  const item = asRecord(value, field);
+  return {
+    mode: pick(item.mode, ["fixed", "free", "limited"], `${field}.mode`),
+    min: nullableNumber(item.min, `${field}.min`),
+    max: nullableNumber(item.max, `${field}.max`),
+  };
+}
+
+function parseAxisLimits(value: unknown, field: string): PhysicsAxisLimitDto[] | null {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value)) throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是数组或 null`);
+  return value.map((item, index) => parseAxisLimit(item, `${field}[${index}]`));
+}
+
+function parsePhysicsJoint(value: unknown, index: number): PhysicsJointDto {
+  const field = `joints[${index}]`;
+  const item = asRecord(value, field);
+  return {
+    id: requireString(item.id, `${field}.id`),
+    kind: pick<PhysicsJointKind>(item.kind, ["distance", "point", "hinge", "slider", "sixdof"], `${field}.kind`),
+    bodyA: requireString(item.bodyA, `${field}.bodyA`),
+    bodyB: requireString(item.bodyB, `${field}.bodyB`),
+    pointA: numberArray(item.pointA, 3, `${field}.pointA`),
+    pointB: numberArray(item.pointB, 3, `${field}.pointB`),
+    axis: nullableVector(item.axis, `${field}.axis`),
+    min: nullableNumber(item.min, `${field}.min`),
+    max: nullableNumber(item.max, `${field}.max`),
+    springFrequency: nullableNumber(item.springFrequency, `${field}.springFrequency`),
+    springDamping: nullableNumber(item.springDamping, `${field}.springDamping`),
+    axisX: nullableVector(item.axisX, `${field}.axisX`),
+    axisY: nullableVector(item.axisY, `${field}.axisY`),
+    axisX2: nullableVector(item.axisX2, `${field}.axisX2`),
+    axisY2: nullableVector(item.axisY2, `${field}.axisY2`),
+    linearLimits: parseAxisLimits(item.linearLimits, `${field}.linearLimits`),
+    angularLimits: parseAxisLimits(item.angularLimits, `${field}.angularLimits`),
+  };
+}
+
+function isNonZeroVector(vector: number[]): boolean {
+  return vector.some((component) => Math.abs(component) > 1e-9);
+}
+
+function areCollinear(a: number[], b: number[]): boolean {
+  const crossX = a[1] * b[2] - a[2] * b[1];
+  const crossY = a[2] * b[0] - a[0] * b[2];
+  const crossZ = a[0] * b[1] - a[1] * b[0];
+  return crossX * crossX + crossY * crossY + crossZ * crossZ <= 1e-12;
+}
+
+function isValidStableId(value: string): boolean {
+  return (
+    value.length <= 64 &&
+    /^[a-z][a-z0-9-]*$/.test(value) &&
+    !value.endsWith("-") &&
+    !value.includes("--")
+  );
+}
+
+function validatePhysicsJoints(joints: PhysicsJointDto[], nodeIds: Set<string>): void {
+  const fail = (message: string): never => {
+    throw new HostError(ErrorCodes.commandFailed, `场景校验失败：${message}`);
+  };
+  const ids = new Set<string>();
+  for (const joint of joints) {
+    if (!isValidStableId(joint.id)) fail(`'${joint.id}' is not a valid lowercase stable ID.`);
+    if (ids.has(joint.id)) fail(`Duplicate physics joint id '${joint.id}'.`);
+    ids.add(joint.id);
+    const kindName = JOINT_KIND_NAMES[joint.kind];
+    if (!nodeIds.has(joint.bodyA)) fail(`Joint bodyA references unknown node '${joint.bodyA}'.`);
+    if (!nodeIds.has(joint.bodyB)) fail(`Joint bodyB references unknown node '${joint.bodyB}'.`);
+    if (joint.bodyA === joint.bodyB) fail("A physics joint must connect two different nodes.");
+    if (joint.kind === "hinge" || joint.kind === "slider") {
+      if (joint.axis === null) fail(`${kindName} joints require an axis.`);
+      if (!isNonZeroVector(joint.axis!)) fail("Vector must not be zero.");
+    } else if (joint.axis !== null) {
+      fail(`${kindName} joints do not accept an axis.`);
+    }
+    if (joint.kind !== "distance" && joint.kind !== "sixdof") {
+      if (joint.springFrequency !== null) fail(`${kindName} joints do not accept springFrequency.`);
+      if (joint.springDamping !== null) fail(`${kindName} joints do not accept springDamping.`);
+    }
+    if (joint.kind !== "sixdof") {
+      if (joint.axisX !== null) fail(`${kindName} joints do not accept axisX.`);
+      if (joint.axisY !== null) fail(`${kindName} joints do not accept axisY.`);
+      if (joint.axisX2 !== null) fail(`${kindName} joints do not accept axisX2.`);
+      if (joint.axisY2 !== null) fail(`${kindName} joints do not accept axisY2.`);
+      if (joint.linearLimits !== null) fail(`${kindName} joints do not accept linearLimits.`);
+      if (joint.angularLimits !== null) fail(`${kindName} joints do not accept angularLimits.`);
+    }
+    const validateSpring = () => {
+      if ((joint.springFrequency === null) !== (joint.springDamping === null)) {
+        fail(`${kindName} joint springFrequency and springDamping must be provided together.`);
+      }
+      if (joint.springFrequency !== null && joint.springDamping !== null) {
+        if (joint.springFrequency <= 0 || joint.springFrequency > 100) {
+          fail(`${kindName} joint springFrequency must be greater than 0 and at most 100.`);
+        }
+        if (joint.springDamping < 0 || joint.springDamping > 10) {
+          fail(`${kindName} joint springDamping must be within 0 and 10.`);
+        }
+      }
+    };
+    switch (joint.kind) {
+      case "distance":
+        if (joint.min === null || joint.max === null) fail("Distance joints require min and max distances.");
+        if (joint.min! < 0 || joint.min! > joint.max!) fail("Distance joint requires 0 <= min <= max.");
+        validateSpring();
+        break;
+      case "point":
+        if (joint.min !== null) fail("Point joints do not accept min.");
+        if (joint.max !== null) fail("Point joints do not accept max.");
+        break;
+      case "hinge":
+        if ((joint.min === null) !== (joint.max === null)) fail("Hinge joint min and max must be provided together.");
+        else if (
+          joint.min !== null &&
+          joint.max !== null &&
+          (joint.min < -Math.PI - 1e-9 || joint.max > Math.PI + 1e-9 || joint.min > 0 || joint.max < 0)
+        ) {
+          fail("Hinge joint limits require -pi <= min <= 0 <= max <= pi.");
+        }
+        break;
+      case "slider":
+        if ((joint.min === null) !== (joint.max === null)) fail("Slider joint min and max must be provided together.");
+        else if (joint.min !== null && joint.max !== null && (joint.min > 0 || joint.max < 0)) {
+          fail("Slider joint limits require min <= 0 <= max.");
+        }
+        break;
+      case "sixdof": {
+        validateSpring();
+        if ((joint.axisX === null) !== (joint.axisY === null)) {
+          fail("Sixdof joint axisX and axisY must be provided together (or both omitted for world X/Y defaults).");
+        } else if (joint.axisX !== null && joint.axisY !== null) {
+          if (!isNonZeroVector(joint.axisX) || !isNonZeroVector(joint.axisY)) fail("Vector must not be zero.");
+          if (areCollinear(joint.axisX, joint.axisY)) fail("Sixdof joint axisX and axisY must not be collinear.");
+        }
+        if ((joint.axisX2 === null) !== (joint.axisY2 === null)) {
+          fail("Sixdof joint axisX2 and axisY2 must be provided together (or both omitted to reuse body A axes).");
+        } else if (joint.axisX2 !== null && joint.axisY2 !== null) {
+          if (!isNonZeroVector(joint.axisX2) || !isNonZeroVector(joint.axisY2)) fail("Vector must not be zero.");
+          if (areCollinear(joint.axisX2, joint.axisY2)) fail("Sixdof joint axisX2 and axisY2 must not be collinear.");
+        }
+        validateSixDofLimits(joint.linearLimits, false, fail);
+        validateSixDofLimits(joint.angularLimits, true, fail);
+        break;
+      }
+    }
+  }
+}
+
+function validateSixDofLimits(
+  limits: PhysicsAxisLimitDto[] | null,
+  angular: boolean,
+  fail: (message: string) => never,
+): void {
+  if (limits === null) {
+    fail("Sixdof joint requires linearLimits and angularLimits arrays with three axes each (translation/rotation X, Y, Z).");
+  }
+  if (limits!.length !== 3) fail(`Expected 3 axis limits (X, Y, Z); actual ${limits!.length}.`);
+  for (const limit of limits!) {
+    if (limit.mode !== "limited") {
+      if (limit.min !== null) fail("Sixdof min is only valid when mode is limited.");
+      if (limit.max !== null) fail("Sixdof max is only valid when mode is limited.");
+      continue;
+    }
+    if (limit.min === null || limit.max === null) fail("Sixdof limited axis requires both min and max.");
+    if (limit.min! > limit.max!) fail("Sixdof limited axis requires min <= max.");
+    if (angular && (limit.min! < -Math.PI - 1e-9 || limit.max! > Math.PI + 1e-9)) {
+      fail("Sixdof angular limits must be within [-pi, pi].");
+    }
+  }
 }
 
 function createInitialDocument(): DemoDocument {
@@ -310,6 +500,7 @@ function createInitialDocument(): DemoDocument {
       gravity: [0, -9.81, 0],
       fixedDeltaSeconds: 1 / 60,
       jointCount: 0,
+      joints: [],
       hasCollisionMatrix: false,
       collisionMatrix: null,
       hasSolver: false,
@@ -692,6 +883,7 @@ export class DemoHost {
             gravity: [0, -9.81, 0],
             fixedDeltaSeconds: 1 / 60,
             jointCount: 0,
+            joints: [],
             hasCollisionMatrix: false,
             collisionMatrix: null,
             hasSolver: false,
@@ -811,6 +1003,18 @@ export class DemoHost {
           }
         }
         this.document.physics = { ...this.document.physics, hasCollisionMatrix: true, collisionMatrix: next };
+        return;
+      }
+      case "setPhysicsJoints": {
+        if (!this.document.physics.enabled) {
+          throw new HostError(ErrorCodes.commandFailed, "Physics settings are not enabled.");
+        }
+        if (!Array.isArray(args.joints)) {
+          throw new HostError(ErrorCodes.invalidArguments, "joints 必须是数组");
+        }
+        const joints = args.joints.map((item, index) => parsePhysicsJoint(item, index));
+        validatePhysicsJoints(joints, new Set(this.document.nodes.map((node) => node.id)));
+        this.document.physics = { ...this.document.physics, jointCount: joints.length, joints };
         return;
       }
       case "setPhysicsBody": {

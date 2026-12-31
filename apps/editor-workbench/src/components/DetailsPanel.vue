@@ -111,6 +111,11 @@ const solverDraft = reactive({
   timeBeforeSleep: 0.5,
   pointVelocitySleepThreshold: 0.03,
 });
+const jointsDraft = reactive({
+  text: "[]",
+  error: "",
+  dirty: false,
+});
 const physicsBodyDraft = reactive({
   enabled: false,
   motion: "static" as PhysicsMotionKind,
@@ -234,6 +239,9 @@ watch(
     physicsDraft.enabled = next.enabled;
     physicsDraft.gravity = [...next.gravity];
     physicsDraft.fixedDeltaSeconds = next.fixedDeltaSeconds;
+    if (!jointsDraft.dirty) {
+      jointsDraft.text = JSON.stringify(next.joints, null, 2);
+    }
     if (next.collisionMatrix) {
       matrixDraft.enabled = true;
       matrixDraft.masks.splice(0, 32, ...next.collisionMatrix);
@@ -449,8 +457,30 @@ function commitCollisionMask(index: number): void {
   void store.execute("setPhysicsCollisionMatrix", { enabled: true, matrix: [...masks] }, "修改物理碰撞矩阵");
 }
 
-function commitPhysicsBody(): void {
-  const current = selection.value;
+async function commitPhysicsJoints(): Promise<void> {
+  if (!physicsDraft.enabled) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jointsDraft.text);
+  } catch (error) {
+    jointsDraft.error = `JSON 解析失败：${error instanceof Error ? error.message : String(error)}`;
+    return;
+  }
+  if (!Array.isArray(parsed)) {
+    jointsDraft.error = "约束必须是 JSON 数组。";
+    return;
+  }
+  jointsDraft.error = "";
+  const ok = await store.execute("setPhysicsJoints", { joints: parsed }, "修改物理约束");
+  if (ok) {
+    jointsDraft.dirty = false;
+    jointsDraft.text = JSON.stringify(store.state.snapshot?.physics?.joints ?? [], null, 2);
+  } else {
+    jointsDraft.error = "约束校验失败，场景未修改。";
+  }
+}
+
+function commitPhysicsBody(): void {  const current = selection.value;
   if (!current || readOnly.value || current.kind !== "mesh") return;
   if (!physicsBodyDraft.enabled) {
     void store.execute("setPhysicsBody", { nodeId: current.nodeId, enabled: false }, "关闭物理体");
@@ -747,12 +777,29 @@ function applyPreset(preset: string): void {
               />
             </div>
           </template>
+          <div class="field-row">
+            <label for="world-physics-joints">物理约束 ({{ physics?.joints.length ?? 0 }})</label>
+          </div>
+          <textarea
+            id="world-physics-joints"
+            v-model="jointsDraft.text"
+            class="joints-editor"
+            rows="7"
+            spellcheck="false"
+            data-testid="world-physics-joints"
+            @input="jointsDraft.dirty = true"
+          ></textarea>
+          <div class="joints-actions">
+            <button type="button" data-testid="world-physics-joints-apply" @click="commitPhysicsJoints()">应用约束</button>
+            <span v-if="jointsDraft.error" class="joints-error" role="alert" data-testid="world-physics-joints-error">{{ jointsDraft.error }}</span>
+          </div>
+          <p class="hint-text">约束数组对应场景 physics.joints（distance/point/hinge/slider/sixdof），节点引用需为已有节点 ID 且两个节点不同；非法输入会被校验回滚。</p>
         </template>
         <div class="field-row">
           <label>物理配置</label>
           <span class="readonly-value" data-testid="world-physics-summary">{{ physicsSummary }}</span>
         </div>
-        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒，碰撞掩码须为 0–4294967295 且矩阵对称，求解器参数越界会被校验回滚。</p>
+        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒，碰撞掩码须为 0–4294967295 且矩阵对称，求解器参数越界或约束非法会被校验回滚。</p>
       </section>
       <section class="details-block">
         <h3>灯光预设</h3>

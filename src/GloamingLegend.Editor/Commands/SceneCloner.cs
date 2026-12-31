@@ -118,6 +118,35 @@ internal static class SceneCloner
         return source is null ? null : Array.AsReadOnly(source.ToArray());
     }
 
+    public static IReadOnlyList<PhysicsJointSettings> ClonePhysicsJoints(IReadOnlyList<PhysicsJointSettings> source)
+    {
+        return source.Select(ClonePhysicsJoint).ToList().AsReadOnly();
+    }
+
+    public static PhysicsJointSettings ClonePhysicsJoint(PhysicsJointSettings source)
+    {
+        return new PhysicsJointSettings
+        {
+            Id = source.Id,
+            Kind = source.Kind,
+            BodyA = source.BodyA,
+            BodyB = source.BodyB,
+            PointA = Copy(source.PointA),
+            PointB = Copy(source.PointB),
+            Axis = source.Axis is null ? null : Copy(source.Axis),
+            Min = source.Min,
+            Max = source.Max,
+            SpringFrequency = source.SpringFrequency,
+            SpringDamping = source.SpringDamping,
+            AxisX = source.AxisX is null ? null : Copy(source.AxisX),
+            AxisY = source.AxisY is null ? null : Copy(source.AxisY),
+            AxisX2 = source.AxisX2 is null ? null : Copy(source.AxisX2),
+            AxisY2 = source.AxisY2 is null ? null : Copy(source.AxisY2),
+            LinearLimits = CloneAxisLimits(source.LinearLimits),
+            AngularLimits = CloneAxisLimits(source.AngularLimits),
+        };
+    }
+
     public static PhysicsSettings ClonePhysics(PhysicsSettings source)
     {
         return new PhysicsSettings
@@ -126,26 +155,7 @@ internal static class SceneCloner
             FixedDeltaSeconds = source.FixedDeltaSeconds,
             CollisionMatrix = CloneCollisionMatrix(source.CollisionMatrix),
             Solver = source.Solver is null ? null : ClonePhysicsSolver(source.Solver),
-            Joints = source.Joints.Select(joint => new PhysicsJointSettings
-            {
-                Id = joint.Id,
-                Kind = joint.Kind,
-                BodyA = joint.BodyA,
-                BodyB = joint.BodyB,
-                PointA = Copy(joint.PointA),
-                PointB = Copy(joint.PointB),
-                Axis = joint.Axis is null ? null : Copy(joint.Axis),
-                Min = joint.Min,
-                Max = joint.Max,
-                SpringFrequency = joint.SpringFrequency,
-                SpringDamping = joint.SpringDamping,
-                AxisX = joint.AxisX is null ? null : Copy(joint.AxisX),
-                AxisY = joint.AxisY is null ? null : Copy(joint.AxisY),
-                AxisX2 = joint.AxisX2 is null ? null : Copy(joint.AxisX2),
-                AxisY2 = joint.AxisY2 is null ? null : Copy(joint.AxisY2),
-                LinearLimits = CloneAxisLimits(joint.LinearLimits),
-                AngularLimits = CloneAxisLimits(joint.AngularLimits),
-            }).ToList().AsReadOnly(),
+            Joints = ClonePhysicsJoints(source.Joints),
         };
     }
 

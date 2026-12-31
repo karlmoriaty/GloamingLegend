@@ -114,11 +114,36 @@ public sealed record WorkbenchPhysicsSolverDto(
     double TimeBeforeSleep,
     double PointVelocitySleepThreshold);
 
+public sealed record WorkbenchPhysicsAxisLimitDto(
+    string Mode,
+    double? Min,
+    double? Max);
+
+public sealed record WorkbenchPhysicsJointDto(
+    string Id,
+    string Kind,
+    string BodyA,
+    string BodyB,
+    IReadOnlyList<double> PointA,
+    IReadOnlyList<double> PointB,
+    IReadOnlyList<double>? Axis,
+    double? Min,
+    double? Max,
+    double? SpringFrequency,
+    double? SpringDamping,
+    IReadOnlyList<double>? AxisX,
+    IReadOnlyList<double>? AxisY,
+    IReadOnlyList<double>? AxisX2,
+    IReadOnlyList<double>? AxisY2,
+    IReadOnlyList<WorkbenchPhysicsAxisLimitDto>? LinearLimits,
+    IReadOnlyList<WorkbenchPhysicsAxisLimitDto>? AngularLimits);
+
 public sealed record WorkbenchPhysicsDto(
     bool Enabled,
     IReadOnlyList<double> Gravity,
     double FixedDeltaSeconds,
     int JointCount,
+    IReadOnlyList<WorkbenchPhysicsJointDto> Joints,
     bool HasCollisionMatrix,
     IReadOnlyList<long>? CollisionMatrix,
     bool HasSolver,
