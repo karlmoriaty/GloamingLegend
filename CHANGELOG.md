@@ -240,6 +240,8 @@
 - M13-B/D（真实凸包/静态三角网格碰撞体）：原生 `gloaming_jolt.cpp` 新增 `gj_world_add_convex_hull_body`（4..256 有限点，`ConvexHullShapeSettings`）与 `gj_world_add_mesh_body`（索引正整数倍 3、每三角形互异、`MeshShapeSettings` 仅允许 static）导出，重建 `gloaming_jolt.wasm`/`.js`/`.d.ts`；runtime WASM 与场景装配支持 `convex`/`trimesh`（`readPhysicsBody` 读取显式 `points`/`vertices`/`indices` 并丢弃畸形载荷、拒绝动态 trimesh），`_col_convex`/`_col_trimesh` 代理按子树真实网格提取刚体局部几何（凸包去重上限 256 点、三角网格跳过退化三角形、零厚度/无几何代理跳过）；viewer 新增 `physicsWireGeometry.ts`，编辑态碰撞预览与 Physics PIE 支持凸包/三角网格线框；`physics-wasm.test.ts` 16 项、`scene-physics.test.ts` 24 项、runtime 178/178，viewer build 与物理 E2E 回归通过，同步更新 M13 契约、验收报告与 CHANGELOG。
 - M13-D（runtime 场景物理事件流）：`ScenePhysicsPlayback.drainEvents()` 与 `Experience.physics.drainEvents()` 返回并清空触发器/接触事件（`ScenePhysicsTriggerEvent`/`ScenePhysicsContactEvent`，含 step、type、节点 id bodyA/bodyB，接触事件含 point/normal/penetration/linearImpulse），`dispose()`/`stop()` 清空事件；`tests/runtime/scene-physics.test.ts` 新增 2 项，runtime 175/175，同步更新 M13 契约与验收报告。
 
+- M13-C（编辑器工作台显式碰撞形状编辑）：工作台协议 v1 的 `WorkbenchPhysicsBodyDto`/`selection.physicsBody` 新增可选 `shape`（`box|sphere|plane|convex|trimesh`）与 `params`/`points`/`vertices`/`indices`；`setPhysicsBody` 支持切换显式形状、写入载荷与 `shape:null` 清除（省略 `shape` 的标量编辑保留既有载荷；类型错误 `GLW1004`，形状/载荷语义错误经场景校验回滚 `GLW2001`），C# `WorkbenchBridge`/`WorkbenchCommandFactory` 与 `DemoHost` 同语义镜像；`DetailsPanel` 物理体区新增形状下拉、参数/点/顶点/索引输入、应用按钮与本地错误提示（`physics-body-shape*`）；`GloamingLegend.Editor.Tests` 58/58、`npm run typecheck:workbench`、`npm run test:workbench` 89/89、`npm run build:workbench` 通过，同步更新 ADR-052 决策 19、M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。

@@ -423,6 +423,92 @@ describe("DemoHost", () => {
     expect(cleared.selection?.sections.map((section) => section.title)).not.toContain("物理");
   });
 
+  it("round-trips explicit physics body shapes and validation", () => {
+    const host = new DemoHost();
+    okSnapshot(host, { type: "scene.select", nodeId: "table" });
+    const points = [1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1];
+    const convex = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", enabled: true, motion: "dynamic", shape: "convex", params: [], points },
+    });
+    expect(convex.selection?.physicsBody).toMatchObject({ motion: "dynamic", shape: "convex", params: [], points });
+
+    const merged = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", friction: 0.6 },
+    });
+    expect(merged.selection?.physicsBody).toMatchObject({ friction: 0.6, shape: "convex", points });
+    const undoBefore = merged.history.undoCount;
+    for (const badArgs of [
+      {
+        nodeId: "table",
+        shape: "trimesh",
+        motion: "dynamic",
+        params: [],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 2],
+      },
+      { nodeId: "table", shape: "box", params: [1, 2] },
+    ]) {
+      expect(host.handle({ id: 1, type: "command.execute", command: "setPhysicsBody", args: badArgs }).error?.code).toBe(
+        ErrorCodes.commandFailed,
+      );
+    }
+    for (const badArgs of [
+      { nodeId: "table", shape: "cone" },
+      { nodeId: "table", shape: "convex", points: "nope" },
+      { nodeId: "table", shape: "box", params: [1, "two", 3] },
+      { nodeId: "table", shape: "trimesh", vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, "2"] },
+    ]) {
+      expect(host.handle({ id: 2, type: "command.execute", command: "setPhysicsBody", args: badArgs }).error?.code).toBe(
+        ErrorCodes.invalidArguments,
+      );
+    }
+    expect(okSnapshot(host, { type: "scene.snapshot" }).history.undoCount).toBe(undoBefore);
+
+    const mesh = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: {
+        nodeId: "table",
+        motion: "static",
+        shape: "trimesh",
+        params: [],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 2],
+      },
+    });
+    expect(mesh.selection?.physicsBody).toMatchObject({
+      shape: "trimesh",
+      vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+      indices: [0, 1, 2],
+      params: [],
+    });
+    expect(mesh.selection?.physicsBody?.points).toBeUndefined();
+
+    const box = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", shape: "box", params: [0.5, 1, 1.5] },
+    });
+    expect(box.selection?.physicsBody).toMatchObject({ shape: "box", params: [0.5, 1, 1.5] });
+    expect(box.selection?.physicsBody?.vertices).toBeUndefined();
+
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", shape: null },
+    });
+    expect(cleared.selection?.physicsBody?.shape).toBeUndefined();
+    expect(cleared.selection?.physicsBody?.params).toBeUndefined();
+    expect(cleared.selection?.physicsBody?.friction).toBe(0.6);
+
+    const undone = okSnapshot(host, { type: "edit.undo" });
+    expect(undone.selection?.physicsBody).toMatchObject({ shape: "box", params: [0.5, 1, 1.5] });
+  });
+
   it("enables and patches physics solver settings", () => {
     const host = new DemoHost();
     expect(okSnapshot(host, { type: "scene.snapshot" }).physics.solver).toBeNull();

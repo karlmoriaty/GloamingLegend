@@ -416,6 +416,29 @@ describe("App shell", () => {
     await wrapper.find('[data-testid="tool-undo"]').trigger("click");
     await settle();
     expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({ friction: 0.7, collisionLayer: 5 });
+
+    const shape = wrapper.find('[data-testid="physics-body-shape"]');
+    await shape.setValue("convex");
+    await nextTick();
+    const points = [1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1];
+    await wrapper.find('[data-testid="physics-body-shape-points"]').setValue(points.join(", "));
+    await wrapper.find('[data-testid="physics-body-shape-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({ shape: "convex", params: [], points });
+
+    await shape.setValue("box");
+    await nextTick();
+    await wrapper.find('[data-testid="physics-body-shape-params"]').setValue("not-a-number");
+    await wrapper.find('[data-testid="physics-body-shape-apply"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="physics-body-shape-error"]').exists()).toBe(true);
+    expect(store.state.snapshot?.selection?.physicsBody?.shape).toBe("convex");
+
+    await shape.setValue("");
+    await nextTick();
+    await wrapper.find('[data-testid="physics-body-shape-apply"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody?.shape).toBeUndefined();
   });
 
   it("edits sixdof joints with graphical axis and limit fields", async () => {
