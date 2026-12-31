@@ -630,6 +630,69 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void PhysicsBodyExplicitShapeCommandsRoundTripAndUndo()
+    {
+        var (_, _, bridge) = Create();
+        Ok(bridge, "{\"id\":1,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+
+        var convex = Ok(bridge, Command(2, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"enabled\":true,\"motion\":\"dynamic\",\"shape\":\"convex\",\"params\":[],\"points\":[1,0,0,-1,0,0,0,1,0,0,-1,0,0,0,1,0,0,-1]}"));
+        var body = convex.GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal("convex", body.GetProperty("shape").GetString());
+        Assert.Equal(0, body.GetProperty("params").GetArrayLength());
+        Assert.Equal(18, body.GetProperty("points").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("vertices").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("indices").ValueKind);
+
+        var merged = Ok(bridge, Command(3, "setPhysicsBody", "{\"nodeId\":\"room\",\"friction\":0.6}"))
+            .GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal(0.6, merged.GetProperty("friction").GetDouble());
+        Assert.Equal("convex", merged.GetProperty("shape").GetString());
+        Assert.Equal(18, merged.GetProperty("points").GetArrayLength());
+
+        var undoBefore = Ok(bridge, "{\"id\":4,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32();
+        Assert.Equal("GLW2001", Error(bridge, Command(5, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"trimesh\",\"motion\":\"dynamic\",\"params\":[],\"vertices\":[0,0,0,1,0,0,0,1,0],\"indices\":[0,1,2]}")).GetProperty("code").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(6, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"box\",\"params\":[1,2]}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(7, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"cone\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(8, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"convex\",\"points\":\"nope\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(9, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"box\",\"params\":[1,\"two\",3]}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(10, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"trimesh\",\"vertices\":[0,0,0,1,0,0,0,1,0],\"indices\":[0,1,\"2\"]}")).GetProperty("code").GetString());
+        var afterFailures = Ok(bridge, "{\"id\":11,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(undoBefore, afterFailures.GetProperty("history").GetProperty("undoCount").GetInt32());
+        Assert.Equal("convex", afterFailures.GetProperty("selection").GetProperty("physicsBody").GetProperty("shape").GetString());
+
+        var mesh = Ok(bridge, Command(12, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"motion\":\"static\",\"shape\":\"trimesh\",\"params\":[],\"vertices\":[0,0,0,1,0,0,0,1,0],\"indices\":[0,1,2]}"))
+            .GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal("trimesh", mesh.GetProperty("shape").GetString());
+        Assert.Equal(9, mesh.GetProperty("vertices").GetArrayLength());
+        Assert.Equal(3, mesh.GetProperty("indices").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, mesh.GetProperty("points").ValueKind);
+
+        var box = Ok(bridge, Command(13, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"shape\":\"box\",\"params\":[0.5,1,1.5]}"))
+            .GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal("box", box.GetProperty("shape").GetString());
+        Assert.Equal([0.5, 1, 1.5], box.GetProperty("params").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal(JsonValueKind.Null, box.GetProperty("vertices").ValueKind);
+
+        var cleared = Ok(bridge, Command(14, "setPhysicsBody", "{\"nodeId\":\"room\",\"shape\":null}"))
+            .GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("shape").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("params").ValueKind);
+
+        var undone = Ok(bridge, "{\"id\":15,\"type\":\"edit.undo\"}").GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal("box", undone.GetProperty("shape").GetString());
+        Assert.Equal([0.5, 1, 1.5], undone.GetProperty("params").EnumerateArray().Select(item => item.GetDouble()));
+    }
+
+    [Fact]
     public void PhysicsSolverCommandsRoundTripAndUndo()
     {
         var (_, _, bridge) = Create();

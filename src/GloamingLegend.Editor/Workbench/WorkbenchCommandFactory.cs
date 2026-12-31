@@ -420,6 +420,41 @@ internal static class WorkbenchCommandFactory
         {
             next.Trigger = RequireBool(trigger, "trigger");
         }
+        if (args.TryGetProperty("shape", out var shape))
+        {
+            if (shape.ValueKind == JsonValueKind.Null)
+            {
+                next.Shape = null;
+                next.Params = null;
+                next.Points = null;
+                next.Vertices = null;
+                next.Indices = null;
+            }
+            else
+            {
+                next.Shape = ParseEnum<PhysicsBodyShapeKind>(RequireText(shape, "shape"), "shape");
+                next.Params = null;
+                next.Points = null;
+                next.Vertices = null;
+                next.Indices = null;
+            }
+        }
+        if (args.TryGetProperty("params", out var shapeParams))
+        {
+            next.Params = OptionalNumberList(shapeParams, "params");
+        }
+        if (args.TryGetProperty("points", out var points))
+        {
+            next.Points = OptionalNumberList(points, "points");
+        }
+        if (args.TryGetProperty("vertices", out var vertices))
+        {
+            next.Vertices = OptionalNumberList(vertices, "vertices");
+        }
+        if (args.TryGetProperty("indices", out var indices))
+        {
+            next.Indices = OptionalIntList(indices, "indices");
+        }
         return new SetNodePhysicsBodyCommand(nodeId, next);
     }
 
@@ -761,6 +796,46 @@ internal static class WorkbenchCommandFactory
             throw Invalid($"缺少字段 '{name}'。");
         }
         return RequireNumbers(value, length, name);
+    }
+
+    private static List<double>? OptionalNumberList(JsonElement element, string field)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid($"字段 '{field}' 必须是数字数组或 null。");
+        }
+        var values = new List<double>();
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            values.Add(RequireDouble(item, $"{field}[{index}]"));
+            index++;
+        }
+        return values;
+    }
+
+    private static List<int>? OptionalIntList(JsonElement element, string field)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw Invalid($"字段 '{field}' 必须是整数数组或 null。");
+        }
+        var values = new List<int>();
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            values.Add(RequireInt(item, $"{field}[{index}]"));
+            index++;
+        }
+        return values;
     }
 
     private static TEnum ParseEnum<TEnum>(string text, string field)

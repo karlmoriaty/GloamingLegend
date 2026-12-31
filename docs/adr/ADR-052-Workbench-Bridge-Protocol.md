@@ -101,6 +101,17 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     提示“非法数字”，语义错误仍由宿主校验回滚并提示；未应用草稿在快照刷新时保留，
     重置按钮恢复为快照约束。`protocolVersion` 保持 1。
 
+19. **显式碰撞形状编辑（M13-C 追加，向后兼容 v1）**：`selection.physicsBody` 新增可选
+    `shape`（box/sphere/plane/convex/trimesh）与 `params`/`points`/`vertices`/`indices`；
+    `setPhysicsBody` 新增上述可选字段：`shape:null` 清除显式形状与载荷，声明 `shape` 时
+    切换形状并清空旧载荷后再按字段写入数组（类型错误 `GLW1004`），省略 `shape` 的标量
+    编辑保留既有载荷；形状语义与载荷匹配（box 3 正半长、sphere 1 正半径、plane 空 params +
+    static + 非 trigger、convex 4..256 有限点、trimesh 顶点 ≥3 + 索引正整数倍 3/范围内/
+    每三角形互异 + 仅 static）由场景校验回滚报 `GLW2001`。Details 物理体区提供形状下拉、
+    载荷输入与应用按钮（`physics-body-shape`、`physics-body-shape-params`/`points`/`vertices`/
+    `indices`、`physics-body-shape-apply`、`physics-body-shape-error`），本地数字解析失败提示
+    并保持场景不变；DemoHost 同语义镜像。`protocolVersion` 保持 1。
+
 ## 后果
 
 - 工作台与宿主解耦：前端可在浏览器中用演示宿主独立开发/测试（72 个 Vitest），
