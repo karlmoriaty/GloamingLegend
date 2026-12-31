@@ -33,6 +33,7 @@ import {
   type WasmReplayCommand,
   type WasmPhysicsSession,
 } from "@gloaminglegend/runtime/physics-wasm";
+import { createPhysicsWireGeometry } from "./physicsWireGeometry";
 
 const FIXED_DELTA = 1 / 60;
 const GRAVITY_Y = -9.81;
@@ -604,11 +605,8 @@ async function attachScenePhysicsPie(scene: Scene, world: ScenePhysicsWorldDefin
       if (!node) throw new Error(`Physics body node '${body.nodeId}' is missing from the loaded scene.`);
       nodes.push(node);
       if (body.shape === "plane") return;
-      const geometry = body.shape === "box"
-        ? new BoxGeometry(body.params[0]! * 2, body.params[1]! * 2, body.params[2]! * 2)
-        : new SphereGeometry(body.params[0]!, 16, 12);
-      const wireGeometry = body.shape === "box" ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry);
-      geometry.dispose();
+      const wireGeometry = createPhysicsWireGeometry(body);
+      if (!wireGeometry) return;
       const wire = new LineSegments(wireGeometry, wireMaterial);
       wire.name = `pie-wire-${index}`;
       wire.visible = false;

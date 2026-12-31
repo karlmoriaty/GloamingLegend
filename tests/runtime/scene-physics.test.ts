@@ -523,7 +523,7 @@ describe("scene physics world assembly", () => {
     }
   });
 
-  it("assembles static box bodies from _col_* collision proxies", () => {
+  it("assembles static convex hull and trimesh bodies from _col_* collision proxies", () => {
     const root = new THREE.Group();
     const convex = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.5));
     convex.name = "crate_col_convex";
@@ -539,36 +539,55 @@ describe("scene physics world assembly", () => {
 
     const world = buildScenePhysicsWorld(root);
     expect(world.bodyIndexByNodeId).toEqual({ crate_col_convex: 0, chunk_0: 1 });
-    expect(world.bodies).toEqual([
-      {
-        nodeId: "crate_col_convex",
-        shape: "box",
-        motion: "static",
-        params: [1, 0.5, 0.25],
-        position: { x: 3, y: 0.5, z: -1 },
-        rotation: { x: 0, y: 0, z: 0, w: 1 },
-        friction: 0.5,
-        restitution: 0,
-        linearDamping: 0.05,
-        angularDamping: 0.05,
-        collisionLayer: 0,
-        trigger: false,
-      },
-      {
-        nodeId: "chunk_0",
-        shape: "box",
-        motion: "static",
-        params: [1, 0.5, 1],
-        position: { x: 6, y: 0.5, z: 0 },
-        rotation: { x: 0, y: 0, z: 0, w: 1 },
-        friction: 0.5,
-        restitution: 0,
-        linearDamping: 0.05,
-        angularDamping: 0.05,
-        collisionLayer: 0,
-        trigger: false,
-      },
-    ]);
+    expect(world.bodies).toHaveLength(2);
+    const hull = world.bodies[0]!;
+    expect(hull).toMatchObject({
+      nodeId: "crate_col_convex",
+      shape: "convex",
+      motion: "static",
+      params: [],
+      position: { x: 3, y: 0.5, z: -1 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      friction: 0.5,
+      restitution: 0,
+      linearDamping: 0.05,
+      angularDamping: 0.05,
+      collisionLayer: 0,
+      trigger: false,
+    });
+    expect(hull.points).toHaveLength(24);
+    expect(hull.vertices).toBeUndefined();
+    expect(hull.indices).toBeUndefined();
+    const axisRange = (points: number[], axis: number) => {
+      const values = points.filter((_, index) => index % 3 === axis);
+      return [Math.min(...values), Math.max(...values)];
+    };
+    expect(axisRange(hull.points!, 0)).toEqual([-1, 1]);
+    expect(axisRange(hull.points!, 1)).toEqual([-0.5, 0.5]);
+    expect(axisRange(hull.points!, 2)).toEqual([-0.25, 0.25]);
+
+    const mesh = world.bodies[1]!;
+    expect(mesh).toMatchObject({
+      nodeId: "chunk_0",
+      shape: "trimesh",
+      motion: "static",
+      params: [],
+      position: { x: 5, y: 0, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      friction: 0.5,
+      restitution: 0,
+      linearDamping: 0.05,
+      angularDamping: 0.05,
+      collisionLayer: 0,
+      trigger: false,
+    });
+    expect(mesh.points).toBeUndefined();
+    expect(mesh.vertices).toHaveLength(72);
+    expect(mesh.indices).toHaveLength(36);
+    expect(axisRange(mesh.vertices!, 0)).toEqual([0, 2]);
+    expect(axisRange(mesh.vertices!, 1)).toEqual([0, 1]);
+    expect(axisRange(mesh.vertices!, 2)).toEqual([-1, 1]);
+    expect(mesh.indices!.every((index) => index >= 0 && index < 24)).toBe(true);
   });
 
   it("lets explicit physicsBody metadata override a _col_* proxy name", () => {
@@ -636,7 +655,9 @@ describe("scene physics world assembly", () => {
     root.add(floor, physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }, [0, 2, 0]));
     const world = buildScenePhysicsWorld(root);
     expect(world.bodies).toHaveLength(2);
-    expect(world.bodies[0]).toMatchObject({ nodeId: "floor_col_trimesh", shape: "box", motion: "static" });
+    expect(world.bodies[0]).toMatchObject({ nodeId: "floor_col_trimesh", shape: "trimesh", motion: "static", params: [] });
+    expect(world.bodies[0]!.vertices).toHaveLength(72);
+    expect(world.bodies[0]!.indices).toHaveLength(36);
     const session = await createPhysicsSession(world);
     try {
       let y = 2;
@@ -648,6 +669,59 @@ describe("scene physics world assembly", () => {
     } finally {
       session.dispose();
     }
+  });
+
+  it("assembles explicit convex hull and trimesh physicsBodies for a live session", async () => {
+    const root = new THREE.Group();
+    const ground = physicsObject("ground", {
+      motion: "static",
+      shape: "trimesh",
+      params: [],
+      vertices: [-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5],
+      indices: [0, 1, 2, 0, 2, 3],
+    });
+    const hull = physicsObject(
+      "hull",
+      {
+        motion: "dynamic",
+        shape: "convex",
+        params: [],
+        points: [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5],
+      },
+      [0, 2, 0],
+    );
+    root.add(ground, hull);
+
+    const world = buildScenePhysicsWorld(root);
+    expect(world.bodyIndexByNodeId).toEqual({ ground: 0, hull: 1 });
+    expect(world.bodies[0]).toMatchObject({ shape: "trimesh", motion: "static", params: [] });
+    expect(world.bodies[0]!.vertices).toHaveLength(12);
+    expect(world.bodies[0]!.indices).toEqual([0, 1, 2, 0, 2, 3]);
+    expect(world.bodies[1]).toMatchObject({ shape: "convex", motion: "dynamic", params: [] });
+    expect(world.bodies[1]!.points).toHaveLength(18);
+    const session = await createPhysicsSession(world);
+    try {
+      let y = 2;
+      for (let step = 0; step < 120; step += 1) {
+        y = session.step().bodies[1]!.position.y;
+      }
+      expect(y).toBeGreaterThan(0.25);
+      expect(y).toBeLessThan(0.35);
+    } finally {
+      session.dispose();
+    }
+
+    const dynamicMeshRoot = new THREE.Group();
+    dynamicMeshRoot.add(
+      physicsObject("floor", {
+        motion: "dynamic",
+        shape: "trimesh",
+        params: [],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 2],
+      }),
+    );
+    expect(() => buildScenePhysicsWorld(dynamicMeshRoot)).toThrow(/Trimesh physics body 'floor' must be static/);
   });
 
   it("returns null scene physics playback when no bodies are assembled", async () => {
@@ -804,6 +878,28 @@ describe("node physicsBody extras runtime reader", () => {
       sceneWithLegend({ physicsBody: { motion: "static", shape: "plane", params: [] } }),
     );
     expect(plane).toMatchObject({ shape: "plane", params: [] });
+    const convexPoints = [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5];
+    const convex = readPhysicsBody(
+      sceneWithLegend({ physicsBody: { motion: "dynamic", shape: "convex", params: [], points: convexPoints } }),
+    );
+    expect(convex).toMatchObject({ shape: "convex", params: [], points: convexPoints });
+    const trimesh = readPhysicsBody(
+      sceneWithLegend({
+        physicsBody: {
+          motion: "static",
+          shape: "trimesh",
+          params: [],
+          vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+          indices: [0, 1, 2],
+        },
+      }),
+    );
+    expect(trimesh).toMatchObject({
+      shape: "trimesh",
+      params: [],
+      vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+      indices: [0, 1, 2],
+    });
   });
 
   it("drops malformed collider shape metadata", () => {
@@ -814,6 +910,31 @@ describe("node physicsBody extras runtime reader", () => {
       { motion: "dynamic", shape: "box", params: [1, Number.NaN, 1] },
       { motion: "static", shape: "plane", params: [1] },
       { motion: "dynamic", shape: "box" },
+      { motion: "dynamic", shape: "convex", params: [], points: [0, 0, 0, 1, 0, 0, 0, 1, 0] },
+      { motion: "dynamic", shape: "convex", params: [1], points: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] },
+      { motion: "dynamic", shape: "convex", params: [], points: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, Number.NaN] },
+      {
+        motion: "static",
+        shape: "trimesh",
+        params: [],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 3],
+      },
+      {
+        motion: "static",
+        shape: "trimesh",
+        params: [],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 1],
+      },
+      { motion: "static", shape: "trimesh", params: [], vertices: [0, 0, 0, 1, 0, 0], indices: [0, 1, 2] },
+      {
+        motion: "static",
+        shape: "trimesh",
+        params: [1],
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: [0, 1, 2],
+      },
     ]) {
       const body = readPhysicsBody(sceneWithLegend({ physicsBody }));
       expect(body).not.toBeNull();

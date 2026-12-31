@@ -205,6 +205,51 @@ describe("Jolt WASM replay runtime", () => {
       }),
     ).rejects.toThrow(/does not support springFrequency/);
   });
+
+  it("supports convex hull and static trimesh collision shapes deterministically", async () => {
+    const groundMesh = {
+      shape: "trimesh" as const,
+      motion: "static" as const,
+      params: [],
+      vertices: [-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5],
+      indices: [0, 1, 2, 0, 2, 3],
+      position: { x: 0, y: 0, z: 0 },
+    };
+    const octahedron = {
+      shape: "convex" as const,
+      motion: "dynamic" as const,
+      params: [],
+      points: [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5],
+      position: { x: 0, y: 2, z: 0 },
+    };
+    const result = await runReplayWasm({
+      version: 1,
+      steps: 120,
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [groundMesh, octahedron],
+    });
+    expect(result.deterministic).toBe(true);
+    const hull = result.bodies[1]!;
+    expect(hull.position.y).toBeGreaterThan(0.25);
+    expect(hull.position.y).toBeLessThan(0.35);
+    expect(result.contactEvents.some((event) => event.bodyA === 0 && event.bodyB === 1 && event.type === "enter")).toBe(true);
+
+    await expect(runReplayWasm({
+      version: 1,
+      steps: 1,
+      bodies: [{ ...octahedron, shape: "trimesh", motion: "dynamic" }],
+    })).rejects.toThrow(/trimesh must be static/);
+    await expect(runReplayWasm({
+      version: 1,
+      steps: 1,
+      bodies: [{ ...octahedron, points: [0, 0, 0, 1, 0, 0, 0, 1, 0] }],
+    })).rejects.toThrow(/between 4 and 256 points/);
+    await expect(runReplayWasm({
+      version: 1,
+      steps: 1,
+      bodies: [{ ...groundMesh, indices: [0, 1, 4] }],
+    })).rejects.toThrow(/mesh index out of range/);
+  });
 });
 
 describe("Jolt WASM live physics session", () => {
@@ -538,5 +583,33 @@ describe("Jolt WASM live physics session", () => {
     expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1.5)).toThrow(/layerMask/);
     session.dispose();
     expect(() => session.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20)).toThrow(/disposed/);
+  });
+
+  it("steps convex hull and trimesh bodies in a live session", async () => {
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: -9.81, z: 0 },
+      bodies: [
+        {
+          shape: "trimesh",
+          motion: "static",
+          params: [],
+          vertices: [-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5],
+          indices: [0, 1, 2, 0, 2, 3],
+          position: { x: 0, y: 0, z: 0 },
+        },
+        {
+          shape: "convex",
+          motion: "dynamic",
+          params: [],
+          points: [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5],
+          position: { x: 0, y: 2, z: 0 },
+        },
+      ],
+    });
+    for (let index = 0; index < 120; index += 1) session.step();
+    const hull = session.bodies()[1]!;
+    expect(hull.position.y).toBeGreaterThan(0.25);
+    expect(hull.position.y).toBeLessThan(0.35);
+    session.dispose();
   });
 });

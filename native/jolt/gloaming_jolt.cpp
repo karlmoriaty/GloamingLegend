@@ -26,6 +26,8 @@
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/PlaneShape.h>
 
@@ -62,6 +64,9 @@ constexpr int kShapeBox = 0;
 constexpr int kShapeSphere = 1;
 constexpr int kShapeCapsule = 2;
 constexpr int kShapePlane = 3;
+constexpr int kShapeConvexHull = 4;
+constexpr int kShapeMesh = 5;
+constexpr int kMaxConvexHullPoints = 256;
 constexpr int kMotionStatic = 0;
 constexpr int kMotionDynamic = 1;
 constexpr int kMotionKinematic = 2;
@@ -316,6 +321,74 @@ Quat sanitize_quat(const float *inQuat) {
         return Quat::sIdentity();
     }
     return q.Normalized();
+}
+
+int32_t add_body_from_shape(World *inWorld, const ShapeSettings::ShapeResult &inResult, int32_t inShape, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer, int32_t inIsSensor) {
+    if (!valid_world(inWorld)) return -1;
+    if (inCollisionLayer < 0 || inCollisionLayer >= static_cast<int32_t>(kCollisionLayerCount)) {
+        set_error("collision layer must be within 0..31");
+        return -1;
+    }
+    if (inIsSensor != 0 && inIsSensor != 1) {
+        set_error("sensor flag must be 0 or 1");
+        return -1;
+    }
+    if (inIsSensor == 1 && inShape == kShapePlane) {
+        set_error("plane bodies cannot be sensors");
+        return -1;
+    }
+    if (inPosition == nullptr) {
+        set_error("body position is required");
+        return -1;
+    }
+    for (int index = 0; index < 3; ++index) {
+        if (!std::isfinite(inPosition[index])) {
+            set_error("body position must be finite");
+            return -1;
+        }
+    }
+    if (!std::isfinite(inFriction) || inFriction < 0.0f || !std::isfinite(inRestitution) || inRestitution < 0.0f || inRestitution > 1.0f) {
+        set_error("friction must be >= 0 and restitution within [0, 1]");
+        return -1;
+    }
+    if (inShape == kShapeMesh && inMotion != kMotionStatic) {
+        set_error("mesh bodies must be static");
+        return -1;
+    }
+    if (inResult.HasError()) {
+        set_error("shape creation failed: %s", inResult.GetError().c_str());
+        return -1;
+    }
+    EMotionType motion = EMotionType::Static;
+    ObjectLayer layer = static_cast<ObjectLayer>(kLayerNonMovingBase + static_cast<ObjectLayer>(inCollisionLayer));
+    if (inShape == kShapePlane || inMotion == kMotionStatic) {
+        motion = EMotionType::Static;
+    } else if (inMotion == kMotionDynamic) {
+        motion = EMotionType::Dynamic;
+        layer = static_cast<ObjectLayer>(inCollisionLayer);
+    } else if (inMotion == kMotionKinematic) {
+        motion = EMotionType::Kinematic;
+        layer = static_cast<ObjectLayer>(inCollisionLayer);
+    } else {
+        set_error("unknown motion type %d", inMotion);
+        return -1;
+    }
+    ShapeRefC shape = inResult.Get();
+    BodyCreationSettings settings(shape, RVec3(inPosition[0], inPosition[1], inPosition[2]), sanitize_quat(inRotation), motion, layer);
+    settings.mFriction = inFriction;
+    settings.mRestitution = inRestitution;
+    settings.mAllowSleeping = true;
+    settings.mIsSensor = inIsSensor == 1;
+    BodyInterface &bodies = inWorld->mPhysics.GetBodyInterface();
+    BodyID id = bodies.CreateAndAddBody(settings, motion == EMotionType::Static ? EActivation::DontActivate : EActivation::Activate);
+    if (id.IsInvalid()) {
+        set_error("Jolt refused to create the body (capacity %u)", kMaxBodies);
+        return -1;
+    }
+    if (inIsSensor == 1) {
+        inWorld->mSensorBodies.insert(id.GetIndexAndSequenceNumber());
+    }
+    return static_cast<int32_t>(id.GetIndexAndSequenceNumber());
 }
 
 } // namespace
@@ -576,6 +649,78 @@ GJ_EXPORT int32_t gj_world_add_body(void *inWorld, int32_t inShape, const float 
 		world->mSensorBodies.insert(id.GetIndexAndSequenceNumber());
 	}
 	return static_cast<int32_t>(id.GetIndexAndSequenceNumber());
+}
+
+GJ_EXPORT int32_t gj_world_add_convex_hull_body(void *inWorld, const float *inPoints, int32_t inPointCount, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer, int32_t inIsSensor) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inPoints == nullptr) {
+        set_error("convex hull points are required");
+        return -1;
+    }
+    if (inPointCount < 4 || inPointCount > kMaxConvexHullPoints) {
+        set_error("convex hull requires between 4 and %d points", kMaxConvexHullPoints);
+        return -1;
+    }
+    std::vector<Vec3> points;
+    points.reserve(static_cast<size_t>(inPointCount));
+    for (int32_t index = 0; index < inPointCount; ++index) {
+        const float *point = inPoints + index * 3;
+        if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
+            set_error("convex hull points must be finite");
+            return -1;
+        }
+        points.push_back(Vec3(point[0], point[1], point[2]));
+    }
+    ConvexHullShapeSettings settings(points.data(), inPointCount);
+    ShapeSettings::ShapeResult result = settings.Create();
+    return add_body_from_shape(world, result, kShapeConvexHull, inMotion, inPosition, inRotation, inFriction, inRestitution, inCollisionLayer, inIsSensor);
+}
+
+GJ_EXPORT int32_t gj_world_add_mesh_body(void *inWorld, const float *inVertices, int32_t inVertexCount, const int32_t *inIndices, int32_t inIndexCount, int32_t inMotion, const float *inPosition, const float *inRotation, float inFriction, float inRestitution, int32_t inCollisionLayer, int32_t inIsSensor) {
+    World *world = static_cast<World *>(inWorld);
+    if (!valid_world(world)) return -1;
+    if (inVertices == nullptr || inIndices == nullptr) {
+        set_error("mesh vertices and indices are required");
+        return -1;
+    }
+    if (inVertexCount < 3) {
+        set_error("mesh requires at least 3 vertices");
+        return -1;
+    }
+    if (inIndexCount < 3 || inIndexCount % 3 != 0) {
+        set_error("mesh indices must contain a positive multiple of 3 entries");
+        return -1;
+    }
+    VertexList vertices;
+    vertices.reserve(static_cast<size_t>(inVertexCount));
+    for (int32_t index = 0; index < inVertexCount; ++index) {
+        const float *vertex = inVertices + index * 3;
+        if (!std::isfinite(vertex[0]) || !std::isfinite(vertex[1]) || !std::isfinite(vertex[2])) {
+            set_error("mesh vertices must be finite");
+            return -1;
+        }
+        vertices.push_back(Float3(vertex[0], vertex[1], vertex[2]));
+    }
+    IndexedTriangleList triangles;
+    triangles.reserve(static_cast<size_t>(inIndexCount / 3));
+    for (int32_t index = 0; index < inIndexCount; index += 3) {
+        const int32_t i0 = inIndices[index];
+        const int32_t i1 = inIndices[index + 1];
+        const int32_t i2 = inIndices[index + 2];
+        if (i0 < 0 || i0 >= inVertexCount || i1 < 0 || i1 >= inVertexCount || i2 < 0 || i2 >= inVertexCount) {
+            set_error("mesh index out of range");
+            return -1;
+        }
+        if (i0 == i1 || i1 == i2 || i0 == i2) {
+            set_error("mesh triangle indices must be distinct");
+            return -1;
+        }
+        triangles.push_back(IndexedTriangle(static_cast<uint32>(i0), static_cast<uint32>(i1), static_cast<uint32>(i2), 0));
+    }
+    MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+    ShapeSettings::ShapeResult result = settings.Create();
+    return add_body_from_shape(world, result, kShapeMesh, inMotion, inPosition, inRotation, inFriction, inRestitution, inCollisionLayer, inIsSensor);
 }
 
 GJ_EXPORT int32_t gj_world_remove_body(void *inWorld, int32_t inBodyId) {

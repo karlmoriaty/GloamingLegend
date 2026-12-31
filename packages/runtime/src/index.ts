@@ -1323,9 +1323,15 @@ export interface ScenePhysicsBodySettings {
   trigger: boolean;
   shape?: ScenePhysicsShape;
   params?: number[];
+  /** Flat xyz triples for `convex` hull shapes (4..256 points). */
+  points?: number[];
+  /** Flat xyz triples for static `trimesh` shapes. */
+  vertices?: number[];
+  /** Triangle index triples into `vertices` for static `trimesh` shapes. */
+  indices?: number[];
 }
 
-export type ScenePhysicsShape = "box" | "sphere" | "plane";
+export type ScenePhysicsShape = "box" | "sphere" | "plane" | "convex" | "trimesh";
 
 export type ScenePhysicsJointKind = "distance" | "point" | "hinge" | "slider" | "sixdof";
 export type ScenePhysicsAxisMode = "fixed" | "free" | "limited";
@@ -1568,8 +1574,56 @@ export function readPhysicsBody(object: THREE.Object3D): ScenePhysicsBodySetting
       result.shape = shape;
       result.params = [...params];
     }
+  } else if (shape === "convex") {
+    const points = readConvexHullPoints(body.points);
+    const params = Array.isArray(body.params) ? body.params : null;
+    if (points && params !== null && params.length === 0) {
+      result.shape = shape;
+      result.params = [];
+      result.points = points;
+    }
+  } else if (shape === "trimesh") {
+    const vertices = readFlatVec3(body.vertices);
+    const params = Array.isArray(body.params) ? body.params : null;
+    const indices = vertices ? readMeshIndices(body.indices, vertices.length / 3) : undefined;
+    if (vertices && vertices.length / 3 >= 3 && indices && params !== null && params.length === 0) {
+      result.shape = shape;
+      result.params = [];
+      result.vertices = vertices;
+      result.indices = indices;
+    }
   }
   return result;
+}
+
+const MAX_SCENE_CONVEX_HULL_POINTS = 256;
+
+function readFlatVec3(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (!value.every((item): item is number => typeof item === "number" && Number.isFinite(item))) return undefined;
+  if (value.length % 3 !== 0) return undefined;
+  return [...value];
+}
+
+function readConvexHullPoints(value: unknown): number[] | undefined {
+  const points = readFlatVec3(value);
+  if (!points) return undefined;
+  const count = points.length / 3;
+  return count >= 4 && count <= MAX_SCENE_CONVEX_HULL_POINTS ? points : undefined;
+}
+
+function readMeshIndices(value: unknown, vertexCount: number): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (!value.every((item): item is number => typeof item === "number" && Number.isInteger(item))) return undefined;
+  if (value.length < 3 || value.length % 3 !== 0) return undefined;
+  for (let triangle = 0; triangle < value.length; triangle += 3) {
+    const a = value[triangle]!;
+    const b = value[triangle + 1]!;
+    const c = value[triangle + 2]!;
+    if (a < 0 || a >= vertexCount || b < 0 || b >= vertexCount || c < 0 || c >= vertexCount) return undefined;
+    if (a === b || b === c || a === c) return undefined;
+  }
+  return [...value];
 }
 
 export interface ScenePhysicsVec3 {
@@ -1612,6 +1666,9 @@ export interface ScenePhysicsAssemblyBody {
   shape: ScenePhysicsShape;
   motion: ScenePhysicsMotion;
   params: number[];
+  points?: number[];
+  vertices?: number[];
+  indices?: number[];
   position: ScenePhysicsVec3;
   rotation: ScenePhysicsQuat;
   friction: number;
@@ -1704,47 +1761,168 @@ function readCollisionProxyKind(object: THREE.Object3D): "convex" | "trimesh" | 
   return null;
 }
 
-function computeCollisionProxyBounds(
+function limitConvexHullPoints(points: number[], maxPoints: number): number[] {
+  const pointCount = points.length / 3;
+  if (pointCount <= maxPoints) return points;
+  let centerX = 0;
+  let centerY = 0;
+  let centerZ = 0;
+  for (let index = 0; index < pointCount; index += 1) {
+    centerX += points[index * 3]!;
+    centerY += points[index * 3 + 1]!;
+    centerZ += points[index * 3 + 2]!;
+  }
+  centerX /= pointCount;
+  centerY /= pointCount;
+  centerZ /= pointCount;
+  let next = 0;
+  let farthest = -1;
+  for (let index = 0; index < pointCount; index += 1) {
+    const dx = points[index * 3]! - centerX;
+    const dy = points[index * 3 + 1]! - centerY;
+    const dz = points[index * 3 + 2]! - centerZ;
+    const distance = dx * dx + dy * dy + dz * dz;
+    if (distance > farthest) {
+      farthest = distance;
+      next = index;
+    }
+  }
+  const chosen = new Uint8Array(pointCount);
+  const minDistance = new Float64Array(pointCount).fill(Number.POSITIVE_INFINITY);
+  const selected: number[] = [];
+  for (let picked = 0; picked < maxPoints; picked += 1) {
+    chosen[next] = 1;
+    const x = points[next * 3]!;
+    const y = points[next * 3 + 1]!;
+    const z = points[next * 3 + 2]!;
+    selected.push(x, y, z);
+    let farIndex = -1;
+    let farDistance = -1;
+    for (let index = 0; index < pointCount; index += 1) {
+      if (chosen[index]) continue;
+      const dx = points[index * 3]! - x;
+      const dy = points[index * 3 + 1]! - y;
+      const dz = points[index * 3 + 2]! - z;
+      const distance = dx * dx + dy * dy + dz * dz;
+      if (distance < minDistance[index]!) minDistance[index] = distance;
+      if (minDistance[index]! > farDistance) {
+        farDistance = minDistance[index]!;
+        farIndex = index;
+      }
+    }
+    if (farIndex < 0) break;
+    next = farIndex;
+  }
+  return selected;
+}
+
+interface CollisionProxyGeometry {
+  position: ScenePhysicsVec3;
+  rotation: ScenePhysicsQuat;
+  points?: number[];
+  vertices?: number[];
+  indices?: number[];
+}
+
+function extractCollisionProxyGeometry(
   object: THREE.Object3D,
-): { position: ScenePhysicsVec3; params: [number, number, number] } | null {
+  kind: "convex" | "trimesh",
+): CollisionProxyGeometry | null {
   object.updateWorldMatrix(true, true);
-  const bounds = new THREE.Box3();
-  bounds.makeEmpty();
+  const worldBounds = new THREE.Box3().makeEmpty();
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  object.matrixWorld.decompose(position, quaternion, new THREE.Vector3());
+  const bodyInverse = new THREE.Matrix4()
+    .compose(position, quaternion, new THREE.Vector3(1, 1, 1))
+    .invert();
   const corner = new THREE.Vector3();
-  let meshCount = 0;
+  const point = new THREE.Vector3();
+  const points: number[] = [];
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  const seenPoints = new Set<string>();
+  let meshFound = false;
   object.traverse((child) => {
     const candidate = child as THREE.Object3D & { isMesh?: boolean; geometry?: THREE.BufferGeometry };
     if (candidate.isMesh !== true || !candidate.geometry) return;
     const geometry = candidate.geometry;
-    if (!geometry || typeof geometry.computeBoundingBox !== "function") return;
+    const attribute = geometry.getAttribute?.("position");
+    if (!attribute || attribute.itemSize < 3 || attribute.count < 3) return;
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
-    if (!box || box.isEmpty()) return;
-    for (let index = 0; index < 8; index += 1) {
-      corner
-        .set(
-          index & 1 ? box.max.x : box.min.x,
-          index & 2 ? box.max.y : box.min.y,
-          index & 4 ? box.max.z : box.min.z,
-        )
-        .applyMatrix4(child.matrixWorld);
-      bounds.expandByPoint(corner);
+    if (box && !box.isEmpty()) {
+      for (let index = 0; index < 8; index += 1) {
+        corner
+          .set(
+            index & 1 ? box.max.x : box.min.x,
+            index & 2 ? box.max.y : box.min.y,
+            index & 4 ? box.max.z : box.min.z,
+          )
+          .applyMatrix4(candidate.matrixWorld);
+        worldBounds.expandByPoint(corner);
+      }
     }
-    meshCount += 1;
+    meshFound = true;
+    const readVertex = (index: number): void => {
+      point.fromBufferAttribute(attribute, index).applyMatrix4(candidate.matrixWorld).applyMatrix4(bodyInverse);
+    };
+    if (kind === "trimesh") {
+      const base = vertices.length / 3;
+      for (let index = 0; index < attribute.count; index += 1) {
+        readVertex(index);
+        vertices.push(point.x, point.y, point.z);
+      }
+      const indexAttribute = geometry.getIndex?.();
+      if (indexAttribute) {
+        const source = indexAttribute.array;
+        for (let offset = 0; offset + 2 < source.length; offset += 3) {
+          const a = source[offset]!;
+          const b = source[offset + 1]!;
+          const c = source[offset + 2]!;
+          if (a === b || b === c || a === c) continue;
+          if (a < 0 || a >= attribute.count || b < 0 || b >= attribute.count || c < 0 || c >= attribute.count) continue;
+          indices.push(base + a, base + b, base + c);
+        }
+      } else {
+        for (let index = 0; index + 2 < attribute.count; index += 3) {
+          indices.push(base + index, base + index + 1, base + index + 2);
+        }
+      }
+    } else {
+      for (let index = 0; index < attribute.count; index += 1) {
+        readVertex(index);
+        const key = `${point.x},${point.y},${point.z}`;
+        if (seenPoints.has(key)) continue;
+        seenPoints.add(key);
+        points.push(point.x, point.y, point.z);
+      }
+    }
   });
-  if (meshCount === 0 || bounds.isEmpty()) return null;
-  const size = bounds.getSize(new THREE.Vector3());
-  const center = bounds.getCenter(new THREE.Vector3());
-  const params: [number, number, number] = [size.x / 2, size.y / 2, size.z / 2];
-  if (!params.every((value) => Number.isFinite(value) && value > 0)) return null;
-  return { position: { x: center.x, y: center.y, z: center.z }, params };
+  if (!meshFound || worldBounds.isEmpty()) return null;
+  const size = worldBounds.getSize(new THREE.Vector3());
+  if (!(size.x > 1e-6 && size.y > 1e-6 && size.z > 1e-6)) return null;
+  const result: CollisionProxyGeometry = {
+    position: { x: position.x, y: position.y, z: position.z },
+    rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+  };
+  if (kind === "trimesh") {
+    if (vertices.length / 3 < 3 || indices.length < 3) return null;
+    result.vertices = vertices;
+    result.indices = indices;
+    return result;
+  }
+  if (points.length / 3 < 4) return null;
+  result.points = limitConvexHullPoints(points, MAX_SCENE_CONVEX_HULL_POINTS);
+  return result;
 }
 
 /**
  * Builds a physics world definition from GLB scene/node extras (`physics` and `physicsBody`).
- * Node world transforms become body transforms; box/sphere/plane collider shapes come from exported `shape`/`params`.
- * Collision proxy nodes named `*_col_convex` / `*_col_trimesh` (or carrying `collision_type` /
- * `gloamingLegend.collision.type`) without an explicit physicsBody become static box bodies from their world AABB.
+ * Node world transforms become body transforms; box/sphere/plane/convex/trimesh collider shapes come from exported
+ * `shape`/`params`/`points`/`vertices`/`indices`. Collision proxy nodes named `*_col_convex` / `*_col_trimesh`
+ * (or carrying `collision_type` / `gloamingLegend.collision.type`) without an explicit physicsBody become static
+ * convex hull or trimesh bodies extracted from their mesh geometry.
  * Throws for invalid physics metadata; returns an empty body list when no node has a usable collider.
  */
 export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorldDefinition {
@@ -1774,10 +1952,13 @@ export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorl
       if (body.shape === "plane" && (body.motion !== "static" || body.trigger)) {
         throw new Error(`Plane physics body '${nodeId}' must be static and non-trigger.`);
       }
+      if (body.shape === "trimesh" && body.motion !== "static") {
+        throw new Error(`Trimesh physics body '${nodeId}' must be static.`);
+      }
       object.matrixWorld.decompose(position, quaternion, scale);
       const index = world.bodies.length;
       world.bodyIndexByNodeId[nodeId] = index;
-      world.bodies.push({
+      const assembled: ScenePhysicsAssemblyBody = {
         nodeId,
         shape: body.shape,
         motion: body.motion,
@@ -1790,33 +1971,42 @@ export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorl
         angularDamping: body.angularDamping,
         collisionLayer: body.collisionLayer,
         trigger: body.trigger,
-      });
+      };
+      if (body.points) assembled.points = [...body.points];
+      if (body.vertices) assembled.vertices = [...body.vertices];
+      if (body.indices) assembled.indices = [...body.indices];
+      world.bodies.push(assembled);
       return;
     }
-    if (readCollisionProxyKind(object) === null) return;
+    const proxyKind = readCollisionProxyKind(object);
+    if (proxyKind === null) return;
     const nodeId = readSceneNodeId(object);
     if (!nodeId) throw new Error("Collision proxy node is missing a name or gloamingLegend.id.");
     if (Object.prototype.hasOwnProperty.call(world.bodyIndexByNodeId, nodeId)) {
       throw new Error(`Duplicate physics body node id '${nodeId}'.`);
     }
-    const bounds = computeCollisionProxyBounds(object);
-    if (!bounds) return;
+    const proxy = extractCollisionProxyGeometry(object, proxyKind);
+    if (!proxy) return;
     const index = world.bodies.length;
     world.bodyIndexByNodeId[nodeId] = index;
-    world.bodies.push({
+    const assembled: ScenePhysicsAssemblyBody = {
       nodeId,
-      shape: "box",
+      shape: proxyKind,
       motion: "static",
-      params: [...bounds.params],
-      position: bounds.position,
-      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      params: [],
+      position: proxy.position,
+      rotation: proxy.rotation,
       friction: 0.5,
       restitution: 0,
       linearDamping: 0.05,
       angularDamping: 0.05,
       collisionLayer: 0,
       trigger: false,
-    });
+    };
+    if (proxy.points) assembled.points = proxy.points;
+    if (proxy.vertices) assembled.vertices = proxy.vertices;
+    if (proxy.indices) assembled.indices = proxy.indices;
+    world.bodies.push(assembled);
   });
 
   if (settings) {
