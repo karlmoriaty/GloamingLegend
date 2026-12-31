@@ -244,12 +244,13 @@
 
 - M13-D（runtime 场景物理操控）：`ScenePhysicsPlayback` 与 `Experience.physics` 新增 `castRay(origin, direction, maxDistance?, layerMask?)`（返回 `ScenePhysicsRayHit { nodeId, distance, point }` 或 `null`，未命中/释放后为空，参数由会话校验）、`applyImpulse(nodeId, impulse)` 与 `setVelocity(nodeId, velocity)`（仅动态刚体节点生效并返回 `true`，释放后/未知/静态节点返回 `false`，非有限值抛错）；`tests/runtime/scene-physics.test.ts` 新增 2 项（26 项），runtime 183/183；viewer E2E 新增 `casts rays and sets velocities through createExperience physics`，物理 E2E 5/5 通过；runtime 与 viewer build 成功；同步更新 M13 契约、验收报告与 CHANGELOG。
 
-- M13-D（runtime 场景物理角速度/力矩/重力控制）：`ScenePhysicsPlayback` 与 `Experience.physics` 新增 `setAngularVelocity(nodeId, angularVelocity)`、`applyTorque(nodeId, torque)` 与 `setGravity(gravity)`（动态刚体校验同线性控制，释放后/未知/静态节点返回 `false`，非有限值由会话抛错；`setGravity` 更新世界重力）；`tests/runtime/scene-physics.test.ts` 新增 2 项（28 项），runtime 185/185；viewer E2E 新增 `sets angular controls and gravity through createExperience physics`，物理 E2E 6/6 通过（18.5s）；runtime 与 viewer build 成功；同步更新 M13 契约、验收报告与 CHANGELOG。
+- M13-D（runtime 场景物理角速度/力矩/重力控制）：`ScenePhysicsPlayback` 与 `Experience.physics` 新增 `setAngularVelocity(nodeId, angularVelocity)`、`applyTorque(nodeId, torque)` 与 `setGravity(gravity)`（动态刚体校验同线性控制，释放后/未知/静态节点返回 `false`，非有限值由会话抛错；`setGravity` 更新世界重力）；`tests/runtime/scene-physics.test.ts` 新增 2 项（与事件队列上限用例合并后 29 项），runtime 186/186；viewer E2E 新增 `sets angular controls and gravity through createExperience physics`，物理 E2E 6/6 通过（18.5s）；runtime 与 viewer build 成功；同步更新 M13 契约、验收报告与 CHANGELOG。
 
 - M15：Merry Christmas 28 个道具刚体抽离为纯 DOM-free `apps/interior-viewer/src/xmasPhysicsScene.ts` 元数据模块（地面平面、12 礼盒、14 糖果、静态触发碗的变换/摩擦/回弹/阻尼/碰撞层/shape/params），`christmasDemo.ts` 实时会话与视觉尺寸、`buildChristmasPhysicsScene` 元数据场景组（`gloaming-xmas-physics`）共享同一描述符；新增 `tests/runtime/xmas-physics.test.ts` 3 项（描述符、`buildScenePhysicsWorld` 28 刚体装配、双 WASM 会话确定性），runtime 181/181，viewer build 与 Christmas E2E 通过。
 
 ### Fixed
 
+- M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（27 项），runtime 184/184，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
 - CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
