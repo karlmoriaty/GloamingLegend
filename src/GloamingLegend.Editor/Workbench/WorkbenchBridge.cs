@@ -344,6 +344,7 @@ public sealed class WorkbenchBridge
             document.Nodes.Count,
             materials,
             ToWorldDto(document.Environment),
+            ToPhysicsDto(document.Physics),
             animations,
             problems,
             selected is null ? null : BuildSelection(document, selected),
@@ -421,6 +422,16 @@ public sealed class WorkbenchBridge
                     node.Camera.Zfar,
                     node.Camera.Xmag,
                     node.Camera.Ymag),
+            node.PhysicsBody is null
+                ? null
+                : new WorkbenchPhysicsBodyDto(
+                    KindText(node.PhysicsBody.Motion),
+                    node.PhysicsBody.Friction,
+                    node.PhysicsBody.Restitution,
+                    node.PhysicsBody.LinearDamping,
+                    node.PhysicsBody.AngularDamping,
+                    node.PhysicsBody.CollisionLayer,
+                    node.PhysicsBody.Trigger),
             node.Tags.ToArray(),
             sections);
     }
@@ -497,6 +508,21 @@ public sealed class WorkbenchBridge
             environment.EnvironmentIntensity,
             environment.RotationY,
             post);
+    }
+
+    private static WorkbenchPhysicsDto ToPhysicsDto(PhysicsSettings? physics)
+    {
+        if (physics is null)
+        {
+            return new WorkbenchPhysicsDto(false, [0, -9.81, 0], 1.0 / 60.0, 0, false, false);
+        }
+        return new WorkbenchPhysicsDto(
+            true,
+            physics.Gravity.ToArray(),
+            physics.FixedDeltaSeconds,
+            physics.Joints.Count,
+            physics.CollisionMatrix is not null,
+            physics.Solver is not null);
     }
 
     private static string KindText<TEnum>(TEnum value)

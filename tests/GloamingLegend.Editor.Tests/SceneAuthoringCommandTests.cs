@@ -177,6 +177,102 @@ public sealed class SceneAuthoringCommandTests
     }
 
     [Fact]
+    public void SetPhysicsCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var next = new PhysicsSettings
+        {
+            Gravity = [0, -4, 0],
+            FixedDeltaSeconds = 0.02,
+            Solver = new PhysicsSolverSettings { VelocitySteps = 12 },
+            Joints =
+            [
+                new PhysicsJointSettings
+                {
+                    Id = "door-hinge",
+                    Kind = PhysicsJointKind.Hinge,
+                    BodyA = "room",
+                    BodyB = "light",
+                    Axis = [0, 1, 0],
+                    Min = 0,
+                    Max = 0.5,
+                },
+            ],
+        };
+        bus.Execute(new SetPhysicsCommand(next));
+
+        Assert.Equal(new double[] { 0, -4, 0 }, document.Physics!.Gravity);
+        Assert.Equal(0.02, document.Physics.FixedDeltaSeconds);
+        Assert.Equal(12, document.Physics.Solver!.VelocitySteps);
+        Assert.Equal("door-hinge", Assert.Single(document.Physics.Joints).Id);
+        Assert.NotSame(next.Solver, document.Physics.Solver);
+        Assert.NotSame(next.Joints, document.Physics.Joints);
+        next.FixedDeltaSeconds = 0.25;
+        next.Joints[0].Min = -1;
+        Assert.Equal(0.02, document.Physics.FixedDeltaSeconds);
+        Assert.Equal(0, document.Physics.Joints[0].Min);
+
+        Assert.True(bus.Undo());
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Null(document.Physics);
+        Assert.Throws<InvalidOperationException>(() => new SetPhysicsCommand(new PhysicsSettings()).Undo(document));
+    }
+
+    [Fact]
+    public void SetNodePhysicsBodyCommandRoundTripsAndUndoes()
+    {
+        var document = CreateScene();
+        var store = new SceneDocumentStore();
+        store.Load(document);
+        var bus = new EditorCommandBus(store);
+        var initial = SceneJsonSerializer.Serialize(document);
+
+        var next = new PhysicsBodySettings
+        {
+            Motion = PhysicsMotionKind.Dynamic,
+            Friction = 0.8,
+            Restitution = 0.2,
+            LinearDamping = 0.1,
+            AngularDamping = 0.2,
+            CollisionLayer = 3,
+            Trigger = true,
+        };
+        bus.Execute(new SetNodePhysicsBodyCommand("room", next));
+
+        var body = store.FindNode("room")!.PhysicsBody!;
+        Assert.Equal(PhysicsMotionKind.Dynamic, body.Motion);
+        Assert.Equal(0.8, body.Friction);
+        Assert.Equal(0.2, body.Restitution);
+        Assert.Equal(0.1, body.LinearDamping);
+        Assert.Equal(0.2, body.AngularDamping);
+        Assert.Equal(3, body.CollisionLayer);
+        Assert.True(body.Trigger);
+        Assert.NotSame(next, body);
+        next.Friction = 0.1;
+        Assert.Equal(0.8, body.Friction);
+
+        bus.Execute(new DuplicateNodeCommand("room", "room-copy"));
+        var copyBody = store.FindNode("room-copy")!.PhysicsBody!;
+        Assert.Equal(PhysicsMotionKind.Dynamic, copyBody.Motion);
+        Assert.Equal(0.8, copyBody.Friction);
+        Assert.NotSame(body, copyBody);
+        bus.Undo();
+        bus.Undo();
+
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+        Assert.Null(store.FindNode("room")!.PhysicsBody);
+        Assert.Throws<InvalidOperationException>(() => new SetNodePhysicsBodyCommand("room", next).Undo(document));
+        Assert.Throws<InvalidOperationException>(() => bus.Execute(new SetNodePhysicsBodyCommand("ghost", next)));
+        Assert.Equal(0, bus.UndoCount);
+        Assert.Equal(initial, SceneJsonSerializer.Serialize(document));
+    }
+
+    [Fact]
     public void SetLightPropertyCommandRoundTripsAllProperties()
     {
         var document = CreateScene();

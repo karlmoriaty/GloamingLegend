@@ -95,6 +95,23 @@ public sealed record WorkbenchFieldDto(string Id, string Label, string Value, bo
 
 public sealed record WorkbenchSectionDto(string Title, IReadOnlyList<WorkbenchFieldDto> Fields);
 
+public sealed record WorkbenchPhysicsBodyDto(
+    string Motion,
+    double Friction,
+    double Restitution,
+    double LinearDamping,
+    double AngularDamping,
+    int CollisionLayer,
+    bool Trigger);
+
+public sealed record WorkbenchPhysicsDto(
+    bool Enabled,
+    IReadOnlyList<double> Gravity,
+    double FixedDeltaSeconds,
+    int JointCount,
+    bool HasCollisionMatrix,
+    bool HasSolver);
+
 public sealed record WorkbenchTransformDto(IReadOnlyList<double> Translation, IReadOnlyList<double> Rotation, IReadOnlyList<double> Scale);
 
 public sealed record WorkbenchSelectionDto(
@@ -110,6 +127,7 @@ public sealed record WorkbenchSelectionDto(
     WorkbenchGeometryDto? Geometry,
     WorkbenchLightDto? Light,
     WorkbenchCameraDto? Camera,
+    WorkbenchPhysicsBodyDto? PhysicsBody,
     IReadOnlyList<string> Tags,
     IReadOnlyList<WorkbenchSectionDto> Sections);
 
@@ -182,6 +200,7 @@ public sealed record WorkbenchSnapshotDto(
     int NodeCount,
     IReadOnlyList<WorkbenchMaterialDto> Materials,
     WorkbenchWorldDto World,
+    WorkbenchPhysicsDto Physics,
     IReadOnlyList<WorkbenchAnimationClipDto> Animations,
     IReadOnlyList<WorkbenchProblemDto> Problems,
     WorkbenchSelectionDto? Selection,

@@ -17,6 +17,9 @@ import {
   type LightKind,
   type MaterialDto,
   type NodeKind,
+  type PhysicsBodyDto,
+  type PhysicsDto,
+  type PhysicsMotionKind,
   type PostSettingsDto,
   type SceneSnapshotInfoDto,
   type SceneSnapshotListDto,
@@ -40,6 +43,7 @@ interface DemoNode {
   materialId: string | null;
   light: LightDto | null;
   camera: CameraDto | null;
+  physicsBody?: PhysicsBodyDto | null;
   tags: string[];
 }
 
@@ -50,6 +54,7 @@ interface DemoDocument {
   nodes: DemoNode[];
   materials: MaterialDto[];
   world: WorldSettingsDto;
+  physics: PhysicsDto;
   animations: AnimationClipDto[];
 }
 
@@ -93,6 +98,13 @@ function requireInteger(value: unknown, field: string): number {
     throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是整数`);
   }
   return parsed;
+}
+
+function requireBool(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是布尔值`);
+  }
+  return value;
 }
 
 function nullableNumber(value: unknown, field: string): number | null {
@@ -292,6 +304,14 @@ function createInitialDocument(): DemoDocument {
         grain: 0.02,
       },
     },
+    physics: {
+      enabled: false,
+      gravity: [0, -9.81, 0],
+      fixedDeltaSeconds: 1 / 60,
+      jointCount: 0,
+      hasCollisionMatrix: false,
+      hasSolver: false,
+    },
     animations: [
       {
         id: "lamp-pulse",
@@ -413,6 +433,21 @@ function buildSelection(document: DemoDocument, node: DemoNode): SelectionDto {
       ],
     });
   }
+  if (node.physicsBody) {
+    const body = node.physicsBody;
+    sections.push({
+      title: "物理",
+      fields: [
+        { id: "physics.motion", label: "运动类型", value: body.motion, readOnly },
+        { id: "physics.friction", label: "摩擦", value: String(body.friction), readOnly },
+        { id: "physics.restitution", label: "弹性", value: String(body.restitution), readOnly },
+        { id: "physics.linearDamping", label: "线性阻尼", value: String(body.linearDamping), readOnly },
+        { id: "physics.angularDamping", label: "角阻尼", value: String(body.angularDamping), readOnly },
+        { id: "physics.collisionLayer", label: "碰撞层", value: String(body.collisionLayer), readOnly },
+        { id: "physics.trigger", label: "触发器", value: body.trigger ? "true" : "false", readOnly },
+      ],
+    });
+  }
   if (node.tags.length > 0) {
     sections.push({
       title: "元数据",
@@ -432,6 +467,7 @@ function buildSelection(document: DemoDocument, node: DemoNode): SelectionDto {
     geometry: node.geometry ? clone(node.geometry) : null,
     light: node.light ? clone(node.light) : null,
     camera: node.camera ? clone(node.camera) : null,
+    physicsBody: node.physicsBody ? clone(node.physicsBody) : null,
     tags: [...node.tags],
     sections,
   };
@@ -642,6 +678,99 @@ export class DemoHost {
         if (args.rotationY !== undefined) next.rotationY = requireNumber(args.rotationY, "rotationY");
         if (args.post !== undefined) next.post = applyPostPatch(next.post, args.post);
         this.document.world = next;
+        return;
+      }
+      case "setPhysics": {
+        const enabled =
+          args.enabled === undefined ? this.document.physics.enabled : requireBool(args.enabled, "enabled");
+        if (!enabled) {
+          this.document.physics = {
+            enabled: false,
+            gravity: [0, -9.81, 0],
+            fixedDeltaSeconds: 1 / 60,
+            jointCount: 0,
+            hasCollisionMatrix: false,
+            hasSolver: false,
+          };
+          return;
+        }
+        const next = clone(this.document.physics);
+        next.enabled = true;
+        if (args.gravity !== undefined) next.gravity = numberArray(args.gravity, 3, "gravity");
+        if (args.fixedDeltaSeconds !== undefined) {
+          const fixedDelta = requireNumber(args.fixedDeltaSeconds, "fixedDeltaSeconds");
+          if (fixedDelta < 0.001 || fixedDelta > 0.25) {
+            throw new HostError(
+              ErrorCodes.commandFailed,
+              "场景校验失败：Physics fixedDeltaSeconds must be within 0.001 and 0.25.",
+            );
+          }
+          next.fixedDeltaSeconds = fixedDelta;
+        }
+        this.document.physics = next;
+        return;
+      }
+      case "setPhysicsBody": {
+        const node = this.requireNode(requireString(args.nodeId, "nodeId"));
+        const existing = node.physicsBody ?? null;
+        const enabled = args.enabled === undefined ? existing !== null : requireBool(args.enabled, "enabled");
+        if (!enabled) {
+          node.physicsBody = null;
+          return;
+        }
+        const next: PhysicsBodyDto = existing
+          ? clone(existing)
+          : {
+              motion: "static",
+              friction: 0.5,
+              restitution: 0,
+              linearDamping: 0.05,
+              angularDamping: 0.05,
+              collisionLayer: 0,
+              trigger: false,
+            };
+        if (args.motion !== undefined) {
+          next.motion = pick<PhysicsMotionKind>(args.motion, ["static", "dynamic", "kinematic"], "motion");
+        }
+        if (args.friction !== undefined) {
+          const friction = requireNumber(args.friction, "friction");
+          if (friction < 0) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Physics friction cannot be negative.");
+          }
+          next.friction = friction;
+        }
+        if (args.restitution !== undefined) {
+          const restitution = requireNumber(args.restitution, "restitution");
+          if (restitution < 0 || restitution > 1) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Physics restitution must be within 0 and 1.");
+          }
+          next.restitution = restitution;
+        }
+        if (args.linearDamping !== undefined) {
+          const linearDamping = requireNumber(args.linearDamping, "linearDamping");
+          if (linearDamping < 0 || linearDamping > 100) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Physics linearDamping must be within 0 and 100.");
+          }
+          next.linearDamping = linearDamping;
+        }
+        if (args.angularDamping !== undefined) {
+          const angularDamping = requireNumber(args.angularDamping, "angularDamping");
+          if (angularDamping < 0 || angularDamping > 100) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Physics angularDamping must be within 0 and 100.");
+          }
+          next.angularDamping = angularDamping;
+        }
+        if (args.collisionLayer !== undefined) {
+          const collisionLayer = requireInteger(args.collisionLayer, "collisionLayer");
+          if (collisionLayer < 0 || collisionLayer > 31) {
+            throw new HostError(ErrorCodes.commandFailed, "场景校验失败：Physics collisionLayer must be within 0..31.");
+          }
+          next.collisionLayer = collisionLayer;
+        }
+        if (args.trigger !== undefined) {
+          next.trigger = requireBool(args.trigger, "trigger");
+        }
+        node.physicsBody = next;
         return;
       }
       case "applyLightingPreset": {
@@ -882,6 +1011,7 @@ export class DemoHost {
       nodeCount: document.nodes.length,
       materials: clone(document.materials),
       world: clone(document.world),
+      physics: clone(document.physics),
       animations: clone(document.animations),
       problems: [],
       selection: selected ? buildSelection(document, selected) : null,

@@ -308,6 +308,118 @@ describe("DemoHost", () => {
     );
   });
 
+  it("enables and patches physics settings and body properties", () => {
+    const host = new DemoHost();
+    const initial = okSnapshot(host, { type: "scene.snapshot" });
+    expect(initial.physics).toEqual({
+      enabled: false,
+      gravity: [0, -9.81, 0],
+      fixedDeltaSeconds: 1 / 60,
+      jointCount: 0,
+      hasCollisionMatrix: false,
+      hasSolver: false,
+    });
+
+    const enabled = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysics",
+      args: { enabled: true, gravity: [0, -12, 0], fixedDeltaSeconds: 0.02 },
+    });
+    expect(enabled.physics).toMatchObject({ enabled: true, gravity: [0, -12, 0], fixedDeltaSeconds: 0.02 });
+    const patched = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysics",
+      args: { fixedDeltaSeconds: 0.01 },
+    });
+    expect(patched.physics).toMatchObject({ enabled: true, gravity: [0, -12, 0], fixedDeltaSeconds: 0.01 });
+    expect(
+      host.handle({ id: 1, type: "command.execute", command: "setPhysics", args: { fixedDeltaSeconds: 0.5 } }).error?.code,
+    ).toBe(ErrorCodes.commandFailed);
+    expect(host.handle({ id: 2, type: "command.execute", command: "setPhysics", args: { gravity: [0, 1] } }).error?.code).toBe(
+      ErrorCodes.invalidArguments,
+    );
+    expect(okSnapshot(host, { type: "scene.snapshot" }).history.undoCount).toBe(2);
+    const disabled = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysics",
+      args: { enabled: false },
+    });
+    expect(disabled.physics).toMatchObject({ enabled: false, gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 });
+
+    const selected = okSnapshot(host, { type: "scene.select", nodeId: "table" });
+    expect(selected.selection?.physicsBody).toBeNull();
+    expect(selected.selection?.sections.map((section) => section.title)).not.toContain("物理");
+    const withBody = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: {
+        nodeId: "table",
+        enabled: true,
+        motion: "dynamic",
+        friction: 0.7,
+        restitution: 0.2,
+        linearDamping: 0.1,
+        angularDamping: 0.2,
+        collisionLayer: 5,
+        trigger: true,
+      },
+    });
+    expect(withBody.selection?.physicsBody).toEqual({
+      motion: "dynamic",
+      friction: 0.7,
+      restitution: 0.2,
+      linearDamping: 0.1,
+      angularDamping: 0.2,
+      collisionLayer: 5,
+      trigger: true,
+    });
+    expect(withBody.selection?.sections.map((section) => section.title)).toContain("物理");
+
+    const merged = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", friction: 0.3 },
+    });
+    expect(merged.selection?.physicsBody).toMatchObject({
+      motion: "dynamic",
+      friction: 0.3,
+      collisionLayer: 5,
+      trigger: true,
+    });
+    for (const badArgs of [
+      { nodeId: "table", friction: -1 },
+      { nodeId: "table", restitution: 2 },
+      { nodeId: "table", linearDamping: 101 },
+      { nodeId: "table", collisionLayer: 32 },
+    ]) {
+      expect(host.handle({ id: 3, type: "command.execute", command: "setPhysicsBody", args: badArgs }).error?.code).toBe(
+        ErrorCodes.commandFailed,
+      );
+    }
+    expect(
+      host.handle({ id: 4, type: "command.execute", command: "setPhysicsBody", args: { nodeId: "table", motion: "bouncy" } }).error
+        ?.code,
+    ).toBe(ErrorCodes.invalidArguments);
+    expect(
+      host.handle({ id: 5, type: "command.execute", command: "setPhysicsBody", args: { nodeId: "table", enabled: "yes" } }).error
+        ?.code,
+    ).toBe(ErrorCodes.invalidArguments);
+    expect(
+      host.handle({ id: 6, type: "command.execute", command: "setPhysicsBody", args: { nodeId: "ghost", enabled: true } }).error
+        ?.code,
+    ).toBe(ErrorCodes.notFound);
+
+    const undone = okSnapshot(host, { type: "edit.undo" });
+    expect(undone.selection?.physicsBody).toMatchObject({ friction: 0.7, collisionLayer: 5 });
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsBody",
+      args: { nodeId: "table", enabled: false },
+    });
+    expect(cleared.selection?.physicsBody).toBeNull();
+    expect(cleared.selection?.sections.map((section) => section.title)).not.toContain("物理");
+  });
+
   it("moves animation keyframes and trims clip ranges", () => {
     const host = new DemoHost();
     const moved = okSnapshot(host, {

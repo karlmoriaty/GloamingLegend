@@ -199,6 +199,88 @@ describe("App shell", () => {
     expect(store.state.snapshot?.world.post?.smaa).toBe(true);
   });
 
+  it("edits physics settings and mesh physics body from Details", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    expect(wrapper.find('[data-testid="world-physics"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
+    await settle();
+    expect(store.state.snapshot?.physics.enabled).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(true);
+
+    const gravityY = wrapper.find('[data-testid="world-physics-gravity-1"]');
+    await gravityY.setValue("-12");
+    await gravityY.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.physics.gravity).toEqual([0, -12, 0]);
+
+    const delta = wrapper.find('[data-testid="world-physics-fixed-delta"]');
+    await delta.setValue("0.02");
+    await delta.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.physics.fixedDeltaSeconds).toBe(0.02);
+
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="details-physics-body"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="physics-body-motion"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="outliner-node-room"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="details-physics-body"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
+    await settle();
+    await wrapper.find('[data-testid="physics-body-enabled"]').setValue(true);
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody).toEqual({
+      motion: "static",
+      friction: 0.5,
+      restitution: 0,
+      linearDamping: 0.05,
+      angularDamping: 0.05,
+      collisionLayer: 0,
+      trigger: false,
+    });
+
+    const motion = wrapper.find('[data-testid="physics-body-motion"]');
+    await motion.setValue("dynamic");
+    await motion.trigger("change");
+    await settle();
+    const friction = wrapper.find('[data-testid="physics-body-friction"]');
+    await friction.setValue("0.7");
+    await friction.trigger("change");
+    await settle();
+    const layer = wrapper.find('[data-testid="physics-body-collision-layer"]');
+    await layer.setValue("5");
+    await layer.trigger("change");
+    await settle();
+    await wrapper.find('[data-testid="physics-body-trigger"]').setValue(true);
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({
+      motion: "dynamic",
+      friction: 0.7,
+      collisionLayer: 5,
+      trigger: true,
+    });
+
+    store.toggleLock("table");
+    await nextTick();
+    expect(wrapper.find('[data-testid="physics-body-friction"]').attributes("disabled")).toBeDefined();
+    store.toggleLock("table");
+    await nextTick();
+
+    await wrapper.find('[data-testid="physics-body-enabled"]').setValue(false);
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody).toBeNull();
+    expect(wrapper.find('[data-testid="physics-body-motion"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="tool-undo"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({ friction: 0.7, collisionLayer: 5 });
+  });
+
   it("supports play, pause and stop in the main toolbar", async () => {
     const { wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();

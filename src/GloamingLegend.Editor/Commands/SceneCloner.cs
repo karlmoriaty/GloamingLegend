@@ -26,6 +26,7 @@ internal static class SceneCloner
             MaterialId = source.MaterialId,
             Light = source.Light is null ? null : CloneLight(source.Light),
             Camera = source.Camera is null ? null : CloneCamera(source.Camera),
+            PhysicsBody = source.PhysicsBody is null ? null : ClonePhysicsBody(source.PhysicsBody),
             Tags = Array.AsReadOnly(source.Tags.ToArray()),
             Opaque = source.Opaque,
             Anchors = source.Anchors.Select(anchor => new Anchor
@@ -81,6 +82,66 @@ internal static class SceneCloner
             Xmag = source.Xmag,
             Ymag = source.Ymag,
         };
+    }
+
+    public static PhysicsBodySettings ClonePhysicsBody(PhysicsBodySettings source)
+    {
+        return new PhysicsBodySettings
+        {
+            Motion = source.Motion,
+            Friction = source.Friction,
+            Restitution = source.Restitution,
+            LinearDamping = source.LinearDamping,
+            AngularDamping = source.AngularDamping,
+            CollisionLayer = source.CollisionLayer,
+            Trigger = source.Trigger,
+        };
+    }
+
+    public static PhysicsSettings ClonePhysics(PhysicsSettings source)
+    {
+        return new PhysicsSettings
+        {
+            Gravity = Copy(source.Gravity),
+            FixedDeltaSeconds = source.FixedDeltaSeconds,
+            CollisionMatrix = source.CollisionMatrix?.ToList().AsReadOnly(),
+            Solver = source.Solver is null ? null : new PhysicsSolverSettings
+            {
+                VelocitySteps = source.Solver.VelocitySteps,
+                PositionSteps = source.Solver.PositionSteps,
+                Baumgarte = source.Solver.Baumgarte,
+                SpeculativeContactDistance = source.Solver.SpeculativeContactDistance,
+                PenetrationSlop = source.Solver.PenetrationSlop,
+                MinVelocityForRestitution = source.Solver.MinVelocityForRestitution,
+                TimeBeforeSleep = source.Solver.TimeBeforeSleep,
+                PointVelocitySleepThreshold = source.Solver.PointVelocitySleepThreshold,
+            },
+            Joints = source.Joints.Select(joint => new PhysicsJointSettings
+            {
+                Id = joint.Id,
+                Kind = joint.Kind,
+                BodyA = joint.BodyA,
+                BodyB = joint.BodyB,
+                PointA = Copy(joint.PointA),
+                PointB = Copy(joint.PointB),
+                Axis = joint.Axis is null ? null : Copy(joint.Axis),
+                Min = joint.Min,
+                Max = joint.Max,
+                SpringFrequency = joint.SpringFrequency,
+                SpringDamping = joint.SpringDamping,
+                AxisX = joint.AxisX is null ? null : Copy(joint.AxisX),
+                AxisY = joint.AxisY is null ? null : Copy(joint.AxisY),
+                AxisX2 = joint.AxisX2 is null ? null : Copy(joint.AxisX2),
+                AxisY2 = joint.AxisY2 is null ? null : Copy(joint.AxisY2),
+                LinearLimits = CloneAxisLimits(joint.LinearLimits),
+                AngularLimits = CloneAxisLimits(joint.AngularLimits),
+            }).ToList().AsReadOnly(),
+        };
+    }
+
+    private static IReadOnlyList<PhysicsAxisLimit>? CloneAxisLimits(IReadOnlyList<PhysicsAxisLimit>? source)
+    {
+        return source?.Select(item => new PhysicsAxisLimit { Mode = item.Mode, Min = item.Min, Max = item.Max }).ToList().AsReadOnly();
     }
 
     public static EnvironmentSettings Clone(EnvironmentSettings source)
