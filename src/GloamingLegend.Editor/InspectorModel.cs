@@ -55,6 +55,19 @@ public static class InspectorModelBuilder
             }
         }
 
+        if (node.PhysicsBody is { } physicsBody)
+        {
+            sections.Add(new InspectorSection("物理", [
+                new InspectorField("physics.motion", "运动类型", physicsBody.Motion.ToString().ToLowerInvariant(), readOnly),
+                new InspectorField("physics.friction", "摩擦", Number(physicsBody.Friction), readOnly),
+                new InspectorField("physics.restitution", "弹性", Number(physicsBody.Restitution), readOnly),
+                new InspectorField("physics.linearDamping", "线性阻尼", Number(physicsBody.LinearDamping), readOnly),
+                new InspectorField("physics.angularDamping", "角阻尼", Number(physicsBody.AngularDamping), readOnly),
+                new InspectorField("physics.collisionLayer", "碰撞层", physicsBody.CollisionLayer.ToString(CultureInfo.InvariantCulture), readOnly),
+                new InspectorField("physics.trigger", "触发器", physicsBody.Trigger ? "true" : "false", readOnly),
+            ]));
+        }
+
         if (node.Tags.Count > 0)
         {
             sections.Add(new InspectorSection("元数据", [

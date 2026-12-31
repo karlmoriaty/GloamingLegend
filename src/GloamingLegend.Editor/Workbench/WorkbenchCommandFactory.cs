@@ -27,6 +27,8 @@ internal static class WorkbenchCommandFactory
             "setLightProperty" => CreateLightProperty(args),
             "setCameraProperty" => CreateCameraProperty(args),
             "setEnvironment" => CreateEnvironment(document, args),
+            "setPhysics" => CreatePhysics(document, args),
+            "setPhysicsBody" => CreatePhysicsBody(document, args),
             "applyLightingPreset" => new ApplyLightingPresetCommand(RequireString(args, "preset")),
             "addNode" => CreateAddNode(args),
             "deleteNode" => new DeleteNodeCommand(RequireString(args, "nodeId")),
@@ -141,6 +143,76 @@ internal static class WorkbenchCommandFactory
             next.Post = ApplyPostPatch(SceneCloner.ClonePost(next.Post), postElement);
         }
         return new SetEnvironmentCommand(next);
+    }
+
+    private static IEditorCommand CreatePhysics(SceneDocument document, JsonElement args)
+    {
+        var enabled = document.Physics is not null;
+        if (args.TryGetProperty("enabled", out var enabledElement))
+        {
+            enabled = RequireBool(enabledElement, "enabled");
+        }
+        if (!enabled)
+        {
+            return new SetPhysicsCommand(null);
+        }
+        var next = document.Physics is null ? new PhysicsSettings() : SceneCloner.ClonePhysics(document.Physics);
+        if (args.TryGetProperty("gravity", out var gravity))
+        {
+            next.Gravity = RequireNumbers(gravity, 3, "gravity");
+        }
+        if (args.TryGetProperty("fixedDeltaSeconds", out var fixedDelta))
+        {
+            next.FixedDeltaSeconds = RequireDouble(fixedDelta, "fixedDeltaSeconds");
+        }
+        return new SetPhysicsCommand(next);
+    }
+
+    private static IEditorCommand CreatePhysicsBody(SceneDocument document, JsonElement args)
+    {
+        var nodeId = RequireString(args, "nodeId");
+        var existing = document.Nodes
+            .FirstOrDefault(node => string.Equals(node.Id, nodeId, StringComparison.Ordinal))?
+            .PhysicsBody;
+        var enabled = existing is not null;
+        if (args.TryGetProperty("enabled", out var enabledElement))
+        {
+            enabled = RequireBool(enabledElement, "enabled");
+        }
+        if (!enabled)
+        {
+            return new SetNodePhysicsBodyCommand(nodeId, null);
+        }
+        var next = existing is null ? new PhysicsBodySettings() : SceneCloner.ClonePhysicsBody(existing);
+        if (args.TryGetProperty("motion", out var motion))
+        {
+            next.Motion = ParseEnum<PhysicsMotionKind>(RequireText(motion, "motion"), "motion");
+        }
+        if (args.TryGetProperty("friction", out var friction))
+        {
+            next.Friction = RequireDouble(friction, "friction");
+        }
+        if (args.TryGetProperty("restitution", out var restitution))
+        {
+            next.Restitution = RequireDouble(restitution, "restitution");
+        }
+        if (args.TryGetProperty("linearDamping", out var linearDamping))
+        {
+            next.LinearDamping = RequireDouble(linearDamping, "linearDamping");
+        }
+        if (args.TryGetProperty("angularDamping", out var angularDamping))
+        {
+            next.AngularDamping = RequireDouble(angularDamping, "angularDamping");
+        }
+        if (args.TryGetProperty("collisionLayer", out var collisionLayer))
+        {
+            next.CollisionLayer = RequireInt(collisionLayer, "collisionLayer");
+        }
+        if (args.TryGetProperty("trigger", out var trigger))
+        {
+            next.Trigger = RequireBool(trigger, "trigger");
+        }
+        return new SetNodePhysicsBodyCommand(nodeId, next);
     }
 
     private static PostSettings? ApplyPostPatch(PostSettings? current, JsonElement patch)

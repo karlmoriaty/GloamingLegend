@@ -57,6 +57,16 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     与 `problems`（`SceneValidator` 诊断）；工作台 Timeline 与 Problems 面板消费这些
     字段，不新增写命令。Desktop 默认启动切到工作台（M10-D），旧 WPF 壳由
     `--legacy-shell` 或旧 smoke 参数启用。
+14. **物理扩展（M13-C，向后兼容 v1）**：快照新增 `physics`（`enabled` / `gravity` /
+    `fixedDeltaSeconds` / `jointCount` / `hasCollisionMatrix` / `hasSolver`，未声明
+    `physics` 时 `enabled:false` 并返回默认值），选择新增可空 `physicsBody`；
+    `command.execute` 新增 `setPhysics`（可选 `enabled` / `gravity` /
+    `fixedDeltaSeconds`，启停保留既有 solver / collisionMatrix / joints）与
+    `setPhysicsBody`（可选 `enabled` / `motion` / `friction` / `restitution` /
+    `linearDamping` / `angularDamping` / `collisionLayer` / `trigger`，按字段合并），
+    均经 `EditorCommandBus` 执行并可撤销/重做，校验失败自动回滚；参数形状错误
+    `GLW1004`，范围/节点缺失 `GLW2001`。`protocolVersion` 保持 1，旧客户端忽略新增
+    字段不受影响。
 
 ## 后果
 

@@ -155,6 +155,32 @@ public sealed class EditorCoreTests
     }
 
     [Fact]
+    public void InspectorExposesPhysicsBodyFields()
+    {
+        var document = CreateScene();
+        var room = document.Nodes.Single(node => node.Id == "room");
+        room.PhysicsBody = new PhysicsBodySettings
+        {
+            Motion = PhysicsMotionKind.Dynamic,
+            Friction = 0.8,
+            Restitution = 0.2,
+            LinearDamping = 0.1,
+            AngularDamping = 0.2,
+            CollisionLayer = 3,
+            Trigger = true,
+        };
+
+        var section = Assert.Single(InspectorModelBuilder.Build(document, room), item => item.Title == "物理");
+        Assert.Equal("dynamic", section.Fields.Single(field => field.Id == "physics.motion").Value);
+        Assert.Equal("0.8", section.Fields.Single(field => field.Id == "physics.friction").Value);
+        Assert.Equal("3", section.Fields.Single(field => field.Id == "physics.collisionLayer").Value);
+        Assert.Equal("true", section.Fields.Single(field => field.Id == "physics.trigger").Value);
+
+        var opaqueSection = Assert.Single(InspectorModelBuilder.Build(document, room, effectiveOpaque: true), item => item.Title == "物理");
+        Assert.All(opaqueSection.Fields, field => Assert.True(field.ReadOnly));
+    }
+
+    [Fact]
     public void LightingPresetCommandAppliesAndUndoes()
     {
         var document = CreateScene();

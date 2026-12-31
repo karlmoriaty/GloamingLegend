@@ -540,6 +540,95 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void PhysicsSettingsAndBodyCommandsRoundTripAndUndo()
+    {
+        var (_, _, bridge) = Create();
+        var initial = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}");
+        var physics = initial.GetProperty("physics");
+        Assert.False(physics.GetProperty("enabled").GetBoolean());
+        Assert.Equal([0, -9.81, 0], physics.GetProperty("gravity").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal(1.0 / 60.0, physics.GetProperty("fixedDeltaSeconds").GetDouble(), 6);
+        Assert.Equal(0, physics.GetProperty("jointCount").GetInt32());
+        Assert.False(physics.GetProperty("hasCollisionMatrix").GetBoolean());
+        Assert.False(physics.GetProperty("hasSolver").GetBoolean());
+
+        var enabled = Ok(bridge, Command(2, "setPhysics",
+            "{\"enabled\":true,\"gravity\":[0,-10,0],\"fixedDeltaSeconds\":0.02}"));
+        physics = enabled.GetProperty("physics");
+        Assert.True(physics.GetProperty("enabled").GetBoolean());
+        Assert.Equal([0, -10, 0], physics.GetProperty("gravity").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal(0.02, physics.GetProperty("fixedDeltaSeconds").GetDouble());
+        Assert.Equal(1, enabled.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var patched = Ok(bridge, Command(3, "setPhysics", "{\"fixedDeltaSeconds\":0.01}"));
+        physics = patched.GetProperty("physics");
+        Assert.True(physics.GetProperty("enabled").GetBoolean());
+        Assert.Equal([0, -10, 0], physics.GetProperty("gravity").EnumerateArray().Select(item => item.GetDouble()));
+        Assert.Equal(0.01, physics.GetProperty("fixedDeltaSeconds").GetDouble());
+
+        var badDelta = Error(bridge, Command(4, "setPhysics", "{\"fixedDeltaSeconds\":0.5}"));
+        Assert.Equal("GLW2001", badDelta.GetProperty("code").GetString());
+        Assert.Equal(0.01, Ok(bridge, "{\"id\":5,\"type\":\"scene.snapshot\"}").GetProperty("physics").GetProperty("fixedDeltaSeconds").GetDouble());
+        Assert.Equal(2, Ok(bridge, "{\"id\":6,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32());
+        Assert.Equal("GLW1004", Error(bridge, Command(7, "setPhysics", "{\"gravity\":[0,1]}")).GetProperty("code").GetString());
+
+        var disabled = Ok(bridge, Command(8, "setPhysics", "{\"enabled\":false}"));
+        Assert.False(disabled.GetProperty("physics").GetProperty("enabled").GetBoolean());
+        Assert.Equal([0, -9.81, 0], disabled.GetProperty("physics").GetProperty("gravity").EnumerateArray().Select(item => item.GetDouble()));
+
+        Ok(bridge, "{\"id\":9,\"type\":\"scene.select\",\"nodeId\":\"room\"}");
+        var body = Ok(bridge, Command(10, "setPhysicsBody",
+            "{\"nodeId\":\"room\",\"enabled\":true,\"motion\":\"dynamic\",\"friction\":0.7,\"restitution\":0.2,\"linearDamping\":0.1,\"angularDamping\":0.2,\"collisionLayer\":5,\"trigger\":true}"));
+        var selection = body.GetProperty("selection");
+        var physicsBody = selection.GetProperty("physicsBody");
+        Assert.Equal("dynamic", physicsBody.GetProperty("motion").GetString());
+        Assert.Equal(0.7, physicsBody.GetProperty("friction").GetDouble());
+        Assert.Equal(0.2, physicsBody.GetProperty("restitution").GetDouble());
+        Assert.Equal(0.1, physicsBody.GetProperty("linearDamping").GetDouble());
+        Assert.Equal(0.2, physicsBody.GetProperty("angularDamping").GetDouble());
+        Assert.Equal(5, physicsBody.GetProperty("collisionLayer").GetInt32());
+        Assert.True(physicsBody.GetProperty("trigger").GetBoolean());
+        var titles = selection.GetProperty("sections").EnumerateArray().Select(item => item.GetProperty("title").GetString()).ToArray();
+        Assert.Contains("物理", titles);
+
+        var mergedBody = Ok(bridge, Command(11, "setPhysicsBody", "{\"nodeId\":\"room\",\"friction\":0.4}"))
+            .GetProperty("selection").GetProperty("physicsBody");
+        Assert.Equal(0.4, mergedBody.GetProperty("friction").GetDouble());
+        Assert.Equal("dynamic", mergedBody.GetProperty("motion").GetString());
+        Assert.Equal(5, mergedBody.GetProperty("collisionLayer").GetInt32());
+        Assert.True(mergedBody.GetProperty("trigger").GetBoolean());
+
+        var undoBefore = Ok(bridge, "{\"id\":12,\"type\":\"scene.snapshot\"}").GetProperty("history").GetProperty("undoCount").GetInt32();
+        Assert.Equal("GLW2001", Error(bridge, Command(13, "setPhysicsBody", "{\"nodeId\":\"room\",\"friction\":-1}")).GetProperty("code").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(14, "setPhysicsBody", "{\"nodeId\":\"room\",\"restitution\":1.5}")).GetProperty("code").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(15, "setPhysicsBody", "{\"nodeId\":\"room\",\"collisionLayer\":32}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(16, "setPhysicsBody", "{\"nodeId\":\"room\",\"motion\":\"bouncy\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(17, "setPhysicsBody", "{\"nodeId\":\"room\",\"enabled\":\"yes\"}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(18, "setPhysicsBody", "{}")).GetProperty("code").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(19, "setPhysicsBody", "{\"nodeId\":\"ghost\",\"enabled\":true}")).GetProperty("code").GetString());
+        var afterFailures = Ok(bridge, "{\"id\":20,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(undoBefore, afterFailures.GetProperty("history").GetProperty("undoCount").GetInt32());
+        Assert.Equal(0.4, afterFailures.GetProperty("selection").GetProperty("physicsBody").GetProperty("friction").GetDouble());
+        Assert.Equal(5, afterFailures.GetProperty("selection").GetProperty("physicsBody").GetProperty("collisionLayer").GetInt32());
+
+        var clearedBody = Ok(bridge, Command(21, "setPhysicsBody", "{\"nodeId\":\"room\",\"enabled\":false}"));
+        Assert.Equal(JsonValueKind.Null, clearedBody.GetProperty("selection").GetProperty("physicsBody").ValueKind);
+        var clearedTitles = clearedBody.GetProperty("selection").GetProperty("sections").EnumerateArray().Select(item => item.GetProperty("title").GetString()).ToArray();
+        Assert.DoesNotContain("物理", clearedTitles);
+
+        var undoneBody = Ok(bridge, "{\"id\":22,\"type\":\"edit.undo\"}");
+        Assert.Equal(0.4, undoneBody.GetProperty("selection").GetProperty("physicsBody").GetProperty("friction").GetDouble());
+        Ok(bridge, "{\"id\":23,\"type\":\"edit.undo\"}");
+        Ok(bridge, "{\"id\":24,\"type\":\"edit.undo\"}");
+        Ok(bridge, "{\"id\":25,\"type\":\"edit.undo\"}");
+        Ok(bridge, "{\"id\":26,\"type\":\"edit.undo\"}");
+        Ok(bridge, "{\"id\":27,\"type\":\"edit.undo\"}");
+        var allUndone = Ok(bridge, "{\"id\":28,\"type\":\"scene.snapshot\"}");
+        Assert.False(allUndone.GetProperty("physics").GetProperty("enabled").GetBoolean());
+        Assert.Equal(0, allUndone.GetProperty("history").GetProperty("undoCount").GetInt32());
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

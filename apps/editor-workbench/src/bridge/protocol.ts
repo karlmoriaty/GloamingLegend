@@ -11,6 +11,7 @@ export type LightKind = "directional" | "point" | "spot";
 export type CameraKind = "perspective" | "orthographic";
 export type AlphaMode = "opaque" | "mask" | "blend";
 export type ToneMappingKind = "linear" | "aces" | "agx" | "reinhard";
+export type PhysicsMotionKind = "static" | "dynamic" | "kinematic";
 export type GizmoMode = "select" | "translate" | "rotate" | "scale";
 export type GizmoSpace = "local" | "world";
 
@@ -86,6 +87,25 @@ export interface CameraDto {
   ymag: number | null;
 }
 
+export interface PhysicsBodyDto {
+  motion: PhysicsMotionKind;
+  friction: number;
+  restitution: number;
+  linearDamping: number;
+  angularDamping: number;
+  collisionLayer: number;
+  trigger: boolean;
+}
+
+export interface PhysicsDto {
+  enabled: boolean;
+  gravity: number[];
+  fixedDeltaSeconds: number;
+  jointCount: number;
+  hasCollisionMatrix: boolean;
+  hasSolver: boolean;
+}
+
 export interface InspectorFieldDto {
   id: string;
   label: string;
@@ -117,6 +137,7 @@ export interface SelectionDto {
   geometry: GeometryDto | null;
   light: LightDto | null;
   camera: CameraDto | null;
+  physicsBody: PhysicsBodyDto | null;
   tags: string[];
   sections: InspectorSectionDto[];
 }
@@ -246,6 +267,7 @@ export interface WorkbenchSnapshot {
   nodeCount: number;
   materials: MaterialDto[];
   world: WorldSettingsDto;
+  physics: PhysicsDto;
   animations: AnimationClipDto[];
   problems: ProblemDto[];
   selection: SelectionDto | null;
@@ -259,6 +281,8 @@ export type WorkbenchCommandName =
   | "setLightProperty"
   | "setCameraProperty"
   | "setEnvironment"
+  | "setPhysics"
+  | "setPhysicsBody"
   | "addNode"
   | "deleteNode"
   | "duplicateNode"

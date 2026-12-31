@@ -2,12 +2,13 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, watch } from "vue";
-import type { AlphaMode, CameraKind, LightKind, PostSettingsDto, ToneMappingKind } from "../bridge/protocol";
+import type { AlphaMode, CameraKind, LightKind, PhysicsMotionKind, PostSettingsDto, ToneMappingKind } from "../bridge/protocol";
 import { useWorkbench } from "../state/injection";
 
 const store = useWorkbench();
 const selection = computed(() => store.state.snapshot?.selection ?? null);
 const world = computed(() => store.state.snapshot?.world ?? null);
+const physics = computed(() => store.state.snapshot?.physics ?? null);
 const readOnly = computed(() => {
   const current = selection.value;
   if (!current) return true;
@@ -23,6 +24,7 @@ const toneOptions: Array<{ value: ToneMappingKind; label: string }> = [
 const lightKinds: LightKind[] = ["directional", "point", "spot"];
 const cameraKinds: CameraKind[] = ["perspective", "orthographic"];
 const alphaModes: AlphaMode[] = ["opaque", "mask", "blend"];
+const motionKinds: PhysicsMotionKind[] = ["static", "dynamic", "kinematic"];
 const presets = [
   { id: "studio", label: "Studio" },
   { id: "sunset", label: "Sunset" },
@@ -87,6 +89,26 @@ const postDraft = reactive({
   vignette: 0,
   grain: 0,
 });
+const physicsDraft = reactive({
+  enabled: false,
+  gravity: [0, -9.81, 0] as number[],
+  fixedDeltaSeconds: 1 / 60,
+});
+const physicsBodyDraft = reactive({
+  enabled: false,
+  motion: "static" as PhysicsMotionKind,
+  friction: 0.5,
+  restitution: 0,
+  linearDamping: 0.05,
+  angularDamping: 0.05,
+  collisionLayer: 0,
+  trigger: false,
+});
+const physicsSummary = computed(() => {
+  const current = physics.value;
+  if (!current || !current.enabled) return "物理未启用";
+  return `关节 ${current.jointCount} · 碰撞矩阵 ${current.hasCollisionMatrix ? "已配置" : "默认"} · 求解器 ${current.hasSolver ? "已配置" : "默认"}`;
+});
 const textureSummary = computed(() => {
   const textures = selection.value?.material?.textures;
   if (!textures) return "无（贴图槽只读，资产解析在 M12 资产库接入）";
@@ -132,6 +154,25 @@ watch(
       materialDraft.clearcoat = next.material.clearcoat;
       materialDraft.clearcoatRoughness = next.material.clearcoatRoughness;
     }
+    if (next.physicsBody) {
+      physicsBodyDraft.enabled = true;
+      physicsBodyDraft.motion = next.physicsBody.motion;
+      physicsBodyDraft.friction = next.physicsBody.friction;
+      physicsBodyDraft.restitution = next.physicsBody.restitution;
+      physicsBodyDraft.linearDamping = next.physicsBody.linearDamping;
+      physicsBodyDraft.angularDamping = next.physicsBody.angularDamping;
+      physicsBodyDraft.collisionLayer = next.physicsBody.collisionLayer;
+      physicsBodyDraft.trigger = next.physicsBody.trigger;
+    } else {
+      physicsBodyDraft.enabled = false;
+      physicsBodyDraft.motion = "static";
+      physicsBodyDraft.friction = 0.5;
+      physicsBodyDraft.restitution = 0;
+      physicsBodyDraft.linearDamping = 0.05;
+      physicsBodyDraft.angularDamping = 0.05;
+      physicsBodyDraft.collisionLayer = 0;
+      physicsBodyDraft.trigger = false;
+    }
   },
   { immediate: true, deep: true },
 );
@@ -165,6 +206,17 @@ watch(
       postDraft.vignette = post.vignette;
       postDraft.grain = post.grain;
     }
+  },
+  { immediate: true, deep: true },
+);
+
+watch(
+  physics,
+  (next) => {
+    if (!next) return;
+    physicsDraft.enabled = next.enabled;
+    physicsDraft.gravity = [...next.gravity];
+    physicsDraft.fixedDeltaSeconds = next.fixedDeltaSeconds;
   },
   { immediate: true, deep: true },
 );
@@ -274,6 +326,46 @@ function togglePost(): void {
   commitPost();
 }
 
+function commitPhysics(): void {
+  if (!physicsDraft.enabled) {
+    void store.execute("setPhysics", { enabled: false }, "关闭物理设置");
+    return;
+  }
+  void store.execute(
+    "setPhysics",
+    {
+      enabled: true,
+      gravity: physicsDraft.gravity.map(Number),
+      fixedDeltaSeconds: Number(physicsDraft.fixedDeltaSeconds),
+    },
+    "修改物理设置",
+  );
+}
+
+function commitPhysicsBody(): void {
+  const current = selection.value;
+  if (!current || readOnly.value || current.kind !== "mesh") return;
+  if (!physicsBodyDraft.enabled) {
+    void store.execute("setPhysicsBody", { nodeId: current.nodeId, enabled: false }, "关闭物理体");
+    return;
+  }
+  void store.execute(
+    "setPhysicsBody",
+    {
+      nodeId: current.nodeId,
+      enabled: true,
+      motion: physicsBodyDraft.motion,
+      friction: Number(physicsBodyDraft.friction),
+      restitution: Number(physicsBodyDraft.restitution),
+      linearDamping: Number(physicsBodyDraft.linearDamping),
+      angularDamping: Number(physicsBodyDraft.angularDamping),
+      collisionLayer: Number(physicsBodyDraft.collisionLayer),
+      trigger: physicsBodyDraft.trigger,
+    },
+    "修改物理体",
+  );
+}
+
 function applyPreset(preset: string): void {
   void store.execute("applyLightingPreset", { preset }, `灯光预设 ${preset}`);
 }
@@ -372,6 +464,46 @@ function applyPreset(preset: string): void {
           </div>
         </template>
         <p class="hint-text">后处理在 WebGL2 视口生效：low 档关闭整条链，medium 档保留 Bloom/SMAA/暗角/颗粒并跳过 AO/DOF。</p>
+      </section>
+      <section class="details-block" data-testid="world-physics">
+        <h3>物理 · Physics</h3>
+        <div class="field-row">
+          <label>物理模拟</label>
+          <input v-model="physicsDraft.enabled" type="checkbox" data-testid="world-physics-enabled" @change="commitPhysics()" />
+        </div>
+        <template v-if="physicsDraft.enabled">
+          <div class="vector-row">
+            <span class="vector-label">重力</span>
+            <input
+              v-for="(axis, index) in ['X', 'Y', 'Z']"
+              :key="`g-${axis}`"
+              v-model.number="physicsDraft.gravity[index]"
+              type="number"
+              step="0.1"
+              :aria-label="`重力 ${axis}`"
+              :data-testid="`world-physics-gravity-${index}`"
+              @change="commitPhysics()"
+            />
+          </div>
+          <div class="field-row">
+            <label for="world-physics-fixed-delta">固定步长 (s)</label>
+            <input
+              id="world-physics-fixed-delta"
+              v-model.number="physicsDraft.fixedDeltaSeconds"
+              type="number"
+              step="0.005"
+              min="0.001"
+              max="0.25"
+              data-testid="world-physics-fixed-delta"
+              @change="commitPhysics()"
+            />
+          </div>
+        </template>
+        <div class="field-row">
+          <label>物理配置</label>
+          <span class="readonly-value" data-testid="world-physics-summary">{{ physicsSummary }}</span>
+        </div>
+        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒。</p>
       </section>
       <section class="details-block">
         <h3>灯光预设</h3>
@@ -479,6 +611,109 @@ function applyPreset(preset: string): void {
           <label>半径</label>
           <span class="readonly-value">{{ selection.geometry.radius }}</span>
         </div>
+      </section>
+
+      <section v-if="selection.kind === 'mesh'" class="details-block" data-testid="details-physics-body">
+        <h3>物理体 Physics Body</h3>
+        <div class="field-row">
+          <label>{{ physicsBodyDraft.enabled ? "物理体已启用" : "物理体未启用" }}</label>
+          <input
+            v-model="physicsBodyDraft.enabled"
+            type="checkbox"
+            :disabled="readOnly"
+            data-testid="physics-body-enabled"
+            @change="commitPhysicsBody()"
+          />
+        </div>
+        <template v-if="physicsBodyDraft.enabled">
+          <div class="field-row">
+            <label for="physics-body-motion">运动类型</label>
+            <select
+              id="physics-body-motion"
+              v-model="physicsBodyDraft.motion"
+              :disabled="readOnly"
+              data-testid="physics-body-motion"
+              @change="commitPhysicsBody()"
+            >
+              <option v-for="kind in motionKinds" :key="kind" :value="kind">{{ kind }}</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>摩擦</label>
+            <input
+              v-model.number="physicsBodyDraft.friction"
+              type="number"
+              step="0.05"
+              min="0"
+              :disabled="readOnly"
+              data-testid="physics-body-friction"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+          <div class="field-row">
+            <label>弹性</label>
+            <input
+              v-model.number="physicsBodyDraft.restitution"
+              type="number"
+              step="0.05"
+              min="0"
+              max="1"
+              :disabled="readOnly"
+              data-testid="physics-body-restitution"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+          <div class="field-row">
+            <label>线性阻尼</label>
+            <input
+              v-model.number="physicsBodyDraft.linearDamping"
+              type="number"
+              step="0.05"
+              min="0"
+              max="100"
+              :disabled="readOnly"
+              data-testid="physics-body-linear-damping"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+          <div class="field-row">
+            <label>角阻尼</label>
+            <input
+              v-model.number="physicsBodyDraft.angularDamping"
+              type="number"
+              step="0.05"
+              min="0"
+              max="100"
+              :disabled="readOnly"
+              data-testid="physics-body-angular-damping"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+          <div class="field-row">
+            <label>碰撞层</label>
+            <input
+              v-model.number="physicsBodyDraft.collisionLayer"
+              type="number"
+              step="1"
+              min="0"
+              max="31"
+              :disabled="readOnly"
+              data-testid="physics-body-collision-layer"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+          <div class="field-row">
+            <label>触发器</label>
+            <input
+              v-model="physicsBodyDraft.trigger"
+              type="checkbox"
+              :disabled="readOnly"
+              data-testid="physics-body-trigger"
+              @change="commitPhysicsBody()"
+            />
+          </div>
+        </template>
+        <p class="hint-text">物理体参数写入节点 physicsBody；运行时按运动类型与碰撞层参与 Jolt 模拟。</p>
       </section>
 
       <section v-if="selection.material" class="details-block" data-testid="details-material">
