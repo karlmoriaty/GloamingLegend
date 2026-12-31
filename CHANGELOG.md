@@ -242,11 +242,13 @@
 
 - M13-C（编辑器工作台显式碰撞形状编辑）：工作台协议 v1 的 `WorkbenchPhysicsBodyDto`/`selection.physicsBody` 新增可选 `shape`（`box|sphere|plane|convex|trimesh`）与 `params`/`points`/`vertices`/`indices`；`setPhysicsBody` 支持切换显式形状、写入载荷与 `shape:null` 清除（省略 `shape` 的标量编辑保留既有载荷；类型错误 `GLW1004`，形状/载荷语义错误经场景校验回滚 `GLW2001`），C# `WorkbenchBridge`/`WorkbenchCommandFactory` 与 `DemoHost` 同语义镜像；`DetailsPanel` 物理体区新增形状下拉、参数/点/顶点/索引输入、应用按钮与本地错误提示（`physics-body-shape*`）；`GloamingLegend.Editor.Tests` 58/58、`npm run typecheck:workbench`、`npm run test:workbench` 89/89、`npm run build:workbench` 通过，同步更新 ADR-052 决策 19、M13 契约与验收报告。
 
+- M13-D（runtime 场景物理操控）：`ScenePhysicsPlayback` 与 `Experience.physics` 新增 `castRay(origin, direction, maxDistance?, layerMask?)`（返回 `ScenePhysicsRayHit { nodeId, distance, point }` 或 `null`，未命中/释放后为空，参数由会话校验）、`applyImpulse(nodeId, impulse)` 与 `setVelocity(nodeId, velocity)`（仅动态刚体节点生效并返回 `true`，释放后/未知/静态节点返回 `false`，非有限值抛错）；`tests/runtime/scene-physics.test.ts` 新增 2 项（26 项），runtime 183/183；viewer E2E 新增 `casts rays and sets velocities through createExperience physics`，物理 E2E 5/5 通过；runtime 与 viewer build 成功；同步更新 M13 契约、验收报告与 CHANGELOG。
+
 - M15：Merry Christmas 28 个道具刚体抽离为纯 DOM-free `apps/interior-viewer/src/xmasPhysicsScene.ts` 元数据模块（地面平面、12 礼盒、14 糖果、静态触发碗的变换/摩擦/回弹/阻尼/碰撞层/shape/params），`christmasDemo.ts` 实时会话与视觉尺寸、`buildChristmasPhysicsScene` 元数据场景组（`gloaming-xmas-physics`）共享同一描述符；新增 `tests/runtime/xmas-physics.test.ts` 3 项（描述符、`buildScenePhysicsWorld` 28 刚体装配、双 WASM 会话确定性），runtime 181/181，viewer build 与 Christmas E2E 通过。
 
 ### Fixed
 
-- M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（25 项），runtime 182/182，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
+- M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（27 项），runtime 184/184，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
 - CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。

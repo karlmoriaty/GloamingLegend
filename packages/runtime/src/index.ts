@@ -113,6 +113,17 @@ export interface ExperiencePhysics {
   stop(): void;
   /** Returns and clears trigger/contact events emitted since the previous drain; body ids are scene node ids. */
   drainEvents(): ScenePhysicsEvent[];
+  /** Casts a ray against the live scene physics world; returns the first hit mapped to its scene node id. */
+  castRay(
+    origin: ScenePhysicsVec3,
+    direction: ScenePhysicsVec3,
+    maxDistance?: number,
+    layerMask?: number,
+  ): ScenePhysicsRayHit | null;
+  /** Applies an impulse to a dynamic physics node; returns false when inactive, unknown, or not dynamic. */
+  applyImpulse(nodeId: string, impulse: ScenePhysicsVec3): boolean;
+  /** Sets linear velocity on a dynamic physics node; returns false when inactive, unknown, or not dynamic. */
+  setVelocity(nodeId: string, velocity: ScenePhysicsVec3): boolean;
 }
 
 export interface Experience {
@@ -2096,6 +2107,12 @@ export function buildScenePhysicsWorld(source: THREE.Object3D): ScenePhysicsWorl
   return world;
 }
 
+export interface ScenePhysicsRayHit {
+  nodeId: string;
+  distance: number;
+  point: ScenePhysicsVec3;
+}
+
 export interface ScenePhysicsPlayback {
   readonly bodyCount: number;
   readonly fixedDeltaSeconds: number;
@@ -2104,11 +2121,23 @@ export interface ScenePhysicsPlayback {
   advance(deltaSeconds: number): number;
   /** Returns and clears trigger/contact events emitted since the previous drain; body ids are scene node ids. */
   drainEvents(): ScenePhysicsEvent[];
+  /** Casts a ray against the live world; returns the first hit mapped to its scene node id, or null when missed/disposed. */
+  castRay(
+    origin: ScenePhysicsVec3,
+    direction: ScenePhysicsVec3,
+    maxDistance?: number,
+    layerMask?: number,
+  ): ScenePhysicsRayHit | null;
+  /** Applies an impulse to a dynamic physics node; returns false when disposed, unknown, or not dynamic. */
+  applyImpulse(nodeId: string, impulse: ScenePhysicsVec3): boolean;
+  /** Sets linear velocity on a dynamic physics node; returns false when disposed, unknown, or not dynamic. */
+  setVelocity(nodeId: string, velocity: ScenePhysicsVec3): boolean;
   dispose(): void;
 }
 
 const MAX_PLAYBACK_STEPS_PER_ADVANCE = 6;
 const MAX_PENDING_PLAYBACK_EVENTS = 2048;
+const DEFAULT_SCENE_PHYSICS_RAY_DISTANCE = 1000;
 
 /**
  * Creates a live Jolt WASM playback for the GLB scene's physics metadata and drives scene nodes in their parent
@@ -2166,6 +2195,14 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     }
   };
 
+  const dynamicBodyIndex = (nodeId: string): number | null => {
+    const index = world.bodyIndexByNodeId[nodeId];
+    if (index === undefined) return null;
+    const body = world.bodies[index];
+    if (!body || body.motion !== "dynamic") return null;
+    return index;
+  };
+
   return {
     bodyCount: world.bodies.length,
     fixedDeltaSeconds,
@@ -2217,6 +2254,28 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     },
     drainEvents() {
       return pendingEvents.splice(0, pendingEvents.length);
+    },
+    castRay(origin, direction, maxDistance = DEFAULT_SCENE_PHYSICS_RAY_DISTANCE, layerMask) {
+      if (disposed) return null;
+      const hit = session.castRay(origin, direction, maxDistance, layerMask);
+      if (!hit) return null;
+      const body = world.bodies[hit.body];
+      if (!body) return null;
+      return { nodeId: body.nodeId, distance: hit.distance, point: { ...hit.point } };
+    },
+    applyImpulse(nodeId, impulse) {
+      if (disposed) return false;
+      const body = dynamicBodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand({ step: stepIndex, kind: "applyImpulse", body, value: impulse });
+      return true;
+    },
+    setVelocity(nodeId, velocity) {
+      if (disposed) return false;
+      const body = dynamicBodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand({ step: stepIndex, kind: "setVelocity", body, value: velocity });
+      return true;
     },
     dispose() {
       if (disposed) return;
@@ -3681,6 +3740,15 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       stop: stopPhysics,
       drainEvents() {
         return physicsPlayback?.drainEvents() ?? [];
+      },
+      castRay(origin, direction, maxDistance, layerMask) {
+        return physicsPlayback?.castRay(origin, direction, maxDistance, layerMask) ?? null;
+      },
+      applyImpulse(nodeId, impulse) {
+        return physicsPlayback?.applyImpulse(nodeId, impulse) ?? false;
+      },
+      setVelocity(nodeId, velocity) {
+        return physicsPlayback?.setVelocity(nodeId, velocity) ?? false;
       },
     };
 

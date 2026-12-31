@@ -857,6 +857,78 @@ describe("scene physics world assembly", () => {
       playback!.dispose();
     }
   });
+
+  it("casts scene rays through scene physics playback and maps hits to node ids", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject(
+      "box",
+      { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5], collisionLayer: 2 },
+      [0, 4, 0],
+    );
+    const ball = physicsObject(
+      "ball",
+      { motion: "dynamic", shape: "sphere", params: [0.5], collisionLayer: 1 },
+      [3, 4, 0],
+    );
+    root.add(ground, box, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      const hit = playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20);
+      expect(hit).not.toBeNull();
+      expect(hit!.nodeId).toBe("box");
+      expect(hit!.distance).toBeCloseTo(0.5, 2);
+      expect(hit!.point.x).toBeCloseTo(0, 5);
+      expect(hit!.point.y).toBeCloseTo(4.5, 2);
+      expect(hit!.point.z).toBeCloseTo(0, 5);
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -2, z: 0 })!.nodeId).toBe("box");
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 1)).toBeNull();
+      expect(playback!.castRay({ x: 3, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 1)!.nodeId).toBe("ball");
+      expect(playback!.castRay({ x: 3, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 2)).toBeNull();
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 1 << 2)!.nodeId).toBe("box");
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20, 0)).toBeNull();
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: 1, z: 0 }, 20)).toBeNull();
+      expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 0.25)).toBeNull();
+      expect(() => playback!.castRay({ x: Number.NaN, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20)).toThrow(/finite origin/);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.castRay({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 20)).toBeNull();
+  });
+
+  it("applies impulses and velocities to dynamic scene nodes through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 2, 0]);
+    root.add(ground, box);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.setVelocity("missing", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.setVelocity("ground", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.applyImpulse("missing", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.applyImpulse("ground", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.setVelocity("box", { x: 3, y: 0, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      const afterVelocity = box.position.x;
+      expect(afterVelocity).toBeGreaterThan(0.2);
+      expect(afterVelocity).toBeLessThan(0.4);
+      expect(box.position.y).toBeCloseTo(2, 5);
+      expect(playback!.applyImpulse("box", { x: 6000, y: 0, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(box.position.x).toBeGreaterThan(afterVelocity + 0.5);
+      expect(() => playback!.setVelocity("box", { x: Number.NaN, y: 0, z: 0 })).toThrow(/finite/);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.setVelocity("box", { x: 1, y: 0, z: 0 })).toBe(false);
+    expect(playback!.applyImpulse("box", { x: 1, y: 0, z: 0 })).toBe(false);
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {
