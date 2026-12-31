@@ -146,6 +146,11 @@ export interface Transform {
 }
 export interface PhysicsBody {
   motion?: "static" | "dynamic" | "kinematic";
+  shape?: "box" | "sphere" | "plane" | "convex" | "trimesh";
+  params?: number[];
+  points?: number[];
+  vertices?: number[];
+  indices?: number[];
   friction?: number;
   restitution?: number;
   linearDamping?: number;

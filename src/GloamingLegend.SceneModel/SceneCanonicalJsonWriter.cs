@@ -222,6 +222,38 @@ internal static class SceneCanonicalJsonWriter
                     {
                         writer.WriteBoolean("trigger", true);
                     }
+                    if (physicsBody.Shape is { } shape)
+                    {
+                        writer.WriteString("shape", EnumName(shape));
+                    }
+                    if (physicsBody.Params is { Count: > 0 } parameters)
+                    {
+                        writer.WritePropertyName("params");
+                        writer.WriteStartArray();
+                        foreach (var value in parameters) writer.WriteNumberValue(Normalize(value));
+                        writer.WriteEndArray();
+                    }
+                    if (physicsBody.Points is { Count: > 0 } points)
+                    {
+                        writer.WritePropertyName("points");
+                        writer.WriteStartArray();
+                        foreach (var value in points) writer.WriteNumberValue(Normalize(value));
+                        writer.WriteEndArray();
+                    }
+                    if (physicsBody.Vertices is { Count: > 0 } vertices)
+                    {
+                        writer.WritePropertyName("vertices");
+                        writer.WriteStartArray();
+                        foreach (var value in vertices) writer.WriteNumberValue(Normalize(value));
+                        writer.WriteEndArray();
+                    }
+                    if (physicsBody.Indices is { Count: > 0 } indices)
+                    {
+                        writer.WritePropertyName("indices");
+                        writer.WriteStartArray();
+                        foreach (var value in indices) writer.WriteNumberValue(value);
+                        writer.WriteEndArray();
+                    }
                     writer.WriteEndObject();
         }
         if (node.Tags.Count > 0)

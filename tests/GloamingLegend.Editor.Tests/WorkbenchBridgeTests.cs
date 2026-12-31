@@ -834,6 +834,37 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void ScalarPhysicsBodyEditsPreserveExplicitShapePayload()
+    {
+        var scene = CreateScene();
+        var room = scene.Nodes.Single(node => node.Id == "room");
+        double[] points = [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5];
+        room.PhysicsBody = new PhysicsBodySettings
+        {
+            Motion = PhysicsMotionKind.Dynamic,
+            Shape = PhysicsBodyShapeKind.Convex,
+            Params = [],
+            Points = points,
+        };
+        var store = new SceneDocumentStore();
+        store.Load(scene);
+        var bridge = new WorkbenchBridge(store, new EditorCommandBus(store));
+
+        Ok(bridge, Command(2, "setPhysicsBody", "{\"nodeId\":\"room\",\"friction\":0.25}"));
+        var edited = store.Document!.Nodes.Single(node => node.Id == "room").PhysicsBody!;
+        Assert.Equal(0.25, edited.Friction);
+        Assert.Equal(PhysicsBodyShapeKind.Convex, edited.Shape);
+        Assert.Equal(points, edited.Points!);
+        Assert.NotSame(points, edited.Points);
+
+        Ok(bridge, "{\"id\":3,\"type\":\"edit.undo\"}");
+        var restored = store.Document!.Nodes.Single(node => node.Id == "room").PhysicsBody!;
+        Assert.Equal(0.5, restored.Friction);
+        Assert.Equal(PhysicsBodyShapeKind.Convex, restored.Shape);
+        Assert.Equal(points, restored.Points!);
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

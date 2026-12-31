@@ -1232,6 +1232,40 @@
           ],
           "default": "static"
         },
+        "shape": {
+          "enum": [
+            "box",
+            "sphere",
+            "plane",
+            "convex",
+            "trimesh"
+          ]
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "vertices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "indices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
         "friction": {
           "type": "number",
           "minimum": 0,

@@ -772,6 +772,169 @@ public static class SceneValidator
             {
                 Error(DiagnosticCodes.InvalidPhysics, path + "/collisionLayer", "Physics collisionLayer must be within 0..31.");
             }
+            ValidatePhysicsBodyShape(body, path);
+        }
+
+        private void ValidatePhysicsBodyShape(PhysicsBodySettings body, string path)
+        {
+            if (body.Shape is not { } shape)
+            {
+                if (body.Params is { Count: > 0 } || body.Points is { Count: > 0 } || body.Vertices is { Count: > 0 } || body.Indices is { Count: > 0 })
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, path + "/shape",
+                        "Explicit shape payload (params/points/vertices/indices) requires physicsBody.shape.");
+                }
+                return;
+            }
+            if (!Enum.IsDefined(shape))
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/shape", $"Unknown physics body shape '{shape}'.");
+                return;
+            }
+
+            switch (shape)
+            {
+                case PhysicsBodyShapeKind.Box:
+                    ValidateShapeParams(body.Params, 3, path + "/params");
+                    RejectShapePayload(body, shape, path);
+                    break;
+                case PhysicsBodyShapeKind.Sphere:
+                    ValidateShapeParams(body.Params, 1, path + "/params");
+                    RejectShapePayload(body, shape, path);
+                    break;
+                case PhysicsBodyShapeKind.Plane:
+                    ValidateEmptyShapeParams(body.Params, shape, path + "/params");
+                    RejectShapePayload(body, shape, path);
+                    if (body.Motion != PhysicsMotionKind.Static)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/motion", "Plane physics shape must use static motion.");
+                    }
+                    if (body.Trigger)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/trigger", "Plane physics shape cannot be a trigger.");
+                    }
+                    break;
+                case PhysicsBodyShapeKind.Convex:
+                    ValidateEmptyShapeParams(body.Params, shape, path + "/params");
+                    RejectShapePayload(body, shape, path);
+                    ValidateFlatVec3(body.Points, path + "/points", "points", 4, 256);
+                    break;
+                case PhysicsBodyShapeKind.Trimesh:
+                    ValidateEmptyShapeParams(body.Params, shape, path + "/params");
+                    RejectShapePayload(body, shape, path);
+                    ValidateFlatVec3(body.Vertices, path + "/vertices", "vertices", 3, null);
+                    ValidateTrimeshIndices(body.Indices, body.Vertices, path + "/indices");
+                    if (body.Motion != PhysicsMotionKind.Static)
+                    {
+                        Error(DiagnosticCodes.InvalidPhysics, path + "/motion", "Trimesh physics shape must use static motion.");
+                    }
+                    break;
+            }
+        }
+
+        private void ValidateShapeParams(IReadOnlyList<double>? parameters, int count, string path)
+        {
+            if (parameters is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"Shape params must contain {count} component(s).");
+                return;
+            }
+            if (parameters.Count != count)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"Expected {count} shape parameter(s); actual {parameters.Count}.");
+            }
+            for (var index = 0; index < parameters.Count; index++)
+            {
+                ValidateNumber(parameters[index], $"{path}/{index}", DiagnosticCodes.InvalidPhysics);
+                if (IsValidNumber(parameters[index]) && parameters[index] <= 0)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, $"{path}/{index}", "Shape parameters must be positive.");
+                }
+            }
+        }
+
+        private void ValidateEmptyShapeParams(IReadOnlyList<double>? parameters, PhysicsBodyShapeKind shape, string path)
+        {
+            if (parameters is { Count: > 0 })
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"{shape} shape params must be empty; omit or use [].");
+            }
+        }
+
+        private void RejectShapePayload(PhysicsBodySettings body, PhysicsBodyShapeKind shape, string path)
+        {
+            var allowedPoints = shape == PhysicsBodyShapeKind.Convex;
+            var allowedVertices = shape == PhysicsBodyShapeKind.Trimesh;
+            if (!allowedPoints && body.Points is { Count: > 0 })
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/points", $"Field 'points' is not valid for physics shape '{shape.ToString().ToLowerInvariant()}'.");
+            }
+            if (!allowedVertices && body.Vertices is { Count: > 0 })
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/vertices", $"Field 'vertices' is not valid for physics shape '{shape.ToString().ToLowerInvariant()}'.");
+            }
+            if (!allowedVertices && body.Indices is { Count: > 0 })
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path + "/indices", $"Field 'indices' is not valid for physics shape '{shape.ToString().ToLowerInvariant()}'.");
+            }
+        }
+
+        private void ValidateFlatVec3(IReadOnlyList<double>? values, string path, string field, int minPoints, int? maxPoints)
+        {
+            if (values is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"Shape requires '{field}' as flat xyz triples.");
+                return;
+            }
+            if (values.Count % 3 != 0)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, $"Field '{field}' must contain a multiple of 3 coordinates.");
+            }
+            var pointCount = values.Count / 3;
+            if (values.Count % 3 == 0 && (pointCount < minPoints || (maxPoints is { } maximum && pointCount > maximum)))
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path,
+                    maxPoints is { } limit
+                        ? $"Field '{field}' must contain {minPoints}..{limit} points; actual {pointCount}."
+                        : $"Field '{field}' must contain at least {minPoints} points; actual {pointCount}.");
+            }
+            for (var index = 0; index < values.Count; index++)
+            {
+                ValidateNumber(values[index], $"{path}/{index}", DiagnosticCodes.InvalidPhysics);
+            }
+        }
+
+        private void ValidateTrimeshIndices(IReadOnlyList<int>? indices, IReadOnlyList<double>? vertices, string path)
+        {
+            if (indices is null)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, "Trimesh shape requires 'indices'.");
+                return;
+            }
+            if (indices.Count == 0 || indices.Count % 3 != 0)
+            {
+                Error(DiagnosticCodes.InvalidPhysics, path, "Trimesh indices must contain a positive multiple of 3 entries.");
+            }
+            var vertexCount = vertices is not null && vertices.Count % 3 == 0 ? vertices.Count / 3 : (int?)null;
+            for (var index = 0; index < indices.Count; index++)
+            {
+                if (indices[index] < 0)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, $"{path}/{index}", "Trimesh indices cannot be negative.");
+                }
+                else if (vertexCount is { } count && indices[index] >= count)
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, $"{path}/{index}",
+                        $"Trimesh index {indices[index]} is out of range for {count} vertices.");
+                }
+            }
+            for (var start = 0; start + 2 < indices.Count; start += 3)
+            {
+                if (indices[start] == indices[start + 1] || indices[start] == indices[start + 2] || indices[start + 1] == indices[start + 2])
+                {
+                    Error(DiagnosticCodes.InvalidPhysics, $"{path}/{start}", "Trimesh triangle indices must reference distinct vertices.");
+                }
+            }
         }
 
         private void ValidatePost(PostSettings post, string path)
