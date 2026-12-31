@@ -797,6 +797,94 @@ test("runs scene physics playback through createExperience", async ({ page }) =>
   expect(after).toEqual(before);
   expect(after.stepIndex).toBeGreaterThanOrEqual(90);
 });
+test("casts rays and sets velocities through createExperience physics", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&physics=1");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { physics?: { active?: boolean; bodyCount?: number } };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    return { active: physics?.active === true, bodyCount: physics?.bodyCount ?? -1 };
+  })).toEqual({ active: true, bodyCount: 2 });
+
+  const ray = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: {
+          castRay(
+            origin: { x: number; y: number; z: number },
+            direction: { x: number; y: number; z: number },
+            maxDistance?: number,
+            layerMask?: number,
+          ): { nodeId: string; distance: number; point: { x: number; y: number; z: number } } | null;
+        };
+      };
+    };
+    return host.__gloamingExperience?.physics?.castRay(
+      { x: 0, y: 3, z: -2.4 },
+      { x: 0, y: -1, z: 0 },
+      20,
+    ) ?? null;
+  });
+  expect(ray).not.toBeNull();
+  expect(ray!.nodeId).toBe("sofa-01");
+  expect(ray!.distance).toBeGreaterThan(0.8);
+  expect(ray!.distance).toBeLessThan(1.3);
+  expect(ray!.point.x).toBeCloseTo(0, 5);
+  expect(ray!.point.y).toBeCloseTo(1.95, 1);
+  expect(ray!.point.z).toBeCloseTo(-2.4, 5);
+
+  const controls = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: {
+          applyImpulse(nodeId: string, impulse: { x: number; y: number; z: number }): boolean;
+          setVelocity(nodeId: string, velocity: { x: number; y: number; z: number }): boolean;
+        };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics) return null;
+    return {
+      unknown: physics.setVelocity("missing", { x: 1, y: 0, z: 0 }),
+      staticBody: physics.applyImpulse("floor", { x: 1, y: 0, z: 0 }),
+      applied: physics.setVelocity("sofa-01", { x: 2, y: 0, z: 0 }),
+    };
+  });
+  expect(controls).toEqual({ unknown: false, staticBody: false, applied: true });
+
+  await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { setPlayMode(playing: boolean): void } };
+    host.__gloamingExperience?.setPlayMode(true);
+  });
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: { stepIndex?: number };
+        scene: { traverse(callback: (object: unknown) => void): void };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics || (physics.stepIndex ?? 0) < 8) return false;
+    let sofaX: number | null = null;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      const node = object as { userData?: { gloamingLegend?: { id?: string } }; position?: { x: number } };
+      if (node.userData?.gloamingLegend?.id === "sofa-01" && node.position) sofaX = node.position.x;
+    });
+    return sofaX !== null && sofaX > 0.1;
+  }, undefined, { timeout: 15_000 });
+  await page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { setPlayMode(playing: boolean): void } };
+    host.__gloamingExperience?.setPlayMode(false);
+  });
+});
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
