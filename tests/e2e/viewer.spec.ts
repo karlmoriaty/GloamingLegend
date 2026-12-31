@@ -803,6 +803,52 @@ test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
   await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
 });
+test("advances physics PIE across frames in the sequence ZIP capture", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · SCENE · 2 BODIES");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingPie?: { status?: string; stepIndex?: number } };
+    return host.__gloamingPie?.status === "running" && (host.__gloamingPie.stepIndex ?? 0) >= 20;
+  }, undefined, { timeout: 30_000 });
+  const before = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number } };
+    return host.__gloamingPie?.stepIndex ?? 0;
+  });
+
+  const zipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const zipDownload = await zipPromise;
+  const zipPath = await zipDownload.path();
+  expect(zipPath).toBeTruthy();
+  const zipText = readFileSync(zipPath as string).toString("latin1");
+  expect(zipText).toContain('"physics":{"mode":"scene","bodyCount":2,"stepsPerFrame":6,"frames":[');
+  expect(zipText).toContain("frames/frame_005.png");
+  const physicsFrames = [...zipText.matchAll(/"step":(\d+),"elapsedSeconds":([\d.]+)/g)].map((match) => ({
+    step: Number(match[1]),
+    elapsedSeconds: Number(match[2]),
+  }));
+  expect(physicsFrames).toHaveLength(6);
+  expect(physicsFrames[0]!.step).toBeGreaterThanOrEqual(before);
+  for (let index = 1; index < physicsFrames.length; index += 1) {
+    expect(physicsFrames[index]!.step - physicsFrames[index - 1]!.step).toBe(6);
+    expect(physicsFrames[index]!.elapsedSeconds - physicsFrames[index - 1]!.elapsedSeconds).toBeCloseTo(0.1, 3);
+  }
+
+  await page.waitForFunction((lastStep) => {
+    const host = window as unknown as { __gloamingPie?: { paused?: boolean; stepIndex?: number } };
+    return host.__gloamingPie?.paused === false && (host.__gloamingPie.stepIndex ?? 0) > lastStep;
+  }, physicsFrames[5]!.step, { timeout: 5000 });
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
@@ -1134,6 +1180,34 @@ test("adds and removes physics constraints through createExperience physics", as
             maxDistance: number,
             spring?: { frequency: number; damping: number },
           ): number | null;
+          addHingeConstraint(
+            nodeA: string,
+            nodeB: string,
+            worldPointA: { x: number; y: number; z: number },
+            worldPointB: { x: number; y: number; z: number },
+            axis: { x: number; y: number; z: number },
+            limits?: { min: number; max: number },
+          ): number | null;
+          addSliderConstraint(
+            nodeA: string,
+            nodeB: string,
+            worldPointA: { x: number; y: number; z: number },
+            worldPointB: { x: number; y: number; z: number },
+            axis: { x: number; y: number; z: number },
+            limits?: { min: number; max: number },
+          ): number | null;
+          addSixDofConstraint(
+            nodeA: string,
+            nodeB: string,
+            worldPointA: { x: number; y: number; z: number },
+            worldPointB: { x: number; y: number; z: number },
+            options: {
+              axisX?: { x: number; y: number; z: number };
+              axisY?: { x: number; y: number; z: number };
+              linearLimits: Array<{ mode: "fixed" | "free" | "limited"; min?: number; max?: number }>;
+              angularLimits: Array<{ mode: "fixed" | "free" | "limited"; min?: number; max?: number }>;
+            },
+          ): number | null;
           removeConstraint(constraintId: number): boolean;
         };
       };
@@ -1147,21 +1221,55 @@ test("adds and removes physics constraints through createExperience physics", as
       frequency: 3,
       damping: 0.5,
     });
+    const hingeId = physics.addHingeConstraint("floor", "sofa-01", anchor, upper, { x: 0, y: 0, z: 1 }, {
+      min: -Math.PI / 4,
+      max: Math.PI / 4,
+    });
+    const sliderId = physics.addSliderConstraint("floor", "sofa-01", anchor, upper, { x: 0, y: 1, z: 0 });
+    const sixDofId = physics.addSixDofConstraint("floor", "sofa-01", anchor, upper, {
+      linearLimits: [{ mode: "limited", min: -0.5, max: 0.5 }, { mode: "fixed" }, { mode: "fixed" }],
+      angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+    });
     let invalidDistance = "";
     try {
       physics.addDistanceConstraint("floor", "sofa-01", anchor, anchor, 2, 1);
     } catch (error) {
       invalidDistance = error instanceof Error ? error.message : String(error);
     }
+    let invalidSlider = "";
+    try {
+      physics.addSliderConstraint("floor", "sofa-01", anchor, upper, { x: 0, y: 1, z: 0 }, { min: 1, max: 2 });
+    } catch (error) {
+      invalidSlider = error instanceof Error ? error.message : String(error);
+    }
+    let invalidSixDof = "";
+    try {
+      physics.addSixDofConstraint("floor", "sofa-01", anchor, upper, {
+        axisX: { x: 1, y: 0, z: 0 },
+        axisY: { x: 2, y: 0, z: 0 },
+        linearLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+        angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+      });
+    } catch (error) {
+      invalidSixDof = error instanceof Error ? error.message : String(error);
+    }
     return {
       unknownPoint: physics.addPointConstraint("missing", "sofa-01", anchor, anchor),
       samePoint: physics.addPointConstraint("sofa-01", "sofa-01", anchor, anchor),
       pointId,
       distanceId,
+      hingeId,
+      sliderId,
+      sixDofId,
       invalidDistance,
+      invalidSlider,
+      invalidSixDof,
       removedPoint: pointId === null ? false : physics.removeConstraint(pointId),
       removedPointAgain: pointId === null ? true : physics.removeConstraint(pointId),
       removedDistance: distanceId === null ? false : physics.removeConstraint(distanceId),
+      removedHinge: hingeId === null ? false : physics.removeConstraint(hingeId),
+      removedSlider: sliderId === null ? false : physics.removeConstraint(sliderId),
+      removedSixDof: sixDofId === null ? false : physics.removeConstraint(sixDofId),
     };
   });
   expect(controls).not.toBeNull();
@@ -1170,10 +1278,18 @@ test("adds and removes physics constraints through createExperience physics", as
   expect(controls!.pointId).toBeGreaterThan(0);
   expect(controls!.distanceId).toBeGreaterThan(0);
   expect(controls!.distanceId).not.toBe(controls!.pointId);
+  expect(controls!.hingeId).toBeGreaterThan(0);
+  expect(controls!.sliderId).toBeGreaterThan(0);
+  expect(controls!.sixDofId).toBeGreaterThan(0);
   expect(controls!.invalidDistance).toMatch(/minDistance/);
+  expect(controls!.invalidSlider).toMatch(/limits require/);
+  expect(controls!.invalidSixDof).toMatch(/frame axes/);
   expect(controls!.removedPoint).toBe(true);
   expect(controls!.removedPointAgain).toBe(false);
   expect(controls!.removedDistance).toBe(true);
+  expect(controls!.removedHinge).toBe(true);
+  expect(controls!.removedSlider).toBe(true);
+  expect(controls!.removedSixDof).toBe(true);
 });
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));

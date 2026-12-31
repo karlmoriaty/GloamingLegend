@@ -1108,6 +1108,118 @@ describe("scene physics world assembly", () => {
     ).toBeNull();
     expect(playback!.removeConstraint(1)).toBe(false);
   });
+
+  it("adds and removes hinge, slider and six-DOF constraints through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 3, 0]);
+    const ball = physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }, [4, 6, 0]);
+    root.add(ground, box, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      const anchor = { x: 4, y: 6, z: 0 };
+      expect(playback!.addHingeConstraint("missing", "ball", anchor, anchor, { x: 0, y: 0, z: 1 })).toBeNull();
+      expect(playback!.addHingeConstraint("ball", "ball", anchor, anchor, { x: 0, y: 0, z: 1 })).toBeNull();
+      expect(playback!.addSliderConstraint("ground", "missing", anchor, anchor, { x: 1, y: 0, z: 0 })).toBeNull();
+      expect(() =>
+        playback!.addHingeConstraint("ground", "ball", anchor, anchor, { x: 0, y: 0, z: 1 }, { min: 1, max: -1 }),
+      ).toThrow(/ordered/);
+      expect(() =>
+        playback!.addHingeConstraint("ground", "ball", anchor, anchor, { x: 0, y: 0, z: 1 }, { min: 0.5, max: 1 }),
+      ).toThrow(/limits require/);
+      expect(() =>
+        playback!.addSliderConstraint("ground", "ball", anchor, anchor, { x: 1, y: 0, z: 0 }, { min: 1, max: 2 }),
+      ).toThrow(/limits require/);
+
+      const hingeId = playback!.addHingeConstraint(
+        "ground",
+        "ball",
+        anchor,
+        anchor,
+        { x: 0, y: 0, z: 1 },
+        { min: -Math.PI / 4, max: Math.PI / 4 },
+      );
+      expect(hingeId).not.toBeNull();
+      expect(hingeId!).toBeGreaterThan(0);
+      playback!.setAngularVelocity("ball", { x: 0, y: 0, z: 4 });
+      expect(playback!.advance(0.2)).toBe(6);
+      expect(Math.hypot(ball.position.x - 4, ball.position.y - 6, ball.position.z)).toBeLessThan(0.25);
+      expect(Math.abs(ball.quaternion.z)).toBeGreaterThan(0.05);
+      expect(playback!.removeConstraint(hingeId!)).toBe(true);
+
+      const sliderId = playback!.addSliderConstraint(
+        "ground",
+        "ball",
+        anchor,
+        anchor,
+        { x: 1, y: 0, z: 0 },
+        { min: -1, max: 1 },
+      );
+      expect(sliderId).not.toBeNull();
+      expect(sliderId!).toBeGreaterThan(0);
+      expect(sliderId).not.toBe(hingeId);
+      playback!.setVelocity("ball", { x: 3, y: 2, z: 0 });
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(Math.abs(ball.position.y - 6)).toBeLessThan(0.05);
+      expect(Math.abs(ball.position.z)).toBeLessThan(0.05);
+      expect(ball.position.x - 4).toBeGreaterThan(0.05);
+      expect(ball.position.x - 4).toBeLessThanOrEqual(1.05);
+      expect(playback!.removeConstraint(sliderId!)).toBe(true);
+
+      const boxAnchor = { x: 0, y: 3, z: 0 };
+      const limits = [
+        { mode: "limited" as const, min: -0.5, max: 0.5 },
+        { mode: "fixed" as const },
+        { mode: "fixed" as const },
+      ];
+      expect(() =>
+        playback!.addSixDofConstraint("ground", "box", boxAnchor, boxAnchor, {
+          axisX: { x: 1, y: 0, z: 0 },
+          axisY: { x: 2, y: 0, z: 0 },
+          linearLimits: limits,
+          angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+        }),
+      ).toThrow(/frame axes/);
+      expect(() =>
+        playback!.addSixDofConstraint("ground", "box", boxAnchor, boxAnchor, {
+          linearLimits: [{ mode: "fixed" }],
+          angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+        }),
+      ).toThrow(/three-element/);
+      const sixDofId = playback!.addSixDofConstraint("ground", "box", boxAnchor, boxAnchor, {
+        linearLimits: limits,
+        angularLimits: [{ mode: "fixed" }, { mode: "fixed" }, { mode: "fixed" }],
+        spring: { frequency: 3, damping: 0.5 },
+      });
+      expect(sixDofId).not.toBeNull();
+      expect(sixDofId!).toBeGreaterThan(0);
+      expect(sixDofId).not.toBe(sliderId);
+      playback!.setVelocity("box", { x: 2, y: 1.5, z: 0 });
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(Math.abs(box.position.y - 3)).toBeLessThan(0.05);
+      expect(Math.abs(box.position.z)).toBeLessThan(0.05);
+      expect(Math.abs(box.position.x)).toBeLessThanOrEqual(0.6);
+      expect(playback!.removeConstraint(sixDofId!)).toBe(true);
+      expect(playback!.removeConstraint(sixDofId!)).toBe(false);
+    } finally {
+      playback!.dispose();
+    }
+    expect(
+      playback!.addHingeConstraint("ground", "ball", { x: 4, y: 6, z: 0 }, { x: 4, y: 6, z: 0 }, { x: 0, y: 0, z: 1 }),
+    ).toBeNull();
+    expect(
+      playback!.addSliderConstraint("ground", "ball", { x: 4, y: 6, z: 0 }, { x: 4, y: 6, z: 0 }, { x: 1, y: 0, z: 0 }),
+    ).toBeNull();
+    expect(
+      playback!.addSixDofConstraint("ground", "box", { x: 0, y: 3, z: 0 }, { x: 0, y: 3, z: 0 }, {
+        linearLimits: [{ mode: "free" }, { mode: "free" }, { mode: "free" }],
+        angularLimits: [{ mode: "free" }, { mode: "free" }, { mode: "free" }],
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {
