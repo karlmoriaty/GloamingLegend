@@ -1773,7 +1773,11 @@ export function App() {
   };
 
   const captureFrame = () => {
-    const dataUrl = experience.current?.captureFrame() ?? null;
+    const instance = experience.current;
+    const captureSize = instance
+      ? resolveSequenceSize(instance.renderer.domElement.width, instance.renderer.domElement.height, sequenceResolution)
+      : null;
+    const dataUrl = instance?.captureFrame(captureSize ?? undefined) ?? null;
     if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
       setCaptureNote("CAPTURE FAILED");
       return;
