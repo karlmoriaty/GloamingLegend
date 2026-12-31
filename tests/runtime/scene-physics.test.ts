@@ -948,6 +948,66 @@ describe("scene physics world assembly", () => {
     }
     expect(playback!.setGravity({ x: 0, y: -9.81, z: 0 })).toBe(false);
   });
+
+  it("moves kinematic nodes and removes bodies through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const platform = physicsObject(
+      "platform",
+      { motion: "kinematic", shape: "box", params: [1, 0.25, 1] },
+      [0, 1, 0],
+    );
+    const ball = physicsObject(
+      "ball",
+      { motion: "dynamic", shape: "sphere", params: [0.5] },
+      [0, 4, 0],
+    );
+    root.add(ground, platform, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.moveKinematic("missing", { x: 1, y: 1, z: 0 })).toBe(false);
+      expect(playback!.moveKinematic("ground", { x: 1, y: 1, z: 0 })).toBe(false);
+      expect(playback!.moveKinematic("ball", { x: 1, y: 1, z: 0 })).toBe(false);
+      expect(playback!.removeBody("missing")).toBe(false);
+      expect(
+        playback!.moveKinematic("platform", { x: 2, y: 1, z: 0 }, { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }),
+      ).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(platform.position.x).toBeGreaterThan(1.5);
+      expect(platform.position.y).toBeCloseTo(1, 2);
+      expect(Math.abs(platform.quaternion.y)).toBeGreaterThan(0.5);
+      expect(() =>
+        playback!.moveKinematic("platform", { x: Number.NaN, y: 1, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }),
+      ).toThrow(/finite/);
+      expect(() =>
+        playback!.moveKinematic("platform", { x: 2, y: 1, z: 0 }, { x: 0, y: 0, z: 0, w: Number.NaN }),
+      ).toThrow(/finite/);
+
+      expect(playback!.removeBody("ball")).toBe(true);
+      expect(playback!.removeBody("ball")).toBe(false);
+      expect(playback!.setVelocity("ball", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.applyImpulse("ball", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.setAngularVelocity("ball", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.applyTorque("ball", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.moveKinematic("ball", { x: 1, y: 1, z: 0 })).toBe(false);
+      const frozen = ball.position.clone();
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(ball.position.x).toBe(frozen.x);
+      expect(ball.position.y).toBe(frozen.y);
+      expect(ball.position.z).toBe(frozen.z);
+
+      expect(playback!.castRay({ x: 10, y: 5, z: 10 }, { x: 0, y: -1, z: 0 }, 20)!.nodeId).toBe("ground");
+      expect(playback!.removeBody("ground")).toBe(true);
+      expect(playback!.castRay({ x: 10, y: 5, z: 10 }, { x: 0, y: -1, z: 0 }, 20)).toBeNull();
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.moveKinematic("platform", { x: 1, y: 1, z: 0 })).toBe(false);
+    expect(playback!.removeBody("platform")).toBe(false);
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {

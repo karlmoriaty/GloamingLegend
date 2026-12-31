@@ -39,7 +39,7 @@ function withSplatAssetRegistry(glb: Buffer): Buffer {
 }
 
 /** Re-encodes a GLB with scene physics settings and a static floor + dynamic sofa collider. */
-function withScenePhysics(glb: Buffer): Buffer {
+function withScenePhysics(glb: Buffer, options?: { kinematicFloor?: boolean }): Buffer {
   const jsonLength = glb.readUInt32LE(12);
   if (glb.readUInt32LE(16) !== 0x4e4f534a) throw new Error("GLB JSON chunk is missing.");
   const json = JSON.parse(glb.toString("utf8", 20, 20 + jsonLength)) as {
@@ -65,7 +65,9 @@ function withScenePhysics(glb: Buffer): Buffer {
   if (!floor || !sofa) throw new Error("Physics fixture nodes are missing.");
   floor.extras ??= {};
   floor.extras.gloamingLegend ??= {};
-  floor.extras.gloamingLegend.physicsBody = { motion: "static", shape: "plane", params: [] };
+  floor.extras.gloamingLegend.physicsBody = options?.kinematicFloor
+    ? { motion: "kinematic", shape: "box", params: [6, 0.1, 6] }
+    : { motion: "static", shape: "plane", params: [] };
   sofa.translation = [0, 1.5, -2.4];
   sofa.extras ??= {};
   sofa.extras.gloamingLegend ??= {};
@@ -927,6 +929,60 @@ test("sets angular controls and gravity through createExperience physics", async
     appliedAngular: true,
     appliedTorque: true,
     gravity: true,
+  });
+});
+test("moves kinematic nodes and removes bodies through createExperience physics", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"), {
+    kinematicFloor: true,
+  });
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&physics=1");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { physics?: { active?: boolean; bodyCount?: number } };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    return { active: physics?.active === true, bodyCount: physics?.bodyCount ?? -1 };
+  })).toEqual({ active: true, bodyCount: 2 });
+
+  const controls = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: {
+          moveKinematic(
+            nodeId: string,
+            position: { x: number; y: number; z: number },
+            rotation?: { x: number; y: number; z: number; w: number },
+          ): boolean;
+          removeBody(nodeId: string): boolean;
+          setVelocity(nodeId: string, velocity: { x: number; y: number; z: number }): boolean;
+        };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics) return null;
+    return {
+      unknownMove: physics.moveKinematic("missing", { x: 0, y: 1, z: 0 }),
+      dynamicMove: physics.moveKinematic("sofa-01", { x: 0, y: 1, z: 0 }),
+      movedKinematic: physics.moveKinematic("floor", { x: 0, y: 0.5, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }),
+      unknownRemove: physics.removeBody("missing"),
+      removed: physics.removeBody("sofa-01"),
+      removedAgain: physics.removeBody("sofa-01"),
+      removedVelocity: physics.setVelocity("sofa-01", { x: 1, y: 0, z: 0 }),
+    };
+  });
+  expect(controls).toEqual({
+    unknownMove: false,
+    dynamicMove: false,
+    movedKinematic: true,
+    unknownRemove: false,
+    removed: true,
+    removedAgain: false,
+    removedVelocity: false,
   });
 });
 test("toggles scene physics preview through embedded host command", async ({ page }) => {

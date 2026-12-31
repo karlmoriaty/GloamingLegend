@@ -130,6 +130,10 @@ export interface ExperiencePhysics {
   applyTorque(nodeId: string, torque: ScenePhysicsVec3): boolean;
   /** Sets world gravity; returns false when inactive or disposed. */
   setGravity(gravity: ScenePhysicsVec3): boolean;
+  /** Moves a kinematic physics node to a world transform; returns false when inactive, unknown, removed, or not kinematic. */
+  moveKinematic(nodeId: string, position: ScenePhysicsVec3, rotation?: ScenePhysicsQuat): boolean;
+  /** Removes an assembled physics body from the live world; returns false when inactive, unknown, or already removed. */
+  removeBody(nodeId: string): boolean;
 }
 
 export interface Experience {
@@ -2144,6 +2148,10 @@ export interface ScenePhysicsPlayback {
   applyTorque(nodeId: string, torque: ScenePhysicsVec3): boolean;
   /** Sets world gravity; returns false when disposed. */
   setGravity(gravity: ScenePhysicsVec3): boolean;
+  /** Moves a kinematic physics node to a world transform; returns false when disposed, unknown, removed, or not kinematic. */
+  moveKinematic(nodeId: string, position: ScenePhysicsVec3, rotation?: ScenePhysicsQuat): boolean;
+  /** Removes an assembled physics body from the live world; returns false when disposed, unknown, or already removed. */
+  removeBody(nodeId: string): boolean;
   dispose(): void;
 }
 
@@ -2190,7 +2198,7 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
       const state = states[index];
       const node = nodes[index];
       const body = world.bodies[index];
-      if (!state || !node || !body || body.motion === "static") continue;
+      if (!state || !node || !body || body.motion === "static" || state.removed) continue;
       worldPosition.set(state.position.x, state.position.y, state.position.z);
       worldQuaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
       const parent = node.parent;
@@ -2206,11 +2214,24 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     }
   };
 
-  const dynamicBodyIndex = (nodeId: string): number | null => {
+  const removedBodies = new Set<number>();
+  const bodyIndex = (nodeId: string): number | null => {
     const index = world.bodyIndexByNodeId[nodeId];
-    if (index === undefined) return null;
+    if (index === undefined || removedBodies.has(index)) return null;
+    return index;
+  };
+  const dynamicBodyIndex = (nodeId: string): number | null => {
+    const index = bodyIndex(nodeId);
+    if (index === null) return null;
     const body = world.bodies[index];
     if (!body || body.motion !== "dynamic") return null;
+    return index;
+  };
+  const kinematicBodyIndex = (nodeId: string): number | null => {
+    const index = bodyIndex(nodeId);
+    if (index === null) return null;
+    const body = world.bodies[index];
+    if (!body || body.motion !== "kinematic") return null;
     return index;
   };
 
@@ -2302,6 +2323,25 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     setGravity(gravity) {
       if (disposed) return false;
       session.applyCommand({ step: stepIndex, kind: "setGravity", value: gravity });
+      return true;
+    },
+    moveKinematic(nodeId, position, rotation) {
+      if (disposed) return false;
+      const body = kinematicBodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand(
+        rotation === undefined
+          ? { step: stepIndex, kind: "moveKinematic", body, value: position }
+          : { step: stepIndex, kind: "moveKinematic", body, value: position, rotation },
+      );
+      return true;
+    },
+    removeBody(nodeId) {
+      if (disposed) return false;
+      const body = bodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand({ step: stepIndex, kind: "removeBody", body });
+      removedBodies.add(body);
       return true;
     },
     dispose() {
@@ -3785,6 +3825,12 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       setGravity(gravity) {
         return physicsPlayback?.setGravity(gravity) ?? false;
+      },
+      moveKinematic(nodeId, position, rotation) {
+        return physicsPlayback?.moveKinematic(nodeId, position, rotation) ?? false;
+      },
+      removeBody(nodeId) {
+        return physicsPlayback?.removeBody(nodeId) ?? false;
       },
     };
 
