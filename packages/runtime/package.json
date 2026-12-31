@@ -19,6 +19,10 @@
     "./physics-wasm": {
       "types": "./dist/physics-wasm.d.ts",
       "import": "./dist/physics-wasm.js"
+    },
+    "./character-controller": {
+      "types": "./dist/character-controller.d.ts",
+      "import": "./dist/character-controller.js"
     }
   },
   "files": [
