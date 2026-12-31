@@ -43,17 +43,27 @@ import {
   type WasmPhysicsSession,
   type WasmReplayBody,
 } from "@gloaminglegend/runtime/physics-wasm";
+import {
+  XMAS_BOWL_CENTER,
+  XMAS_CANDY_COUNT,
+  XMAS_FIXED_DELTA,
+  XMAS_GIFT_COUNT,
+  XMAS_GRAVITY_Y,
+  buildChristmasPhysicsDescriptors,
+  buildChristmasPhysicsScene,
+  toChristmasWasmBodies,
+  type XmasPhysicsBodyDescriptor,
+} from "./xmasPhysicsScene";
 
-export const XMAS_GIFT_COUNT = 12;
-export const XMAS_CANDY_COUNT = 14;
-const FIXED_DELTA = 1 / 60;
-const GRAVITY_Y = -9.81;
+export { XMAS_CANDY_COUNT, XMAS_GIFT_COUNT };
+const FIXED_DELTA = XMAS_FIXED_DELTA;
+const GRAVITY_Y = XMAS_GRAVITY_Y;
 const MAX_STEPS_PER_FRAME = 6;
 const ROOT_NAME = "gloaming-xmas-root";
 const GIFT_START = 1;
 const CANDY_START = GIFT_START + XMAS_GIFT_COUNT;
 const SENSOR_INDEX = CANDY_START + XMAS_CANDY_COUNT;
-const BOWL_CENTER = { x: 1.55, z: 0.25 };
+const BOWL_CENTER = XMAS_BOWL_CENTER;
 const DRAWER_COUNT = 3;
 const DESK_CENTER = { x: 2.65, z: 1.15, yaw: 0.35 };
 const DRAWER_OPEN_DISTANCE = 0.26;
@@ -1003,7 +1013,7 @@ function createBedNook(pbr: PbrLibrary): BedNook {
   return { group, flapPivot, flap, pickLookup };
 }
 
-function buildWorld(pbr: PbrLibrary): {
+function buildWorld(pbr: PbrLibrary, physicsBodies: XmasPhysicsBodyDescriptor[]): {
   bodies: WasmReplayBody[];
   visuals: VisualEntry[];
   decorGroup: Group;
@@ -1017,9 +1027,7 @@ function buildWorld(pbr: PbrLibrary): {
   vinyl: VinylPlayer;
   airlock: Airlock;
 } {
-  const bodies: WasmReplayBody[] = [
-    { shape: "plane", motion: "static", params: [], position: { x: 0, y: 0.02, z: 0 }, friction: 0.62, restitution: 0.18 },
-  ];
+  const bodies: WasmReplayBody[] = toChristmasWasmBodies(physicsBodies);
   const visuals: VisualEntry[] = [];
   const decorGroup = new Group();
   const treeGroup = new Group();
@@ -1028,28 +1036,8 @@ function buildWorld(pbr: PbrLibrary): {
   const lights: PointLight[] = [];
   const giftColors = [0xc0392b, 0x1e7a4b, 0xd4a017, 0xe9e2d0, 0x8e2f3c];
   for (let index = 0; index < XMAS_GIFT_COUNT; index += 1) {
-    const hx = Number((0.12 + (index % 5) * 0.012).toFixed(3));
-    const hy = Number((0.09 + (index % 4) * 0.013).toFixed(3));
-    const hz = Number((0.12 + ((index * 3) % 5) * 0.014).toFixed(3));
-    const column = index % 4;
-    const row = Math.floor(index / 4);
-    const angle = index * 0.55;
-    const body: WasmReplayBody = {
-      shape: "box",
-      motion: "dynamic",
-      params: [hx, hy, hz],
-      position: {
-        x: Number((-0.45 + column * 0.42 + (row % 2) * 0.08).toFixed(3)),
-        y: Number((0.55 + row * 0.42 + column * 0.16).toFixed(3)),
-        z: Number((-0.2 + row * 0.36 + column * 0.05).toFixed(3)),
-      },
-      rotation: { x: 0, y: Number(Math.sin(angle / 2).toFixed(4)), z: 0, w: Number(Math.cos(angle / 2).toFixed(4)) },
-      friction: 0.5,
-      restitution: 0.24,
-      linearDamping: 0.06,
-      angularDamping: 0.12,
-    };
-    bodies.push(body);
+    const descriptor = physicsBodies[GIFT_START + index]!;
+    const [hx, hy, hz] = descriptor.params as [number, number, number];
     const geometry = ensureUv1(new BoxGeometry(hx * 2, hy * 2, hz * 2));
     const material = new MeshStandardMaterial({
       color: giftColors[index % giftColors.length]!,
@@ -1060,27 +1048,11 @@ function buildWorld(pbr: PbrLibrary): {
     withPbr(material, useGreenWrap ? pbr.giftGreen : pbr.giftRed);
     const mesh = new Mesh(geometry, material);
     mesh.name = `xmas-gift-${index}`;
-    visuals.push({ mesh, index: bodies.length - 1 });
+    visuals.push({ mesh, index: GIFT_START + index });
   }
   const candyColors = [0xf4f1e8, 0xe14b4b, 0x43a36b, 0xf2c14e, 0xe8a0b4];
   for (let index = 0; index < XMAS_CANDY_COUNT; index += 1) {
-    const radius = Number((0.065 + (index % 3) * 0.011).toFixed(3));
-    const angle = index * 1.7;
-    const body: WasmReplayBody = {
-      shape: "sphere",
-      motion: "dynamic",
-      params: [radius],
-      position: {
-        x: Number((BOWL_CENTER.x + Math.cos(angle) * 0.34).toFixed(3)),
-        y: Number((1.55 + index * 0.17).toFixed(3)),
-        z: Number((BOWL_CENTER.z + Math.sin(angle) * 0.3).toFixed(3)),
-      },
-      friction: 0.4,
-      restitution: 0.38,
-      linearDamping: 0.05,
-      angularDamping: 0.1,
-    };
-    bodies.push(body);
+    const radius = physicsBodies[CANDY_START + index]!.params[0]!;
     const geometry = new SphereGeometry(radius, 12, 10);
     const material = new MeshStandardMaterial({
       color: candyColors[index % candyColors.length]!,
@@ -1089,15 +1061,8 @@ function buildWorld(pbr: PbrLibrary): {
     });
     const mesh = new Mesh(geometry, material);
     mesh.name = `xmas-candy-${index}`;
-    visuals.push({ mesh, index: bodies.length - 1 });
+    visuals.push({ mesh, index: CANDY_START + index });
   }
-  bodies.push({
-    shape: "box",
-    motion: "static",
-    params: [0.56, 0.25, 0.56],
-    position: { x: BOWL_CENTER.x, y: 0.3, z: BOWL_CENTER.z },
-    trigger: true,
-  });
 
   // Christmas tree: trunk, three layered cones, golden topper and small emissive ornaments.
   const treeX = -1.55;
@@ -1442,7 +1407,8 @@ function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
 /** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed, vinyl, airlock } = buildWorld(pbr.sets);
+  const physicsBodies = buildChristmasPhysicsDescriptors();
+  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed, vinyl, airlock } = buildWorld(pbr.sets, physicsBodies);
   let session: WasmPhysicsSession = await createPhysicsSession({
     fixedDeltaSeconds: FIXED_DELTA,
     gravity: { x: 0, y: GRAVITY_Y, z: 0 },
@@ -1455,6 +1421,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
   for (const visual of visuals) root.add(visual.mesh);
   root.add(decorGroup);
   for (const light of lights) root.add(light);
+  root.add(buildChristmasPhysicsScene(physicsBodies));
   scene.add(root);
   applyStates(visuals, session.bodies());
 
