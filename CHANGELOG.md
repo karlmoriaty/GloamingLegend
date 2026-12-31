@@ -233,6 +233,8 @@
 
 - M13-C（编辑器工作台物理碰撞矩阵设置）：C# 新增 `SetPhysicsCollisionMatrixCommand` 与 `SceneCloner.CloneCollisionMatrix`，工作台协议向后兼容扩展 `snapshot.physics.collisionMatrix`（32 个无符号 32 位整数掩码，可空）与 `setPhysicsCollisionMatrix` 命令（可选 `enabled` 与长度 32 的 `matrix` 整数数组，启用但省略 `matrix` 默认全 `4294967295`；需先启用世界物理；形状/长度错误 `GLW1004`，越界/不对称 `GLW2001`，校验失败自动回滚，可撤销/重做）；Vue Details 世界物理区新增碰撞矩阵开关与 32 层掩码输入（修改某层自动同步对称位），DemoHost 同步同语义；Editor 测试 54/54、workbench 86/86（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
 
+- M13-C（C# 托管封装与回放凸包/静态三角网格）：`PhysicsWorld` 新增 `AddConvexHull`/`AddTrimesh` 与 `PhysicsShapeKind.ConvexHull`/`Trimesh`，`PhysicsNative` 补 `gj_world_add_convex_hull_body`/`gj_world_add_mesh_body` 声明；`PhysicsReplay` 回放 JSON 支持 `shape:"convex"`（`points`）与 `shape:"trimesh"`（`vertices`/`indices`）解析、canonical 写出、校验（动态网格/畸形载荷报 `PHY2002`）与执行，`gloaming physics simulate` 可直接运行；测试：Physics 54/54、CLI 76/76，同步更新 M13 契约与验收报告。
+
 - M13-B/D（真实凸包/静态三角网格碰撞体）：原生 `gloaming_jolt.cpp` 新增 `gj_world_add_convex_hull_body`（4..256 有限点，`ConvexHullShapeSettings`）与 `gj_world_add_mesh_body`（索引正整数倍 3、每三角形互异、`MeshShapeSettings` 仅允许 static）导出，重建 `gloaming_jolt.wasm`/`.js`/`.d.ts`；runtime WASM 与场景装配支持 `convex`/`trimesh`（`readPhysicsBody` 读取显式 `points`/`vertices`/`indices` 并丢弃畸形载荷、拒绝动态 trimesh），`_col_convex`/`_col_trimesh` 代理按子树真实网格提取刚体局部几何（凸包去重上限 256 点、三角网格跳过退化三角形、零厚度/无几何代理跳过）；viewer 新增 `physicsWireGeometry.ts`，编辑态碰撞预览与 Physics PIE 支持凸包/三角网格线框；`physics-wasm.test.ts` 16 项、`scene-physics.test.ts` 24 项、runtime 178/178，viewer build 与物理 E2E 回归通过，同步更新 M13 契约、验收报告与 CHANGELOG。
 
 ### Fixed
