@@ -203,11 +203,14 @@ describe("App shell", () => {
     const { store, wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="world-physics"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
     await settle();
     expect(store.state.snapshot?.physics.enabled).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-solver-velocity-steps"]').exists()).toBe(false);
 
     const gravityY = wrapper.find('[data-testid="world-physics-gravity-1"]');
     await gravityY.setValue("-12");
@@ -220,6 +223,37 @@ describe("App shell", () => {
     await delta.trigger("change");
     await settle();
     expect(store.state.snapshot?.physics.fixedDeltaSeconds).toBe(0.02);
+
+    await wrapper.find('[data-testid="world-physics-solver-enabled"]').setValue(true);
+    await settle();
+    expect(store.state.snapshot?.physics.hasSolver).toBe(true);
+    expect(store.state.snapshot?.physics.solver).toEqual({
+      velocitySteps: 10,
+      positionSteps: 2,
+      baumgarte: 0.2,
+      speculativeContactDistance: 0.02,
+      penetrationSlop: 0.02,
+      minVelocityForRestitution: 1,
+      timeBeforeSleep: 0.5,
+      pointVelocitySleepThreshold: 0.03,
+    });
+    const velocitySteps = wrapper.find('[data-testid="world-physics-solver-velocity-steps"]');
+    await velocitySteps.setValue("16");
+    await velocitySteps.trigger("change");
+    await settle();
+    const baumgarte = wrapper.find('[data-testid="world-physics-solver-baumgarte"]');
+    await baumgarte.setValue("0.25");
+    await baumgarte.trigger("change");
+    await settle();
+    expect(store.state.snapshot?.physics.solver).toMatchObject({ velocitySteps: 16, baumgarte: 0.25, timeBeforeSleep: 0.5 });
+
+    await wrapper.find('[data-testid="world-physics-solver-enabled"]').setValue(false);
+    await settle();
+    expect(store.state.snapshot?.physics.hasSolver).toBe(false);
+    expect(store.state.snapshot?.physics.solver).toBeNull();
+    await wrapper.find('[data-testid="tool-undo"]').trigger("click");
+    await settle();
+    expect(store.state.snapshot?.physics.solver).toMatchObject({ velocitySteps: 16, baumgarte: 0.25 });
 
     await wrapper.find('[data-testid="outliner-node-table"]').trigger("click");
     await settle();

@@ -28,6 +28,7 @@ internal static class WorkbenchCommandFactory
             "setCameraProperty" => CreateCameraProperty(args),
             "setEnvironment" => CreateEnvironment(document, args),
             "setPhysics" => CreatePhysics(document, args),
+            "setPhysicsSolver" => CreatePhysicsSolver(document, args),
             "setPhysicsBody" => CreatePhysicsBody(document, args),
             "applyLightingPreset" => new ApplyLightingPresetCommand(RequireString(args, "preset")),
             "addNode" => CreateAddNode(args),
@@ -166,6 +167,58 @@ internal static class WorkbenchCommandFactory
             next.FixedDeltaSeconds = RequireDouble(fixedDelta, "fixedDeltaSeconds");
         }
         return new SetPhysicsCommand(next);
+    }
+
+    private static IEditorCommand CreatePhysicsSolver(SceneDocument document, JsonElement args)
+    {
+        var existing = document.Physics?.Solver;
+        var enabled = existing is not null;
+        if (args.TryGetProperty("enabled", out var enabledElement))
+        {
+            enabled = RequireBool(enabledElement, "enabled");
+        }
+        if (document.Physics is null)
+        {
+            throw new InvalidOperationException("Physics settings are not enabled.");
+        }
+        if (!enabled)
+        {
+            return new SetPhysicsSolverCommand(null);
+        }
+        var next = existing is null ? new PhysicsSolverSettings() : SceneCloner.ClonePhysicsSolver(existing);
+        if (args.TryGetProperty("velocitySteps", out var velocitySteps))
+        {
+            next.VelocitySteps = RequireInt(velocitySteps, "velocitySteps");
+        }
+        if (args.TryGetProperty("positionSteps", out var positionSteps))
+        {
+            next.PositionSteps = RequireInt(positionSteps, "positionSteps");
+        }
+        if (args.TryGetProperty("baumgarte", out var baumgarte))
+        {
+            next.Baumgarte = RequireDouble(baumgarte, "baumgarte");
+        }
+        if (args.TryGetProperty("speculativeContactDistance", out var speculativeContactDistance))
+        {
+            next.SpeculativeContactDistance = RequireDouble(speculativeContactDistance, "speculativeContactDistance");
+        }
+        if (args.TryGetProperty("penetrationSlop", out var penetrationSlop))
+        {
+            next.PenetrationSlop = RequireDouble(penetrationSlop, "penetrationSlop");
+        }
+        if (args.TryGetProperty("minVelocityForRestitution", out var minVelocityForRestitution))
+        {
+            next.MinVelocityForRestitution = RequireDouble(minVelocityForRestitution, "minVelocityForRestitution");
+        }
+        if (args.TryGetProperty("timeBeforeSleep", out var timeBeforeSleep))
+        {
+            next.TimeBeforeSleep = RequireDouble(timeBeforeSleep, "timeBeforeSleep");
+        }
+        if (args.TryGetProperty("pointVelocitySleepThreshold", out var pointVelocitySleepThreshold))
+        {
+            next.PointVelocitySleepThreshold = RequireDouble(pointVelocitySleepThreshold, "pointVelocitySleepThreshold");
+        }
+        return new SetPhysicsSolverCommand(next);
     }
 
     private static IEditorCommand CreatePhysicsBody(SceneDocument document, JsonElement args)

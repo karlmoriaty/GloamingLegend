@@ -98,6 +98,21 @@ internal static class SceneCloner
         };
     }
 
+    public static PhysicsSolverSettings ClonePhysicsSolver(PhysicsSolverSettings source)
+    {
+        return new PhysicsSolverSettings
+        {
+            VelocitySteps = source.VelocitySteps,
+            PositionSteps = source.PositionSteps,
+            Baumgarte = source.Baumgarte,
+            SpeculativeContactDistance = source.SpeculativeContactDistance,
+            PenetrationSlop = source.PenetrationSlop,
+            MinVelocityForRestitution = source.MinVelocityForRestitution,
+            TimeBeforeSleep = source.TimeBeforeSleep,
+            PointVelocitySleepThreshold = source.PointVelocitySleepThreshold,
+        };
+    }
+
     public static PhysicsSettings ClonePhysics(PhysicsSettings source)
     {
         return new PhysicsSettings
@@ -105,17 +120,7 @@ internal static class SceneCloner
             Gravity = Copy(source.Gravity),
             FixedDeltaSeconds = source.FixedDeltaSeconds,
             CollisionMatrix = source.CollisionMatrix?.ToList().AsReadOnly(),
-            Solver = source.Solver is null ? null : new PhysicsSolverSettings
-            {
-                VelocitySteps = source.Solver.VelocitySteps,
-                PositionSteps = source.Solver.PositionSteps,
-                Baumgarte = source.Solver.Baumgarte,
-                SpeculativeContactDistance = source.Solver.SpeculativeContactDistance,
-                PenetrationSlop = source.Solver.PenetrationSlop,
-                MinVelocityForRestitution = source.Solver.MinVelocityForRestitution,
-                TimeBeforeSleep = source.Solver.TimeBeforeSleep,
-                PointVelocitySleepThreshold = source.Solver.PointVelocitySleepThreshold,
-            },
+            Solver = source.Solver is null ? null : ClonePhysicsSolver(source.Solver),
             Joints = source.Joints.Select(joint => new PhysicsJointSettings
             {
                 Id = joint.Id,
