@@ -213,6 +213,8 @@
 
 - M13-D（viewer 场景物理 PIE）：`physicsPie.ts` 重构为共享 PIE 核心，`attachPhysicsPie` 先以 `buildScenePhysicsWorld` 检测 GLB 场景 `physics`/`physicsBody` 元数据；有刚体时进入 `mode:"scene"`，按装配定义与 step 0 关节命令驱动真实场景节点（父空间逆变换写回位置/四元数、静态体跳过、非平面刚体挂接缩放补偿 `pie-wire-*` 线框），无元数据回退 22 刚体 demo；快照与 `window.__gloamingPie` 新增 `mode`，状态行场景模式显示 `PIE · SCENE · N BODIES`；viewer E2E 新增场景 PIE 用例（2 刚体、sofa 落体、solved 接触、场景线框计数 1，本机 13.0s）并通过既有 demo PIE 回归（23.5s），同步更新 M13 契约与验收报告。
 
+- M13-D（runtime 胶囊角色控制器）：新增 `@gloaminglegend/runtime/character-controller` 子路径导出 `createCharacterController`，基于 `WasmPhysicsSession.castRay` 实现胶囊角色行走（X/Z 轴分离多射线停墙/沿墙滑动）、重力与地面吸附、跳跃、天花板钳制、`grounded` 状态与 `teleport`，按 ≤1/60s 子步进并校验配置/输入；新增 `tests/runtime/character-controller.test.ts` 6 项，runtime 167/167，同步更新 M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
