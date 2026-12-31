@@ -498,6 +498,25 @@ describe("Jolt WASM live physics session", () => {
     expect(() => session.removeConstraint(1)).toThrow(/disposed/);
   });
 
+  it("creates constraints between bodies whose locks map to the same mutex slot", async () => {
+    const anchor = { x: 0, y: 3, z: 0 };
+    const session = await createPhysicsSession({
+      gravity: { x: 0, y: 0, z: 0 },
+      bodies: [
+        { shape: "box", motion: "static", params: [0.5, 0.5, 0.5], position: { x: 0, y: 5, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.25], position: { x: 0, y: 3, z: 0 } },
+        { shape: "sphere", motion: "dynamic", params: [0.5], position: { x: 0, y: 3, z: 0 } },
+      ],
+    });
+    expect(session.applyCommand({ step: 0, kind: "addPointConstraint", body: 0, bodyB: 2, value: anchor, pointB: anchor })).toBe(1);
+    expect(session.applyCommand({ step: 0, kind: "addDistanceConstraint", body: 0, bodyB: 2, value: anchor, pointB: anchor, minDistance: 0.5, maxDistance: 1.5 })).toBe(2);
+    expect(session.constraintCount).toBe(2);
+    expect(session.removeConstraint(1)).toBe(true);
+    expect(session.removeConstraint(2)).toBe(true);
+    expect(session.constraintCount).toBe(0);
+    session.dispose();
+  });
+
   it("stacked point, hinge and slider constraints on one body pair stay deterministic", async () => {
     const pivot = { x: 0, y: 3, z: 0 };
     const bodies: WasmReplayBody[] = [

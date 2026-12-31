@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Constraints/Constraint.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
@@ -81,6 +82,36 @@ void set_error(const char *inFormat, ...) {
 }
 
 void trace_silent(const char *, ...) {}
+
+struct ConstraintBodyLock {
+    BodyID mBodyIds[2];
+    BodyLockMultiWrite mLock;
+    int32_t mRequestedBody1;
+    int32_t mRequestedBody2;
+
+    ConstraintBodyLock(const BodyLockInterface &inInterface, int32_t inBody1, int32_t inBody2)
+        : mBodyIds{BodyID(static_cast<uint32>(inBody1)), BodyID(static_cast<uint32>(inBody2))},
+          mLock(inInterface, mBodyIds, 2),
+          mRequestedBody1(inBody1),
+          mRequestedBody2(inBody2) {}
+
+    bool Valid() {
+        if (mLock.GetBody(0) == nullptr) {
+            set_error("constraint body %d does not exist", mRequestedBody1);
+            return false;
+        }
+        if (mLock.GetBody(1) == nullptr) {
+            set_error("constraint body %d does not exist", mRequestedBody2);
+            return false;
+        }
+        return true;
+    }
+
+    Body &GetBody1() const { return *mLock.GetBody(0); }
+    Body &GetBody2() const { return *mLock.GetBody(1); }
+    uint32 GetId1() const { return mBodyIds[0].GetIndexAndSequenceNumber(); }
+    uint32 GetId2() const { return mBodyIds[1].GetIndexAndSequenceNumber(); }
+};
 
 std::once_flag g_register_once;
 
@@ -952,35 +983,22 @@ GJ_EXPORT int32_t gj_world_add_distance_constraint(void *inWorld, int32_t inBody
         set_error("distance constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        DistanceConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        settings.mMinDistance = inMinDistance;
-        settings.mMaxDistance = inMaxDistance;
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    DistanceConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    settings.mMinDistance = inMinDistance;
+    settings.mMaxDistance = inMaxDistance;
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_distance_constraint_spring(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, float inMinDistance, float inMaxDistance, float inSpringFrequency, float inSpringDamping) {
@@ -1008,36 +1026,23 @@ GJ_EXPORT int32_t gj_world_add_distance_constraint_spring(void *inWorld, int32_t
 		set_error("distance constraint requires two different bodies");
 		return -1;
 	}
-	const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-	BodyID id1(static_cast<uint32>(inBody1));
-	BodyID id2(static_cast<uint32>(inBody2));
-	{
-		BodyLockWrite lock1(lock_interface, id1);
-		if (!lock1.Succeeded()) {
-			set_error("constraint body %d does not exist", inBody1);
-			return -1;
-		}
-		BodyLockWrite lock2(lock_interface, id2);
-		if (!lock2.Succeeded()) {
-			set_error("constraint body %d does not exist", inBody2);
-			return -1;
-		}
-		DistanceConstraintSettings settings;
-		settings.mSpace = EConstraintSpace::WorldSpace;
-		settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-		settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-		settings.mMinDistance = inMinDistance;
-		settings.mMaxDistance = inMaxDistance;
-		settings.mLimitsSpringSettings = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
-		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-		world->mPhysics.AddConstraint(constraint);
-		ConstraintEntry entry;
-		entry.mConstraint = constraint;
-		entry.mBody1 = id1.GetIndexAndSequenceNumber();
-		entry.mBody2 = id2.GetIndexAndSequenceNumber();
-		world->mConstraints.push_back(entry);
-		return static_cast<int32_t>(world->mConstraints.size());
-	}
+	ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+	if (!bodies.Valid()) return -1;
+	DistanceConstraintSettings settings;
+	settings.mSpace = EConstraintSpace::WorldSpace;
+	settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+	settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+	settings.mMinDistance = inMinDistance;
+	settings.mMaxDistance = inMaxDistance;
+	settings.mLimitsSpringSettings = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
+	Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+	world->mPhysics.AddConstraint(constraint);
+	ConstraintEntry entry;
+	entry.mConstraint = constraint;
+	entry.mBody1 = bodies.GetId1();
+	entry.mBody2 = bodies.GetId2();
+	world->mConstraints.push_back(entry);
+	return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxisX, const float *inAxisY, const float *inAxisX2, const float *inAxisY2, const int32_t *inModes, const float *inMinLimits, const float *inMaxLimits, float inSpringFrequency, float inSpringDamping) {
@@ -1104,49 +1109,36 @@ GJ_EXPORT int32_t gj_world_add_six_dof_constraint(void *inWorld, int32_t inBody1
 		set_error("six dof constraint requires two different bodies");
 		return -1;
 	}
-	const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-	BodyID id1(static_cast<uint32>(inBody1));
-	BodyID id2(static_cast<uint32>(inBody2));
-	{
-		BodyLockWrite lock1(lock_interface, id1);
-		if (!lock1.Succeeded()) {
-			set_error("constraint body %d does not exist", inBody1);
-			return -1;
-		}
-		BodyLockWrite lock2(lock_interface, id2);
-		if (!lock2.Succeeded()) {
-			set_error("constraint body %d does not exist", inBody2);
-			return -1;
-		}
-		SixDOFConstraintSettings settings;
-		settings.mSpace = EConstraintSpace::WorldSpace;
-		settings.mSwingType = ESwingType::Pyramid;
-		settings.mPosition1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-		settings.mPosition2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-		settings.mAxisX1 = x;
-		settings.mAxisY1 = y;
-		settings.mAxisX2 = x2;
-		settings.mAxisY2 = y2;
-		for (int axis = 0; axis < 6; ++axis) {
-			const SixDOFConstraintSettings::EAxis eAxis = static_cast<SixDOFConstraintSettings::EAxis>(axis);
-			if (inModes[axis] == 0) settings.MakeFixedAxis(eAxis);
-			else if (inModes[axis] == 1) settings.MakeFreeAxis(eAxis);
-			else settings.SetLimitedAxis(eAxis, inMinLimits[axis], inMaxLimits[axis]);
-		}
-		if (hasSpring) {
-			for (int axis = 0; axis < 3; ++axis) {
-				settings.mLimitsSpringSettings[axis] = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
-			}
-		}
-		Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-		world->mPhysics.AddConstraint(constraint);
-		ConstraintEntry entry;
-		entry.mConstraint = constraint;
-		entry.mBody1 = id1.GetIndexAndSequenceNumber();
-		entry.mBody2 = id2.GetIndexAndSequenceNumber();
-		world->mConstraints.push_back(entry);
-		return static_cast<int32_t>(world->mConstraints.size());
+	ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+	if (!bodies.Valid()) return -1;
+	SixDOFConstraintSettings settings;
+	settings.mSpace = EConstraintSpace::WorldSpace;
+	settings.mSwingType = ESwingType::Pyramid;
+	settings.mPosition1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+	settings.mPosition2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+	settings.mAxisX1 = x;
+	settings.mAxisY1 = y;
+	settings.mAxisX2 = x2;
+	settings.mAxisY2 = y2;
+	for (int axis = 0; axis < 6; ++axis) {
+		const SixDOFConstraintSettings::EAxis eAxis = static_cast<SixDOFConstraintSettings::EAxis>(axis);
+		if (inModes[axis] == 0) settings.MakeFixedAxis(eAxis);
+		else if (inModes[axis] == 1) settings.MakeFreeAxis(eAxis);
+		else settings.SetLimitedAxis(eAxis, inMinLimits[axis], inMaxLimits[axis]);
 	}
+	if (hasSpring) {
+		for (int axis = 0; axis < 3; ++axis) {
+			settings.mLimitsSpringSettings[axis] = SpringSettings(ESpringMode::FrequencyAndDamping, inSpringFrequency, inSpringDamping);
+		}
+	}
+	Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+	world->mPhysics.AddConstraint(constraint);
+	ConstraintEntry entry;
+	entry.mConstraint = constraint;
+	entry.mBody1 = bodies.GetId1();
+	entry.mBody2 = bodies.GetId2();
+	world->mConstraints.push_back(entry);
+	return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_remove_constraint(void *inWorld, int32_t inConstraintId) {
@@ -1177,33 +1169,20 @@ GJ_EXPORT int32_t gj_world_add_point_constraint(void *inWorld, int32_t inBody1, 
         set_error("point constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        PointConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    PointConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_hinge_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxis) {
@@ -1232,37 +1211,24 @@ GJ_EXPORT int32_t gj_world_add_hinge_constraint(void *inWorld, int32_t inBody1, 
         set_error("hinge constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        HingeConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        settings.mHingeAxis1 = axis;
-        settings.mHingeAxis2 = axis;
-        settings.mNormalAxis1 = normal;
-        settings.mNormalAxis2 = normal;
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    HingeConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    settings.mHingeAxis1 = axis;
+    settings.mHingeAxis2 = axis;
+    settings.mNormalAxis1 = normal;
+    settings.mNormalAxis2 = normal;
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_slider_constraint(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxis) {
@@ -1291,38 +1257,25 @@ GJ_EXPORT int32_t gj_world_add_slider_constraint(void *inWorld, int32_t inBody1,
         set_error("slider constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        SliderConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mAutoDetectPoint = false;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        settings.mSliderAxis1 = axis;
-        settings.mSliderAxis2 = axis;
-        settings.mNormalAxis1 = normal;
-        settings.mNormalAxis2 = normal;
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    SliderConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mAutoDetectPoint = false;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    settings.mSliderAxis1 = axis;
+    settings.mSliderAxis2 = axis;
+    settings.mNormalAxis1 = normal;
+    settings.mNormalAxis2 = normal;
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_hinge_constraint_limited(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxis, float inMinAngle, float inMaxAngle) {
@@ -1355,39 +1308,26 @@ GJ_EXPORT int32_t gj_world_add_hinge_constraint_limited(void *inWorld, int32_t i
         set_error("hinge constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        HingeConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        settings.mHingeAxis1 = axis;
-        settings.mHingeAxis2 = axis;
-        settings.mNormalAxis1 = normal;
-        settings.mNormalAxis2 = normal;
-        settings.mLimitsMin = inMinAngle;
-        settings.mLimitsMax = inMaxAngle;
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    HingeConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    settings.mHingeAxis1 = axis;
+    settings.mHingeAxis2 = axis;
+    settings.mNormalAxis1 = normal;
+    settings.mNormalAxis2 = normal;
+    settings.mLimitsMin = inMinAngle;
+    settings.mLimitsMax = inMaxAngle;
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT int32_t gj_world_add_slider_constraint_limited(void *inWorld, int32_t inBody1, int32_t inBody2, const float *inPoint1, const float *inPoint2, const float *inAxis, float inMinLimit, float inMaxLimit) {
@@ -1420,40 +1360,27 @@ GJ_EXPORT int32_t gj_world_add_slider_constraint_limited(void *inWorld, int32_t 
         set_error("slider constraint requires two different bodies");
         return -1;
     }
-    const BodyLockInterface &lock_interface = world->mPhysics.GetBodyLockInterface();
-    BodyID id1(static_cast<uint32>(inBody1));
-    BodyID id2(static_cast<uint32>(inBody2));
-    {
-        BodyLockWrite lock1(lock_interface, id1);
-        if (!lock1.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody1);
-            return -1;
-        }
-        BodyLockWrite lock2(lock_interface, id2);
-        if (!lock2.Succeeded()) {
-            set_error("constraint body %d does not exist", inBody2);
-            return -1;
-        }
-        SliderConstraintSettings settings;
-        settings.mSpace = EConstraintSpace::WorldSpace;
-        settings.mAutoDetectPoint = false;
-        settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
-        settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
-        settings.mSliderAxis1 = axis;
-        settings.mSliderAxis2 = axis;
-        settings.mNormalAxis1 = normal;
-        settings.mNormalAxis2 = normal;
-        settings.mLimitsMin = inMinLimit;
-        settings.mLimitsMax = inMaxLimit;
-        Ref<Constraint> constraint = settings.Create(lock1.GetBody(), lock2.GetBody());
-        world->mPhysics.AddConstraint(constraint);
-        ConstraintEntry entry;
-        entry.mConstraint = constraint;
-        entry.mBody1 = id1.GetIndexAndSequenceNumber();
-        entry.mBody2 = id2.GetIndexAndSequenceNumber();
-        world->mConstraints.push_back(entry);
-        return static_cast<int32_t>(world->mConstraints.size());
-    }
+    ConstraintBodyLock bodies(world->mPhysics.GetBodyLockInterface(), inBody1, inBody2);
+    if (!bodies.Valid()) return -1;
+    SliderConstraintSettings settings;
+    settings.mSpace = EConstraintSpace::WorldSpace;
+    settings.mAutoDetectPoint = false;
+    settings.mPoint1 = RVec3(inPoint1[0], inPoint1[1], inPoint1[2]);
+    settings.mPoint2 = RVec3(inPoint2[0], inPoint2[1], inPoint2[2]);
+    settings.mSliderAxis1 = axis;
+    settings.mSliderAxis2 = axis;
+    settings.mNormalAxis1 = normal;
+    settings.mNormalAxis2 = normal;
+    settings.mLimitsMin = inMinLimit;
+    settings.mLimitsMax = inMaxLimit;
+    Ref<Constraint> constraint = settings.Create(bodies.GetBody1(), bodies.GetBody2());
+    world->mPhysics.AddConstraint(constraint);
+    ConstraintEntry entry;
+    entry.mConstraint = constraint;
+    entry.mBody1 = bodies.GetId1();
+    entry.mBody2 = bodies.GetId2();
+    world->mConstraints.push_back(entry);
+    return static_cast<int32_t>(world->mConstraints.size());
 }
 
 GJ_EXPORT uint32_t gj_world_constraint_count(void *inWorld) {

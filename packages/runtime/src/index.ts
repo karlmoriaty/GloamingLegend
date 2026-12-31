@@ -134,6 +134,25 @@ export interface ExperiencePhysics {
   moveKinematic(nodeId: string, position: ScenePhysicsVec3, rotation?: ScenePhysicsQuat): boolean;
   /** Removes an assembled physics body from the live world; returns false when inactive, unknown, or already removed. */
   removeBody(nodeId: string): boolean;
+  /** Adds a distance constraint between two live scene nodes; returns the constraint id, or null when inactive/unknown/same/removed. */
+  addDistanceConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    minDistance: number,
+    maxDistance: number,
+    spring?: { frequency: number; damping: number },
+  ): number | null;
+  /** Adds a point constraint between two live scene nodes; returns the constraint id, or null when inactive/unknown/same/removed. */
+  addPointConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+  ): number | null;
+  /** Removes a live constraint by id; returns false when inactive or unknown, throws on invalid ids. */
+  removeConstraint(constraintId: number): boolean;
 }
 
 export interface Experience {
@@ -2152,6 +2171,25 @@ export interface ScenePhysicsPlayback {
   moveKinematic(nodeId: string, position: ScenePhysicsVec3, rotation?: ScenePhysicsQuat): boolean;
   /** Removes an assembled physics body from the live world; returns false when disposed, unknown, or already removed. */
   removeBody(nodeId: string): boolean;
+  /** Adds a distance constraint between two live scene nodes; returns the constraint id, or null when disposed/unknown/same/removed. */
+  addDistanceConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+    minDistance: number,
+    maxDistance: number,
+    spring?: { frequency: number; damping: number },
+  ): number | null;
+  /** Adds a point constraint between two live scene nodes; returns the constraint id, or null when disposed/unknown/same/removed. */
+  addPointConstraint(
+    nodeA: string,
+    nodeB: string,
+    worldPointA: ScenePhysicsVec3,
+    worldPointB: ScenePhysicsVec3,
+  ): number | null;
+  /** Removes a live constraint by id; returns false when disposed or unknown, throws on invalid ids. */
+  removeConstraint(constraintId: number): boolean;
   dispose(): void;
 }
 
@@ -2234,6 +2272,12 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
     const body = world.bodies[index];
     if (!body || body.motion !== "kinematic") return null;
     return index;
+  };
+  const constraintBodyPair = (nodeA: string, nodeB: string): [number, number] | null => {
+    const bodyA = bodyIndex(nodeA);
+    const bodyB = bodyIndex(nodeB);
+    if (bodyA === null || bodyB === null || bodyA === bodyB) return null;
+    return [bodyA, bodyB];
   };
 
   return {
@@ -2347,6 +2391,45 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
       session.applyCommand({ step: stepIndex, kind: "removeBody", body });
       removedBodies.add(body);
       return true;
+    },
+    addDistanceConstraint(nodeA, nodeB, worldPointA, worldPointB, minDistance, maxDistance, spring) {
+      if (disposed) return null;
+      const pair = constraintBodyPair(nodeA, nodeB);
+      if (pair === null) return null;
+      const base = {
+        step: stepIndex,
+        kind: "addDistanceConstraint" as const,
+        body: pair[0],
+        bodyB: pair[1],
+        value: worldPointA,
+        pointB: worldPointB,
+        minDistance,
+        maxDistance,
+      };
+      const constraintId = session.applyCommand(
+        spring === undefined
+          ? base
+          : { ...base, springFrequency: spring.frequency, springDamping: spring.damping },
+      );
+      return typeof constraintId === "number" ? constraintId : null;
+    },
+    addPointConstraint(nodeA, nodeB, worldPointA, worldPointB) {
+      if (disposed) return null;
+      const pair = constraintBodyPair(nodeA, nodeB);
+      if (pair === null) return null;
+      const constraintId = session.applyCommand({
+        step: stepIndex,
+        kind: "addPointConstraint",
+        body: pair[0],
+        bodyB: pair[1],
+        value: worldPointA,
+        pointB: worldPointB,
+      });
+      return typeof constraintId === "number" ? constraintId : null;
+    },
+    removeConstraint(constraintId) {
+      if (disposed) return false;
+      return session.removeConstraint(constraintId);
     },
     dispose() {
       if (disposed) return;
@@ -3835,6 +3918,23 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       removeBody(nodeId) {
         return physicsPlayback?.removeBody(nodeId) ?? false;
+      },
+      addDistanceConstraint(nodeA, nodeB, worldPointA, worldPointB, minDistance, maxDistance, spring) {
+        return physicsPlayback?.addDistanceConstraint(
+          nodeA,
+          nodeB,
+          worldPointA,
+          worldPointB,
+          minDistance,
+          maxDistance,
+          spring,
+        ) ?? null;
+      },
+      addPointConstraint(nodeA, nodeB, worldPointA, worldPointB) {
+        return physicsPlayback?.addPointConstraint(nodeA, nodeB, worldPointA, worldPointB) ?? null;
+      },
+      removeConstraint(constraintId) {
+        return physicsPlayback?.removeConstraint(constraintId) ?? false;
       },
     };
 

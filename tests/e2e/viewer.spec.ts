@@ -985,6 +985,82 @@ test("moves kinematic nodes and removes bodies through createExperience physics"
     removedVelocity: false,
   });
 });
+test("adds and removes physics constraints through createExperience physics", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&physics=1");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { physics?: { active?: boolean; bodyCount?: number } };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    return { active: physics?.active === true, bodyCount: physics?.bodyCount ?? -1 };
+  })).toEqual({ active: true, bodyCount: 2 });
+
+  const controls = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: {
+          addPointConstraint(
+            nodeA: string,
+            nodeB: string,
+            worldPointA: { x: number; y: number; z: number },
+            worldPointB: { x: number; y: number; z: number },
+          ): number | null;
+          addDistanceConstraint(
+            nodeA: string,
+            nodeB: string,
+            worldPointA: { x: number; y: number; z: number },
+            worldPointB: { x: number; y: number; z: number },
+            minDistance: number,
+            maxDistance: number,
+            spring?: { frequency: number; damping: number },
+          ): number | null;
+          removeConstraint(constraintId: number): boolean;
+        };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics) return null;
+    const anchor = { x: 0, y: 1.95, z: -2.4 };
+    const upper = { x: 0, y: 3, z: -2.4 };
+    const pointId = physics.addPointConstraint("floor", "sofa-01", anchor, anchor);
+    const distanceId = physics.addDistanceConstraint("floor", "sofa-01", upper, anchor, 0.5, 2.5, {
+      frequency: 3,
+      damping: 0.5,
+    });
+    let invalidDistance = "";
+    try {
+      physics.addDistanceConstraint("floor", "sofa-01", anchor, anchor, 2, 1);
+    } catch (error) {
+      invalidDistance = error instanceof Error ? error.message : String(error);
+    }
+    return {
+      unknownPoint: physics.addPointConstraint("missing", "sofa-01", anchor, anchor),
+      samePoint: physics.addPointConstraint("sofa-01", "sofa-01", anchor, anchor),
+      pointId,
+      distanceId,
+      invalidDistance,
+      removedPoint: pointId === null ? false : physics.removeConstraint(pointId),
+      removedPointAgain: pointId === null ? true : physics.removeConstraint(pointId),
+      removedDistance: distanceId === null ? false : physics.removeConstraint(distanceId),
+    };
+  });
+  expect(controls).not.toBeNull();
+  expect(controls!.unknownPoint).toBeNull();
+  expect(controls!.samePoint).toBeNull();
+  expect(controls!.pointId).toBeGreaterThan(0);
+  expect(controls!.distanceId).toBeGreaterThan(0);
+  expect(controls!.distanceId).not.toBe(controls!.pointId);
+  expect(controls!.invalidDistance).toMatch(/minDistance/);
+  expect(controls!.removedPoint).toBe(true);
+  expect(controls!.removedPointAgain).toBe(false);
+  expect(controls!.removedDistance).toBe(true);
+});
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
