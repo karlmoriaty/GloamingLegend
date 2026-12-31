@@ -753,6 +753,75 @@ describe("scene physics world assembly", () => {
     playback!.dispose();
     expect(playback!.advance(0.1)).toBe(0);
   });
+
+  it("drains trigger events with scene node ids from scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const sensor = physicsObject(
+      "sensor",
+      { motion: "static", shape: "box", params: [1, 0.25, 1], trigger: true },
+      [0, 1, 0],
+    );
+    const ball = physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.25] }, [0, 2.5, 0]);
+    root.add(sensor, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      for (let index = 0; index < 90; index += 1) playback!.advance(1 / 60);
+      const events = playback!.drainEvents();
+      expect(events.length).toBeGreaterThan(0);
+      expect(events.every((event) => event.kind === "trigger")).toBe(true);
+      expect(events.some((event) => event.type === "enter" && event.bodyA === "sensor" && event.bodyB === "ball")).toBe(
+        true,
+      );
+      expect(events.some((event) => event.type === "stay" && event.bodyA === "sensor" && event.bodyB === "ball")).toBe(
+        true,
+      );
+      expect(events.some((event) => event.type === "exit" && event.bodyA === "sensor" && event.bodyB === "ball")).toBe(
+        true,
+      );
+      expect(playback!.drainEvents()).toEqual([]);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.drainEvents()).toEqual([]);
+  });
+
+  it("drains contact events with scene node ids and manifold data", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const ball = physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }, [0, 2, 0]);
+    root.add(ground, ball);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      for (let index = 0; index < 120; index += 1) playback!.advance(1 / 60);
+      const events = playback!.drainEvents();
+      const contacts = events.filter((event) => event.kind === "contact");
+      expect(contacts.length).toBeGreaterThan(0);
+      expect(events.every((event) => event.kind === "contact")).toBe(true);
+      const enter = contacts.find((event) => event.type === "enter");
+      expect(enter).toBeDefined();
+      expect(enter).toMatchObject({ bodyA: "ground", bodyB: "ball" });
+      if (enter?.kind === "contact") {
+        expect(enter.normal.y).toBeCloseTo(1, 2);
+        expect(enter.point.y).toBeGreaterThan(-0.2);
+        expect(enter.point.y).toBeLessThan(0.2);
+        expect(Number.isFinite(enter.penetration)).toBe(true);
+      }
+      const solved = contacts.find((event) => event.type === "solved");
+      expect(solved).toBeDefined();
+      if (solved?.kind === "contact") {
+        expect(solved.linearImpulse.y).toBeGreaterThan(0);
+      }
+      expect(playback!.drainEvents()).toEqual([]);
+    } finally {
+      playback!.dispose();
+    }
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {

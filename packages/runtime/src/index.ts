@@ -111,6 +111,8 @@ export interface ExperiencePhysics {
   readonly stepIndex: number;
   start(): Promise<boolean>;
   stop(): void;
+  /** Returns and clears trigger/contact events emitted since the previous drain; body ids are scene node ids. */
+  drainEvents(): ScenePhysicsEvent[];
 }
 
 export interface Experience {
@@ -1637,6 +1639,28 @@ export interface ScenePhysicsQuat {
   w: number;
 }
 
+export interface ScenePhysicsTriggerEvent {
+  kind: "trigger";
+  step: number;
+  type: "enter" | "stay" | "exit";
+  bodyA: string;
+  bodyB: string;
+}
+
+export interface ScenePhysicsContactEvent {
+  kind: "contact";
+  step: number;
+  type: "enter" | "stay" | "exit" | "solved";
+  bodyA: string;
+  bodyB: string;
+  point: ScenePhysicsVec3;
+  normal: ScenePhysicsVec3;
+  penetration: number;
+  linearImpulse: ScenePhysicsVec3;
+}
+
+export type ScenePhysicsEvent = ScenePhysicsTriggerEvent | ScenePhysicsContactEvent;
+
 export interface ScenePhysicsAssemblyBody {
   nodeId: string;
   shape: ScenePhysicsShape;
@@ -2078,6 +2102,8 @@ export interface ScenePhysicsPlayback {
   readonly stepIndex: number;
   /** Advances up to 6 fixed steps (clamped by 0.25s) and writes non-static body transforms back to scene nodes. */
   advance(deltaSeconds: number): number;
+  /** Returns and clears trigger/contact events emitted since the previous drain; body ids are scene node ids. */
+  drainEvents(): ScenePhysicsEvent[];
   dispose(): void;
 }
 
@@ -2116,6 +2142,7 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
   let accumulator = 0;
   let stepIndex = 0;
   let disposed = false;
+  const pendingEvents: ScenePhysicsEvent[] = [];
 
   const applyStates = (states: WasmBodyState[]) => {
     for (let index = 0; index < nodes.length; index += 1) {
@@ -2152,6 +2179,28 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
         try {
           const result = session.step();
           stepIndex = result.step + 1;
+          for (const event of result.triggerEvents) {
+            const bodyA = world.bodies[event.bodyA]?.nodeId;
+            const bodyB = world.bodies[event.bodyB]?.nodeId;
+            if (!bodyA || !bodyB) continue;
+            pendingEvents.push({ kind: "trigger", step: result.step, type: event.type, bodyA, bodyB });
+          }
+          for (const event of result.contactEvents) {
+            const bodyA = world.bodies[event.bodyA]?.nodeId;
+            const bodyB = world.bodies[event.bodyB]?.nodeId;
+            if (!bodyA || !bodyB) continue;
+            pendingEvents.push({
+              kind: "contact",
+              step: result.step,
+              type: event.type,
+              bodyA,
+              bodyB,
+              point: { ...event.point },
+              normal: { ...event.normal },
+              penetration: event.penetration,
+              linearImpulse: { ...event.linearImpulse },
+            });
+          }
           applyStates(result.bodies);
         } catch {
           break;
@@ -2162,9 +2211,13 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
       if (stepped === MAX_PLAYBACK_STEPS_PER_ADVANCE) accumulator = 0;
       return stepped;
     },
+    drainEvents() {
+      return pendingEvents.splice(0, pendingEvents.length);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      pendingEvents.length = 0;
       session.dispose();
     },
   };
@@ -3622,6 +3675,9 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       start: startPhysics,
       stop: stopPhysics,
+      drainEvents() {
+        return physicsPlayback?.drainEvents() ?? [];
+      },
     };
 
     let lastTime = 0;
