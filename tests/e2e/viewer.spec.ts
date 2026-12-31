@@ -885,6 +885,50 @@ test("casts rays and sets velocities through createExperience physics", async ({
     host.__gloamingExperience?.setPlayMode(false);
   });
 });
+test("sets angular controls and gravity through createExperience physics", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&physics=1");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { physics?: { active?: boolean; bodyCount?: number } };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    return { active: physics?.active === true, bodyCount: physics?.bodyCount ?? -1 };
+  })).toEqual({ active: true, bodyCount: 2 });
+
+  const controls = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: {
+          setAngularVelocity(nodeId: string, angularVelocity: { x: number; y: number; z: number }): boolean;
+          applyTorque(nodeId: string, torque: { x: number; y: number; z: number }): boolean;
+          setGravity(gravity: { x: number; y: number; z: number }): boolean;
+        };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics) return null;
+    return {
+      unknownAngular: physics.setAngularVelocity("missing", { x: 0, y: 1, z: 0 }),
+      staticTorque: physics.applyTorque("floor", { x: 1, y: 0, z: 0 }),
+      appliedAngular: physics.setAngularVelocity("sofa-01", { x: 0, y: 1.5, z: 0 }),
+      appliedTorque: physics.applyTorque("sofa-01", { x: 100, y: 0, z: 0 }),
+      gravity: physics.setGravity({ x: 0, y: -9.81, z: 0 }),
+    };
+  });
+  expect(controls).toEqual({
+    unknownAngular: false,
+    staticTorque: false,
+    appliedAngular: true,
+    appliedTorque: true,
+    gravity: true,
+  });
+});
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {

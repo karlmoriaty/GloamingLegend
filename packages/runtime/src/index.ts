@@ -124,6 +124,12 @@ export interface ExperiencePhysics {
   applyImpulse(nodeId: string, impulse: ScenePhysicsVec3): boolean;
   /** Sets linear velocity on a dynamic physics node; returns false when inactive, unknown, or not dynamic. */
   setVelocity(nodeId: string, velocity: ScenePhysicsVec3): boolean;
+  /** Sets angular velocity on a dynamic physics node; returns false when inactive, unknown, or not dynamic. */
+  setAngularVelocity(nodeId: string, angularVelocity: ScenePhysicsVec3): boolean;
+  /** Applies torque to a dynamic physics node; returns false when inactive, unknown, or not dynamic. */
+  applyTorque(nodeId: string, torque: ScenePhysicsVec3): boolean;
+  /** Sets world gravity; returns false when inactive or disposed. */
+  setGravity(gravity: ScenePhysicsVec3): boolean;
 }
 
 export interface Experience {
@@ -2132,6 +2138,12 @@ export interface ScenePhysicsPlayback {
   applyImpulse(nodeId: string, impulse: ScenePhysicsVec3): boolean;
   /** Sets linear velocity on a dynamic physics node; returns false when disposed, unknown, or not dynamic. */
   setVelocity(nodeId: string, velocity: ScenePhysicsVec3): boolean;
+  /** Sets angular velocity on a dynamic physics node; returns false when disposed, unknown, or not dynamic. */
+  setAngularVelocity(nodeId: string, angularVelocity: ScenePhysicsVec3): boolean;
+  /** Applies torque to a dynamic physics node; returns false when disposed, unknown, or not dynamic. */
+  applyTorque(nodeId: string, torque: ScenePhysicsVec3): boolean;
+  /** Sets world gravity; returns false when disposed. */
+  setGravity(gravity: ScenePhysicsVec3): boolean;
   dispose(): void;
 }
 
@@ -2271,6 +2283,25 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
       const body = dynamicBodyIndex(nodeId);
       if (body === null) return false;
       session.applyCommand({ step: stepIndex, kind: "setVelocity", body, value: velocity });
+      return true;
+    },
+    setAngularVelocity(nodeId, angularVelocity) {
+      if (disposed) return false;
+      const body = dynamicBodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand({ step: stepIndex, kind: "setAngularVelocity", body, value: angularVelocity });
+      return true;
+    },
+    applyTorque(nodeId, torque) {
+      if (disposed) return false;
+      const body = dynamicBodyIndex(nodeId);
+      if (body === null) return false;
+      session.applyCommand({ step: stepIndex, kind: "applyTorque", body, value: torque });
+      return true;
+    },
+    setGravity(gravity) {
+      if (disposed) return false;
+      session.applyCommand({ step: stepIndex, kind: "setGravity", value: gravity });
       return true;
     },
     dispose() {
@@ -3745,6 +3776,15 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       setVelocity(nodeId, velocity) {
         return physicsPlayback?.setVelocity(nodeId, velocity) ?? false;
+      },
+      setAngularVelocity(nodeId, angularVelocity) {
+        return physicsPlayback?.setAngularVelocity(nodeId, angularVelocity) ?? false;
+      },
+      applyTorque(nodeId, torque) {
+        return physicsPlayback?.applyTorque(nodeId, torque) ?? false;
+      },
+      setGravity(gravity) {
+        return physicsPlayback?.setGravity(gravity) ?? false;
       },
     };
 
