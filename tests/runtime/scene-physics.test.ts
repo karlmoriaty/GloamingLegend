@@ -522,6 +522,89 @@ describe("scene physics world assembly", () => {
     }
   });
 
+  it("assembles static box bodies from _col_* collision proxies", () => {
+    const root = new THREE.Group();
+    const convex = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.5));
+    convex.name = "crate_col_convex";
+    convex.position.set(3, 0.5, -1);
+    const trimesh = new THREE.Group();
+    trimesh.name = "chunk_0";
+    trimesh.userData = { collision_type: "trimesh", collision_source: "chunk_0" };
+    trimesh.position.set(5, 0, 0);
+    const chunkMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2));
+    chunkMesh.position.set(1, 0.5, 0);
+    trimesh.add(chunkMesh);
+    root.add(convex, trimesh);
+
+    const world = buildScenePhysicsWorld(root);
+    expect(world.bodyIndexByNodeId).toEqual({ crate_col_convex: 0, chunk_0: 1 });
+    expect(world.bodies).toEqual([
+      {
+        nodeId: "crate_col_convex",
+        shape: "box",
+        motion: "static",
+        params: [1, 0.5, 0.25],
+        position: { x: 3, y: 0.5, z: -1 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        friction: 0.5,
+        restitution: 0,
+        linearDamping: 0.05,
+        angularDamping: 0.05,
+        collisionLayer: 0,
+        trigger: false,
+      },
+      {
+        nodeId: "chunk_0",
+        shape: "box",
+        motion: "static",
+        params: [1, 0.5, 1],
+        position: { x: 6, y: 0.5, z: 0 },
+        rotation: { x: 0, y: 0, z: 0, w: 1 },
+        friction: 0.5,
+        restitution: 0,
+        linearDamping: 0.05,
+        angularDamping: 0.05,
+        collisionLayer: 0,
+        trigger: false,
+      },
+    ]);
+  });
+
+  it("lets explicit physicsBody metadata override a _col_* proxy name", () => {
+    const root = new THREE.Group();
+    const sofa = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4));
+    sofa.name = "sofa_col_convex";
+    sofa.position.set(1, 2, 0);
+    sofa.userData = {
+      gloamingLegend: {
+        id: "sofa",
+        physicsBody: { motion: "dynamic", friction: 0.2, shape: "box", params: [0.5, 0.25, 0.5] },
+      },
+    };
+    root.add(sofa);
+
+    const world = buildScenePhysicsWorld(root);
+    expect(world.bodies).toHaveLength(1);
+    expect(world.bodies[0]).toMatchObject({
+      nodeId: "sofa",
+      shape: "box",
+      motion: "dynamic",
+      params: [0.5, 0.25, 0.5],
+      friction: 0.2,
+      position: { x: 1, y: 2, z: 0 },
+    });
+  });
+
+  it("skips degenerate or geometry-less collision proxies", () => {
+    const root = new THREE.Group();
+    const empty = new THREE.Group();
+    empty.name = "empty_col_convex";
+    const flat = new THREE.Mesh(new THREE.PlaneGeometry(4, 4));
+    flat.name = "flat_col_trimesh";
+    root.add(empty, flat);
+    expect(buildScenePhysicsWorld(root).bodies).toEqual([]);
+  });
+
   it("assembles a definition accepted by createPhysicsSession", async () => {
     const root = new THREE.Group();
     root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60, joints: [] } } };
@@ -539,6 +622,28 @@ describe("scene physics world assembly", () => {
       }
       expect(y).toBeLessThan(1.8);
       expect(y).toBeGreaterThan(0.5);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("drives a WASM session with a _col_* proxy floor", async () => {
+    const root = new THREE.Group();
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.2, 10));
+    floor.name = "floor_col_trimesh";
+    floor.position.set(0, -0.1, 0);
+    root.add(floor, physicsObject("ball", { motion: "dynamic", shape: "sphere", params: [0.5] }, [0, 2, 0]));
+    const world = buildScenePhysicsWorld(root);
+    expect(world.bodies).toHaveLength(2);
+    expect(world.bodies[0]).toMatchObject({ nodeId: "floor_col_trimesh", shape: "box", motion: "static" });
+    const session = await createPhysicsSession(world);
+    try {
+      let y = 2;
+      for (let step = 0; step < 120; step += 1) {
+        y = session.step().bodies[1]!.position.y;
+      }
+      expect(y).toBeGreaterThan(0.4);
+      expect(y).toBeLessThan(0.65);
     } finally {
       session.dispose();
     }
