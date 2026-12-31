@@ -98,6 +98,16 @@ public sealed class ReplayTests
     [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}],\"commands\":[{\"step\":10,\"kind\":\"setVelocity\",\"body\":0,\"value\":{\"x\":1,\"y\":0,\"z\":0}}]}")]
     [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}],\"commands\":[{\"step\":0,\"kind\":\"explode\",\"body\":0,\"value\":{\"x\":1,\"y\":0,\"z\":0}}]}")]
     [InlineData("{\"version\":2,\"steps\":10,\"bodies\":[{\"shape\":\"sphere\",\"motion\":\"dynamic\",\"params\":[0.5],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"convex\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":1,\"z\":0},\"points\":[0,0,0,1,0,0,0,1,0]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"convex\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":1,\"z\":0},\"points\":[0,0,0,1,0,0,0,1,0,0,0]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"convex\",\"motion\":\"dynamic\",\"params\":[1],\"position\":{\"x\":0,\"y\":1,\"z\":0},\"points\":[0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"convex\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":1,\"z\":0}}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"dynamic\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1,1,0,1,1,0,-1],\"indices\":[0,1,2]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"static\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1],\"indices\":[0,1,2]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"static\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1,1,0,1,1,0,-1],\"indices\":[0,1,4]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"static\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1,1,0,1,1,0,-1],\"indices\":[0,1,1]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"static\",\"params\":[],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1,1,0,1,1,0,-1],\"indices\":[0,1]}]}")]
+    [InlineData("{\"version\":1,\"steps\":10,\"bodies\":[{\"shape\":\"trimesh\",\"motion\":\"static\",\"params\":[1],\"position\":{\"x\":0,\"y\":0,\"z\":0},\"vertices\":[-1,0,-1,-1,0,1,1,0,1,1,0,-1],\"indices\":[0,1,2]}]}")]
     public void MalformedReplaysAreRejectedWithPHY2002(string json)
     {
         var error = Assert.Throws<PhysicsException>(() => ReplayJson.Parse(json));
@@ -323,5 +333,45 @@ public sealed class ReplayTests
             .Replace("addSliderConstraint", "addHingeConstraint", StringComparison.Ordinal)
             .Replace("\"limitMin\": 0, \"limitMax\": 0.5", "\"limitMin\": -0.2, \"limitMax\": 4", StringComparison.Ordinal);
         Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(hingeOverPi)).Code);
+    }
+
+    [Fact]
+    public void ConvexHullAndTrimeshReplaysRoundTripAndRunDeterministically()
+    {
+        const string shapes = """
+        {
+          "version": 1, "fixedDeltaSeconds": 0.016666668, "steps": 180,
+          "gravity": { "x": 0, "y": -9.81, "z": 0 },
+          "bodies": [
+            { "shape": "trimesh", "motion": "static", "params": [], "position": { "x": 0, "y": 0, "z": 0 }, "friction": 0.8,
+              "vertices": [-5,0,-5, -5,0,5, 5,0,5, 5,0,-5], "indices": [0,1,2, 0,2,3] },
+            { "shape": "convex", "motion": "dynamic", "params": [], "position": { "x": 0, "y": 2, "z": 0 }, "friction": 0.8,
+              "points": [0.5,0,0, -0.5,0,0, 0,0.5,0, 0,-0.5,0, 0,0,0.5, 0,0,-0.5] }
+          ]
+        }
+        """;
+        var definition = ReplayJson.Parse(shapes);
+        Assert.Equal(PhysicsShapeKind.Trimesh, definition.Bodies[0].Shape);
+        Assert.Equal(PhysicsShapeKind.ConvexHull, definition.Bodies[1].Shape);
+        var canonical = ReplayJson.Write(definition);
+        Assert.Contains("\"shape\":\"convex\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"points\":[0.5,0,0", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"shape\":\"trimesh\"", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"vertices\":[-5,0,-5", canonical, StringComparison.Ordinal);
+        Assert.Contains("\"indices\":[0,1,2,0,2,3]", canonical, StringComparison.Ordinal);
+        Assert.Equal(canonical, ReplayJson.Write(ReplayJson.Parse(canonical)));
+        var result = ReplayRunner.RunVerified(definition);
+        Assert.True(result.Deterministic);
+        var hull = result.FinalBodies[1].Position;
+        Assert.InRange(hull.Y, 0.2f, 0.4f);
+        Assert.InRange(hull.X, -0.5f, 0.5f);
+        Assert.InRange(hull.Z, -0.5f, 0.5f);
+        Assert.Contains(result.ContactEvents, item => item.Kind == PhysicsContactEventKind.Solved && item.BodyA == 0 && item.BodyB == 1);
+
+        var tooMany = shapes.Replace(
+            "\"points\": [0.5,0,0, -0.5,0,0, 0,0.5,0, 0,-0.5,0, 0,0,0.5, 0,0,-0.5]",
+            "\"points\": [" + string.Join(",", Enumerable.Repeat("0,0,0", 257)) + "]",
+            StringComparison.Ordinal);
+        Assert.Equal("PHY2002", Assert.Throws<PhysicsException>(() => ReplayJson.Parse(tooMany)).Code);
     }
 }
