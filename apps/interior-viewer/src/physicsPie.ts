@@ -1,8 +1,9 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Self-contained Physics PIE overlay for the interior viewer: a small deterministic pile of boxes and spheres is
- * simulated in real time by the Jolt WebAssembly build and rendered as ordinary three.js meshes in the live scene.
+ * Self-contained Physics PIE overlay for the interior viewer. When the loaded scene exposes GLB physics metadata
+ * (`physics` / `physicsBody` extras), the PIE runs that scene's colliders and moves its actual nodes in real time;
+ * otherwise it falls back to a deterministic pile of boxes and spheres simulated by the Jolt WebAssembly build.
  */
 import {
   BoxGeometry,
@@ -15,14 +16,21 @@ import {
   LineSegments,
   Mesh,
   MeshStandardMaterial,
+  Quaternion,
   SphereGeometry,
+  Vector3,
   WireframeGeometry,
+  buildScenePhysicsWorld,
+  type Object3D,
   type Scene,
+  type ScenePhysicsWorldDefinition,
 } from "@gloaminglegend/runtime";
 import {
   createPhysicsSession,
   type WasmBodyState,
+  type WasmPhysicsWorldDefinition,
   type WasmReplayBody,
+  type WasmReplayCommand,
   type WasmPhysicsSession,
 } from "@gloaminglegend/runtime/physics-wasm";
 
@@ -30,9 +38,14 @@ const FIXED_DELTA = 1 / 60;
 const GRAVITY_Y = -9.81;
 const MAX_STEPS_PER_FRAME = 6;
 const ROOT_NAME = "gloaming-pie-root";
+const WIRE_COLOR = 0x7ee8ff;
+const WIRE_OPACITY = 0.85;
+
+export type PhysicsPieMode = "demo" | "scene";
 
 export interface PhysicsPieSnapshot {
   active: boolean;
+  mode: PhysicsPieMode;
   bodyCount: number;
   stepIndex: number;
   elapsedSeconds: number;
@@ -168,94 +181,65 @@ function applyState(mesh: Mesh, state: WasmBodyState): void {
   mesh.visible = !state.removed;
 }
 
-/**
- * Builds the live Jolt WASM session plus matching three.js meshes, starts a fixed-step requestAnimationFrame loop
- * and returns a handle. `dispose()` stops stepping, removes/disposes meshes and destroys the WASM world.
- */
-export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> {
-  const items = createLayout();
-  const session: WasmPhysicsSession = await createPhysicsSession({
-    fixedDeltaSeconds: FIXED_DELTA,
-    gravity: { x: 0, y: GRAVITY_Y, z: 0 },
-    solver: { velocitySteps: 12 },
-    bodies: items.map((item) => item.body),
-  });
+function disposeRenderable(object: Object3D): void {
+  if (object instanceof Mesh || object instanceof Line) {
+    object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) material.dispose();
+  }
+}
+
+function applySceneBodyState(
+  object: Object3D,
+  state: WasmBodyState,
+  worldPosition: Vector3,
+  worldQuaternion: Quaternion,
+  parentQuaternion: Quaternion,
+): void {
+  worldPosition.set(state.position.x, state.position.y, state.position.z);
+  worldQuaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
+  const parent = object.parent;
+  if (!parent) {
+    object.position.copy(worldPosition);
+    object.quaternion.copy(worldQuaternion);
+    return;
+  }
+  parent.updateWorldMatrix(true, false);
+  parent.getWorldQuaternion(parentQuaternion);
+  object.position.copy(parent.worldToLocal(worldPosition));
+  object.quaternion.copy(parentQuaternion.invert().multiply(worldQuaternion));
+}
+
+interface PieCoreOptions {
+  scene: Scene;
+  mode: PhysicsPieMode;
+  bodyCount: number;
+  fixedDeltaSeconds: number;
+  gravity: { x: number; y: number; z: number };
+  definition: WasmPhysicsWorldDefinition;
+  initialCommands: WasmReplayCommand[];
+  burstBodyIndices: number[];
+  wireSegments: LineSegments[];
+  applyStates(states: WasmBodyState[]): void;
+  pendulumSwing?(states: WasmBodyState[]): number;
+  disposeOwned(): void;
+}
+
+async function createPieCore(options: PieCoreOptions): Promise<PhysicsPieHandle> {
+  const session: WasmPhysicsSession = await createPhysicsSession(options.definition);
+  try {
+    for (const command of options.initialCommands) {
+      session.applyCommand({ ...command, step: 0 });
+    }
+  } catch (issue) {
+    session.dispose();
+    throw issue;
+  }
+  const initialStates = session.bodies();
+  options.applyStates(initialStates);
 
   const group = new Group();
   group.name = ROOT_NAME;
-  const meshes: Array<Mesh | null> = [];
-  const wireSegments: LineSegments[] = [];
-  const wireMaterial = new LineBasicMaterial({ color: 0x7ee8ff, transparent: true, opacity: 0.85, depthTest: false });
-  const initialStates = session.bodies();
-  items.forEach((item, index) => {
-    if (item.kind === "ground") {
-      meshes.push(null);
-      return;
-    }
-    let geometry: BoxGeometry | SphereGeometry;
-    if (item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod") {
-      geometry = new BoxGeometry(item.body.params[0]! * 2, item.body.params[1]! * 2, item.body.params[2]! * 2);
-    } else {
-      geometry = new SphereGeometry(item.body.params[0]!, 16, 12);
-    }
-    const material = new MeshStandardMaterial(
-      item.kind === "trigger"
-        ? {
-            color: item.color,
-            emissive: item.color,
-            emissiveIntensity: 0.45,
-            roughness: 0.4,
-            metalness: 0,
-            transparent: true,
-            opacity: 0.18,
-            depthWrite: false,
-          }
-        : {
-            color: item.color,
-            roughness: item.kind === "box" || item.kind === "rod" ? 0.48 : 0.36,
-            metalness: item.kind === "box" || item.kind === "rod" || item.kind === "anchor" ? 0.22 : 0.05,
-            emissive: item.kind === "rod" ? item.color : 0x000000,
-            emissiveIntensity: item.kind === "rod" ? 0.25 : 0,
-          },
-    );
-    const mesh = new Mesh(geometry, material);
-    mesh.name =
-      item.kind === "trigger"
-        ? "pie-trigger-zone"
-        : item.kind === "anchor"
-          ? "pie-hinge-anchor"
-          : item.kind === "rod"
-            ? "pie-hinge-rod"
-            : `pie-body-${index}`;
-    const state = initialStates[index];
-    if (state) applyState(mesh, state);
-    const isBox = item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod";
-    const wire = new LineSegments(isBox ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry), wireMaterial);
-    wire.name = `pie-wire-${index}`;
-    wire.visible = false;
-    wire.renderOrder = 3;
-    mesh.add(wire);
-    wireSegments.push(wire);
-    group.add(mesh);
-    meshes.push(mesh);
-  });
-  scene.add(group);
-
-  const PENDULUM_PIVOT = { x: 2.25, y: 5.12, z: 0 };
-  const ROD_INDEX = items.length - 1;
-  const ANCHOR_INDEX = ROD_INDEX - 1;
-  session.applyCommand({
-    step: 0,
-    kind: "addHingeConstraint",
-    body: ANCHOR_INDEX,
-    bodyB: ROD_INDEX,
-    value: PENDULUM_PIVOT,
-    pointB: PENDULUM_PIVOT,
-    axis: { x: 0, y: 0, z: 1 },
-    limitMin: -1.2,
-    limitMax: 1.2,
-  });
-  session.applyCommand({ step: 0, kind: "setVelocity", body: ROD_INDEX, value: { x: 1.8, y: 0, z: 0 } });
 
   const markerGeometry = new SphereGeometry(0.035, 8, 6);
   const markerMaterial = new MeshStandardMaterial({
@@ -298,6 +282,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
     markerLife.push(0);
   }
   let nextMarker = 0;
+  options.scene.add(group);
 
   let latest: WasmBodyState[] = initialStates;
   let stepIndex = 0;
@@ -318,19 +303,11 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let last = performance.now();
   let raf: number | null = null;
 
-  const applyBodies = (states: WasmBodyState[]) => {
-    for (let index = 1; index < meshes.length; index += 1) {
-      const mesh = meshes[index];
-      const state = states[index];
-      if (mesh && state) applyState(mesh, state);
-    }
-  };
-
   const performStep = () => {
     const result = session.step();
     latest = result.bodies;
     stepIndex = result.step + 1;
-    elapsedSeconds = stepIndex * FIXED_DELTA;
+    elapsedSeconds = stepIndex * options.fixedDeltaSeconds;
     for (const event of result.contactEvents) {
       contactEventCount += 1;
       if (event.type === "solved") {
@@ -379,10 +356,9 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       else if (event.type === "stay") triggerStayCount += 1;
       else if (event.type === "exit") triggerExitCount += 1;
     }
-    applyBodies(latest);
-    const rodState = latest[ROD_INDEX];
-    if (rodState) {
-      const swing = Math.abs(rodState.position.x - PENDULUM_PIVOT.x);
+    options.applyStates(latest);
+    if (options.pendulumSwing) {
+      const swing = options.pendulumSwing(latest);
       if (Number.isFinite(swing)) maxPendulumSwing = Math.max(maxPendulumSwing, swing);
     }
   };
@@ -405,13 +381,13 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       }
       accumulator += delta;
       let stepped = 0;
-      while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
+      while (accumulator >= options.fixedDeltaSeconds && stepped < MAX_STEPS_PER_FRAME) {
         try {
           performStep();
         } catch {
           break;
         }
-        accumulator -= FIXED_DELTA;
+        accumulator -= options.fixedDeltaSeconds;
         stepped += 1;
       }
       if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
@@ -425,7 +401,8 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       const activeContactMarkers = contactMarkers.reduce((count, marker) => count + (marker.visible ? 1 : 0), 0);
       return {
         active: !disposed,
-        bodyCount: items.length,
+        mode: options.mode,
+        bodyCount: options.bodyCount,
         stepIndex,
         elapsedSeconds,
         zeroGravity,
@@ -442,13 +419,12 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         constraintCount: session.constraintCount,
         maxPendulumSwing,
         wireframe,
-        wireframeBodyCount: wireSegments.reduce((count, wire) => count + (wire.visible ? 1 : 0), 0),
+        wireframeBodyCount: options.wireSegments.reduce((count, wire) => count + (wire.visible ? 1 : 0), 0),
       };
     },
     burst() {
       if (disposed) return;
-      for (let index = 1; index < items.length; index += 1) {
-        if (items[index]!.body.motion !== "dynamic") continue;
+      for (const index of options.burstBodyIndices) {
         const angle = index * 2.399963;
         const horizontal = 2.2 + (index % 4) * 0.5;
         const upward = 3.3 + (index % 5) * 0.42;
@@ -466,7 +442,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       session.applyCommand({
         step: 0,
         kind: "setGravity",
-        value: { x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 },
+        value: zeroGravity ? { x: 0, y: 0, z: 0 } : { ...options.gravity },
       });
     },
     setPaused(enabled: boolean) {
@@ -477,7 +453,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
     setWireframe(enabled: boolean) {
       if (disposed) return;
       wireframe = enabled === true;
-      for (const wire of wireSegments) wire.visible = wireframe;
+      for (const wire of options.wireSegments) wire.visible = wireframe;
     },
     stepOnce() {
       if (disposed) return;
@@ -489,15 +465,205 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       disposed = true;
       if (raf !== null) window.cancelAnimationFrame(raf);
       raf = null;
-      scene.remove(group);
-      group.traverse((object) => {
-        if (object instanceof Mesh || object instanceof Line) {
-          object.geometry.dispose();
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials) material.dispose();
-        }
-      });
+      options.scene.remove(group);
+      group.traverse(disposeRenderable);
+      options.disposeOwned();
       session.dispose();
     },
   };
+}
+
+async function attachDemoPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> {
+  const items = createLayout();
+  const group = new Group();
+  group.name = "gloaming-pie-bodies";
+  const meshes: Array<Mesh | null> = [];
+  const wireSegments: LineSegments[] = [];
+  const wireMaterial = new LineBasicMaterial({ color: WIRE_COLOR, transparent: true, opacity: WIRE_OPACITY, depthTest: false });
+  items.forEach((item, index) => {
+    if (item.kind === "ground") {
+      meshes.push(null);
+      return;
+    }
+    let geometry: BoxGeometry | SphereGeometry;
+    if (item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod") {
+      geometry = new BoxGeometry(item.body.params[0]! * 2, item.body.params[1]! * 2, item.body.params[2]! * 2);
+    } else {
+      geometry = new SphereGeometry(item.body.params[0]!, 16, 12);
+    }
+    const material = new MeshStandardMaterial(
+      item.kind === "trigger"
+        ? {
+            color: item.color,
+            emissive: item.color,
+            emissiveIntensity: 0.45,
+            roughness: 0.4,
+            metalness: 0,
+            transparent: true,
+            opacity: 0.18,
+            depthWrite: false,
+          }
+        : {
+            color: item.color,
+            roughness: item.kind === "box" || item.kind === "rod" ? 0.48 : 0.36,
+            metalness: item.kind === "box" || item.kind === "rod" || item.kind === "anchor" ? 0.22 : 0.05,
+            emissive: item.kind === "rod" ? item.color : 0x000000,
+            emissiveIntensity: item.kind === "rod" ? 0.25 : 0,
+          },
+    );
+    const mesh = new Mesh(geometry, material);
+    mesh.name =
+      item.kind === "trigger"
+        ? "pie-trigger-zone"
+        : item.kind === "anchor"
+          ? "pie-hinge-anchor"
+          : item.kind === "rod"
+            ? "pie-hinge-rod"
+            : `pie-body-${index}`;
+    const isBox = item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod";
+    const wire = new LineSegments(isBox ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry), wireMaterial);
+    wire.name = `pie-wire-${index}`;
+    wire.visible = false;
+    wire.renderOrder = 3;
+    mesh.add(wire);
+    wireSegments.push(wire);
+    group.add(mesh);
+    meshes.push(mesh);
+  });
+  scene.add(group);
+
+  const PENDULUM_PIVOT = { x: 2.25, y: 5.12, z: 0 };
+  const ROD_INDEX = items.length - 1;
+  const ANCHOR_INDEX = ROD_INDEX - 1;
+  const burstBodyIndices = items.flatMap((item, index) => (index > 0 && item.body.motion === "dynamic" ? [index] : []));
+  const disposeOwned = () => {
+    scene.remove(group);
+    group.traverse(disposeRenderable);
+  };
+  try {
+    return await createPieCore({
+      scene,
+      mode: "demo",
+      bodyCount: items.length,
+      fixedDeltaSeconds: FIXED_DELTA,
+      gravity: { x: 0, y: GRAVITY_Y, z: 0 },
+      definition: {
+        fixedDeltaSeconds: FIXED_DELTA,
+        gravity: { x: 0, y: GRAVITY_Y, z: 0 },
+        solver: { velocitySteps: 12 },
+        bodies: items.map((item) => item.body),
+      },
+      initialCommands: [
+        { step: 0, kind: "addHingeConstraint", body: ANCHOR_INDEX, bodyB: ROD_INDEX, value: PENDULUM_PIVOT, pointB: PENDULUM_PIVOT, axis: { x: 0, y: 0, z: 1 }, limitMin: -1.2, limitMax: 1.2 },
+        { step: 0, kind: "setVelocity", body: ROD_INDEX, value: { x: 1.8, y: 0, z: 0 } },
+      ],
+      burstBodyIndices,
+      wireSegments,
+      applyStates(states) {
+        for (let index = 1; index < meshes.length; index += 1) {
+          const mesh = meshes[index];
+          const state = states[index];
+          if (mesh && state) applyState(mesh, state);
+        }
+      },
+      pendulumSwing(states) {
+        const rodState = states[ROD_INDEX];
+        return rodState ? Math.abs(rodState.position.x - PENDULUM_PIVOT.x) : 0;
+      },
+      disposeOwned,
+    });
+  } catch (issue) {
+    disposeOwned();
+    throw issue;
+  }
+}
+
+async function attachScenePhysicsPie(scene: Scene, world: ScenePhysicsWorldDefinition): Promise<PhysicsPieHandle> {
+  const nodeById = new Map<string, Object3D>();
+  scene.traverse((object) => {
+    const raw = (object.userData as Record<string, unknown>).gloamingLegend;
+    const legendaryId = typeof raw === "object" && raw !== null && typeof (raw as { id?: unknown }).id === "string"
+      ? (raw as { id: string }).id
+      : "";
+    const nodeId = legendaryId.length > 0 ? legendaryId : object.name;
+    if (nodeId.length > 0 && !nodeById.has(nodeId)) nodeById.set(nodeId, object);
+  });
+  const nodes: Object3D[] = [];
+  const wireSegments: LineSegments[] = [];
+  const wireMaterial = new LineBasicMaterial({ color: WIRE_COLOR, transparent: true, opacity: WIRE_OPACITY, depthTest: false });
+  const cleanupWires = () => {
+    for (const wire of wireSegments) {
+      wire.removeFromParent();
+      wire.geometry.dispose();
+    }
+    wireMaterial.dispose();
+  };
+  try {
+    world.bodies.forEach((body, index) => {
+      const node = nodeById.get(body.nodeId);
+      if (!node) throw new Error(`Physics body node '${body.nodeId}' is missing from the loaded scene.`);
+      nodes.push(node);
+      if (body.shape === "plane") return;
+      const geometry = body.shape === "box"
+        ? new BoxGeometry(body.params[0]! * 2, body.params[1]! * 2, body.params[2]! * 2)
+        : new SphereGeometry(body.params[0]!, 16, 12);
+      const wireGeometry = body.shape === "box" ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry);
+      geometry.dispose();
+      const wire = new LineSegments(wireGeometry, wireMaterial);
+      wire.name = `pie-wire-${index}`;
+      wire.visible = false;
+      wire.renderOrder = 3;
+      const sx = node.scale.x === 0 ? 1 : node.scale.x;
+      const sy = node.scale.y === 0 ? 1 : node.scale.y;
+      const sz = node.scale.z === 0 ? 1 : node.scale.z;
+      wire.scale.set(1 / sx, 1 / sy, 1 / sz);
+      node.add(wire);
+      wireSegments.push(wire);
+    });
+
+    const worldPosition = new Vector3();
+    const worldQuaternion = new Quaternion();
+    const parentQuaternion = new Quaternion();
+    return await createPieCore({
+      scene,
+      mode: "scene",
+      bodyCount: world.bodies.length,
+      fixedDeltaSeconds: world.fixedDeltaSeconds,
+      gravity: world.gravity,
+      definition: {
+        fixedDeltaSeconds: world.fixedDeltaSeconds,
+        gravity: world.gravity,
+        ...(world.collisionMatrix ? { collisionMatrix: world.collisionMatrix } : {}),
+        ...(world.solver ? { solver: world.solver } : {}),
+        bodies: world.bodies,
+      },
+      initialCommands: world.commands,
+      burstBodyIndices: world.bodies.flatMap((body, index) => (body.motion === "dynamic" ? [index] : [])),
+      wireSegments,
+      applyStates(states) {
+        for (let index = 0; index < nodes.length; index += 1) {
+          const state = states[index];
+          const node = nodes[index];
+          const body = world.bodies[index];
+          if (!state || !node || !body || body.motion === "static") continue;
+          applySceneBodyState(node, state, worldPosition, worldQuaternion, parentQuaternion);
+        }
+      },
+      disposeOwned: cleanupWires,
+    });
+  } catch (issue) {
+    cleanupWires();
+    throw issue;
+  }
+}
+
+/**
+ * Builds the live Jolt WASM session and attaches it to the three.js scene. Scenes with GLB physics metadata run
+ * their own colliders and move their scene nodes; scenes without metadata use the deterministic demo pile.
+ * `dispose()` stops stepping, removes/disposes owned meshes and destroys the WASM world.
+ */
+export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> {
+  const sceneWorld = buildScenePhysicsWorld(scene);
+  if (sceneWorld.bodies.length > 0) return attachScenePhysicsPie(scene, sceneWorld);
+  return attachDemoPhysicsPie(scene);
 }

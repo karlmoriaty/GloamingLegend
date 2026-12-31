@@ -169,6 +169,7 @@ interface WebmRecording {
 
 interface PieStatus {
   status: "idle" | "starting" | "running" | "error";
+  mode?: "demo" | "scene";
   bodyCount?: number;
   stepIndex?: number;
   elapsedSeconds?: number;
@@ -893,6 +894,7 @@ export function App() {
         const snapshot = active.snapshot();
         const next: PieStatus = {
           status: "running",
+          mode: snapshot.mode,
           bodyCount: snapshot.bodyCount,
           stepIndex: snapshot.stepIndex,
           elapsedSeconds: snapshot.elapsedSeconds,
@@ -1752,7 +1754,7 @@ export function App() {
   const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
   const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
   const pieNote = pieState.status === "running"
-    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS (${pieState.triggerStayCount ?? 0} STAY)${pieState.zeroGravity ? " · ZERO-G" : ""}${pieState.paused ? " · PAUSED" : ""}${pieState.wireframe ? " · WIRE" : ""}`
+    ? `${pieState.mode === "scene" ? "PIE · SCENE · " : "PIE · "}${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS (${pieState.triggerStayCount ?? 0} STAY)${pieState.zeroGravity ? " · ZERO-G" : ""}${pieState.paused ? " · PAUSED" : ""}${pieState.wireframe ? " · WIRE" : ""}`
     : pieState.status === "starting"
       ? "LOADING WASM…"
       : pieState.status === "error"
