@@ -689,6 +689,52 @@ test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
   await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
 });
+test("advances physics PIE across frames in the sequence ZIP capture", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("STOP PIE", { timeout: 30_000 });
+  await expect(page.getByTestId("pie-status")).toContainText("PIE · SCENE · 2 BODIES");
+  await page.waitForFunction(() => {
+    const host = window as unknown as { __gloamingPie?: { status?: string; stepIndex?: number } };
+    return host.__gloamingPie?.status === "running" && (host.__gloamingPie.stepIndex ?? 0) >= 20;
+  }, undefined, { timeout: 30_000 });
+  const before = await page.evaluate(() => {
+    const host = window as unknown as { __gloamingPie?: { stepIndex?: number } };
+    return host.__gloamingPie?.stepIndex ?? 0;
+  });
+
+  const zipPromise = page.waitForEvent("download");
+  await page.getByTestId("sequence-capture").click();
+  const zipDownload = await zipPromise;
+  const zipPath = await zipDownload.path();
+  expect(zipPath).toBeTruthy();
+  const zipText = readFileSync(zipPath as string).toString("latin1");
+  expect(zipText).toContain('"physics":{"mode":"scene","bodyCount":2,"stepsPerFrame":6,"frames":[');
+  expect(zipText).toContain("frames/frame_005.png");
+  const physicsFrames = [...zipText.matchAll(/"step":(\d+),"elapsedSeconds":([\d.]+)/g)].map((match) => ({
+    step: Number(match[1]),
+    elapsedSeconds: Number(match[2]),
+  }));
+  expect(physicsFrames).toHaveLength(6);
+  expect(physicsFrames[0]!.step).toBeGreaterThanOrEqual(before);
+  for (let index = 1; index < physicsFrames.length; index += 1) {
+    expect(physicsFrames[index]!.step - physicsFrames[index - 1]!.step).toBe(6);
+    expect(physicsFrames[index]!.elapsedSeconds - physicsFrames[index - 1]!.elapsedSeconds).toBeCloseTo(0.1, 3);
+  }
+
+  await page.waitForFunction((lastStep) => {
+    const host = window as unknown as { __gloamingPie?: { paused?: boolean; stepIndex?: number } };
+    return host.__gloamingPie?.paused === false && (host.__gloamingPie.stepIndex ?? 0) > lastStep;
+  }, physicsFrames[5]!.step, { timeout: 5000 });
+  await page.getByTestId("pie-toggle").click();
+  await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
