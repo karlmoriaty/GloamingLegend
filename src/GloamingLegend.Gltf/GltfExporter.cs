@@ -471,7 +471,18 @@ public static class GltfExporter
             if (physicsBody.AngularDamping != 0.05) body["angularDamping"] = physicsBody.AngularDamping;
             if (physicsBody.CollisionLayer != 0) body["collisionLayer"] = physicsBody.CollisionLayer;
             if (physicsBody.Trigger) body["trigger"] = true;
-            if (node.Geometry is { } geometry)
+            if (physicsBody.Shape is { } explicitShape)
+            {
+                body["shape"] = explicitShape.ToString().ToLowerInvariant();
+                body["params"] = physicsBody.Params is { Count: > 0 } explicitParams ? NumberArray(explicitParams) : new JsonArray();
+                if (physicsBody.Points is { Count: > 0 } points) body["points"] = NumberArray(points);
+                if (physicsBody.Vertices is { Count: > 0 } vertices) body["vertices"] = NumberArray(vertices);
+                if (physicsBody.Indices is { Count: > 0 } indices)
+                {
+                    body["indices"] = new JsonArray(indices.Select(static value => (JsonNode)JsonValue.Create(value)!).ToArray());
+                }
+            }
+            else if (node.Geometry is { } geometry)
             {
                 switch (geometry.Kind)
                 {

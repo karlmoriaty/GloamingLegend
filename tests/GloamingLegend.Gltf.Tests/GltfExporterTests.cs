@@ -619,5 +619,57 @@ public sealed class GltfExporterTests
         Assert.Null(group["params"]);
     }
 
+    [Fact]
+    public void PhysicsBodyExtrasExportExplicitColliderShapes()
+    {
+        var scene = new SceneBuilder("explicit-shapes", "Explicit Shapes")
+            .Node("hull", "Hull", NodeKind.Mesh, node => node
+                .Sphere(0.5, 16)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Node("floor", "Floor", NodeKind.Mesh, node => node
+                .Box(1, 1, 1)
+                .PhysicsBody(PhysicsMotionKind.Static))
+            .Node("crate", "Crate", NodeKind.Mesh, node => node
+                .Sphere(0.25, 16)
+                .PhysicsBody(PhysicsMotionKind.Dynamic))
+            .Build();
+        var hullBody = scene.Nodes.Single(node => node.Id == "hull").PhysicsBody!;
+        hullBody.Shape = PhysicsBodyShapeKind.Convex;
+        hullBody.Params = [];
+        hullBody.Points = [0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5];
+        var floorBody = scene.Nodes.Single(node => node.Id == "floor").PhysicsBody!;
+        floorBody.Shape = PhysicsBodyShapeKind.Trimesh;
+        floorBody.Vertices = [-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5];
+        floorBody.Indices = [0, 1, 2, 0, 2, 3];
+        var crateBody = scene.Nodes.Single(node => node.Id == "crate").PhysicsBody!;
+        crateBody.Shape = PhysicsBodyShapeKind.Box;
+        crateBody.Params = [1, 0.5, 0.25];
+
+        var (json, _) = GlbContainer.Parse(GltfExporter.Export(scene));
+        var hull = NodeById(json, "hull")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("convex", hull["shape"]!.GetValue<string>());
+        Assert.Empty(hull["params"]!.AsArray());
+        Assert.Equal([0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5],
+            hull["points"]!.AsArray().Select(item => item!.GetValue<double>()).ToArray());
+        Assert.Null(hull["vertices"]);
+        Assert.Null(hull["indices"]);
+
+        var floor = NodeById(json, "floor")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("trimesh", floor["shape"]!.GetValue<string>());
+        Assert.Empty(floor["params"]!.AsArray());
+        Assert.Equal([-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5],
+            floor["vertices"]!.AsArray().Select(item => item!.GetValue<double>()).ToArray());
+        Assert.Equal([0, 1, 2, 0, 2, 3],
+            floor["indices"]!.AsArray().Select(item => item!.GetValue<int>()).ToArray());
+        Assert.Null(floor["points"]);
+
+        var crate = NodeById(json, "crate")["extras"]!["gloamingLegend"]!["physicsBody"]!;
+        Assert.Equal("box", crate["shape"]!.GetValue<string>());
+        Assert.Equal([1, 0.5, 0.25], crate["params"]!.AsArray().Select(item => item!.GetValue<double>()).ToArray());
+        Assert.Null(crate["points"]);
+        Assert.Null(crate["vertices"]);
+        Assert.Null(crate["indices"]);
+    }
+
     private static JsonNode JsonValue(float value) => System.Text.Json.Nodes.JsonValue.Create((double)value)!;
 }

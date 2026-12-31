@@ -89,6 +89,11 @@ internal static class SceneCloner
         return new PhysicsBodySettings
         {
             Motion = source.Motion,
+            Shape = source.Shape,
+            Params = source.Params is null ? null : source.Params.ToArray(),
+            Points = source.Points is null ? null : source.Points.ToArray(),
+            Vertices = source.Vertices is null ? null : source.Vertices.ToArray(),
+            Indices = source.Indices is null ? null : source.Indices.ToArray(),
             Friction = source.Friction,
             Restitution = source.Restitution,
             LinearDamping = source.LinearDamping,

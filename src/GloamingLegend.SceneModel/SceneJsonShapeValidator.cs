@@ -232,6 +232,11 @@ internal static class SceneJsonShapeValidator
                 Error(path + "/physicsBody", "Field 'physicsBody' cannot be null; omit it to disable physics for this node.", diagnostics);
             }
             RejectNull(physicsBody, "motion", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "shape", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "params", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "points", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "vertices", path + "/physicsBody", diagnostics);
+            RejectNull(physicsBody, "indices", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "friction", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "restitution", path + "/physicsBody", diagnostics);
             RejectNull(physicsBody, "linearDamping", path + "/physicsBody", diagnostics);

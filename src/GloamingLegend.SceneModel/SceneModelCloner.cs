@@ -168,14 +168,19 @@ internal static class SceneModelCloner
             },
             PhysicsBody = source.PhysicsBody is null ? null : new PhysicsBodySettings
             {
-            Motion = source.PhysicsBody.Motion,
-            Friction = source.PhysicsBody.Friction,
-            Restitution = source.PhysicsBody.Restitution,
-            LinearDamping = source.PhysicsBody.LinearDamping,
-            AngularDamping = source.PhysicsBody.AngularDamping,
-            CollisionLayer = source.PhysicsBody.CollisionLayer,
-            Trigger = source.PhysicsBody.Trigger,
-        },
+                Motion = source.PhysicsBody.Motion,
+                Shape = source.PhysicsBody.Shape,
+                Params = source.PhysicsBody.Params is null ? null : ReadOnlyNumbers(source.PhysicsBody.Params),
+                Points = source.PhysicsBody.Points is null ? null : ReadOnlyNumbers(source.PhysicsBody.Points),
+                Vertices = source.PhysicsBody.Vertices is null ? null : ReadOnlyNumbers(source.PhysicsBody.Vertices),
+                Indices = source.PhysicsBody.Indices is null ? null : ReadOnlyInts(source.PhysicsBody.Indices),
+                Friction = source.PhysicsBody.Friction,
+                Restitution = source.PhysicsBody.Restitution,
+                LinearDamping = source.PhysicsBody.LinearDamping,
+                AngularDamping = source.PhysicsBody.AngularDamping,
+                CollisionLayer = source.PhysicsBody.CollisionLayer,
+                Trigger = source.PhysicsBody.Trigger,
+            },
             Tags = source.Tags.ToList().AsReadOnly(),
             Opaque = source.Opaque,
             Anchors = source.Anchors.Select(anchor => new Anchor
@@ -225,6 +230,11 @@ internal static class SceneModelCloner
     }
 
     private static IReadOnlyList<double> ReadOnlyNumbers(IEnumerable<double> values)
+    {
+        return Array.AsReadOnly(values.ToArray());
+    }
+
+    private static IReadOnlyList<int> ReadOnlyInts(IEnumerable<int> values)
     {
         return Array.AsReadOnly(values.ToArray());
     }

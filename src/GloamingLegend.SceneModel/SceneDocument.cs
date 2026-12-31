@@ -141,6 +141,9 @@ public sealed class EnvironmentSettings
 [JsonConverter(typeof(LowercaseEnumConverter<PhysicsMotionKind>))]
 public enum PhysicsMotionKind { Static, Dynamic, Kinematic }
 
+[JsonConverter(typeof(LowercaseEnumConverter<PhysicsBodyShapeKind>))]
+public enum PhysicsBodyShapeKind { Box, Sphere, Plane, Convex, Trimesh }
+
 public sealed class PhysicsSettings
 {
     public IReadOnlyList<double> Gravity { get; set; } = [0, -9.81, 0];
@@ -199,6 +202,11 @@ public sealed class PhysicsJointSettings
 public sealed class PhysicsBodySettings
 {
     public PhysicsMotionKind Motion { get; set; } = PhysicsMotionKind.Static;
+    public PhysicsBodyShapeKind? Shape { get; set; }
+    public IReadOnlyList<double>? Params { get; set; }
+    public IReadOnlyList<double>? Points { get; set; }
+    public IReadOnlyList<double>? Vertices { get; set; }
+    public IReadOnlyList<int>? Indices { get; set; }
     public double Friction { get; set; } = 0.5;
     public double Restitution { get; set; }
     public double LinearDamping { get; set; } = 0.05;

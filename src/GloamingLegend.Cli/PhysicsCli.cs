@@ -232,36 +232,90 @@ internal static class PhysicsCli
             {
                 continue;
             }
-            if (node.Geometry is not { } geometry)
-            {
-                throw new PhysicsException("PHY2002", $"Node '{node.Id}' is physics-tagged but has no geometry.");
-            }
             PhysicsShapeKind shape;
             float[] parameters;
-            switch (geometry.Kind)
+            float[]? points = null;
+            float[]? vertices = null;
+            int[]? indices = null;
+            var explicitBody = node.PhysicsBody;
+            if (explicitBody?.Shape is { } explicitShape)
             {
-                case GeometryKind.Box when geometry.Size is { Count: 3 } size && size[0] > 0 && size[1] > 0 && size[2] > 0:
-                    shape = PhysicsShapeKind.Box;
-                    parameters = [(float)(size[0] / 2.0), (float)(size[1] / 2.0), (float)(size[2] / 2.0)];
-                    break;
-                case GeometryKind.Sphere when geometry.Radius is > 0:
-                    shape = PhysicsShapeKind.Sphere;
-                    parameters = [(float)geometry.Radius.Value];
-                    break;
-                case GeometryKind.Plane:
-                    if (motion != PhysicsMotionType.Static)
-                    {
-                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which only supports physics:static.");
-                    }
-                    if (node.PhysicsBody is { Trigger: true })
-                    {
-                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which cannot be a trigger.");
-                    }
-                    shape = PhysicsShapeKind.Plane;
-                    parameters = [];
-                    break;
-                default:
-                    throw new PhysicsException("PHY2002", $"Node '{node.Id}' cannot be mapped to a physics shape (supported: box with size, sphere with radius, static plane).");
+                switch (explicitShape)
+                {
+                    case PhysicsBodyShapeKind.Box:
+                        shape = PhysicsShapeKind.Box;
+                        parameters = ShapeParameters(explicitBody, 3, node.Id);
+                        break;
+                    case PhysicsBodyShapeKind.Sphere:
+                        shape = PhysicsShapeKind.Sphere;
+                        parameters = ShapeParameters(explicitBody, 1, node.Id);
+                        break;
+                    case PhysicsBodyShapeKind.Plane:
+                        if (motion != PhysicsMotionType.Static)
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses an explicit plane shape, which only supports physics:static.");
+                        }
+                        if (explicitBody.Trigger)
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses an explicit plane shape, which cannot be a trigger.");
+                        }
+                        shape = PhysicsShapeKind.Plane;
+                        parameters = [];
+                        break;
+                    case PhysicsBodyShapeKind.Convex:
+                        shape = PhysicsShapeKind.ConvexHull;
+                        parameters = [];
+                        points = ShapeNumbers(explicitBody.Points, "points", node.Id);
+                        break;
+                    case PhysicsBodyShapeKind.Trimesh:
+                        if (motion != PhysicsMotionType.Static)
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses an explicit trimesh shape, which only supports physics:static.");
+                        }
+                        if (explicitBody.Indices is not { Count: > 0 } indexValues)
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' explicit trimesh shape requires 'indices'.");
+                        }
+                        shape = PhysicsShapeKind.Trimesh;
+                        parameters = [];
+                        vertices = ShapeNumbers(explicitBody.Vertices, "vertices", node.Id);
+                        indices = indexValues.ToArray();
+                        break;
+                    default:
+                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' has unknown explicit physics shape '{explicitShape}'.");
+                }
+            }
+            else
+            {
+                if (node.Geometry is not { } geometry)
+                {
+                    throw new PhysicsException("PHY2002", $"Node '{node.Id}' is physics-tagged but has no geometry.");
+                }
+                switch (geometry.Kind)
+                {
+                    case GeometryKind.Box when geometry.Size is { Count: 3 } size && size[0] > 0 && size[1] > 0 && size[2] > 0:
+                        shape = PhysicsShapeKind.Box;
+                        parameters = [(float)(size[0] / 2.0), (float)(size[1] / 2.0), (float)(size[2] / 2.0)];
+                        break;
+                    case GeometryKind.Sphere when geometry.Radius is > 0:
+                        shape = PhysicsShapeKind.Sphere;
+                        parameters = [(float)geometry.Radius.Value];
+                        break;
+                    case GeometryKind.Plane:
+                        if (motion != PhysicsMotionType.Static)
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which only supports physics:static.");
+                        }
+                        if (node.PhysicsBody is { Trigger: true })
+                        {
+                            throw new PhysicsException("PHY2002", $"Node '{node.Id}' uses a plane geometry, which cannot be a trigger.");
+                        }
+                        shape = PhysicsShapeKind.Plane;
+                        parameters = [];
+                        break;
+                    default:
+                        throw new PhysicsException("PHY2002", $"Node '{node.Id}' cannot be mapped to a physics shape (supported: box with size, sphere with radius, static plane, or explicit physicsBody.shape convex/trimesh).");
+                }
             }
             var (position, orientation, _) = ResolveWorldTransform(node, byId, 0);
             var friction = node.PhysicsBody is { } frictionSource ? (float)frictionSource.Friction : 0.5f;
@@ -271,7 +325,7 @@ internal static class PhysicsCli
             var collisionLayer = node.PhysicsBody is { } collisionLayerSource ? collisionLayerSource.CollisionLayer : 0;
             var trigger = node.PhysicsBody is { Trigger: true };
             bodyIndexByNode[node.Id] = definition.Bodies.Count;
-            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution, linearDamping, angularDamping, collisionLayer, trigger));
+            definition.Bodies.Add(new ReplayBody(shape, motion.Value, parameters, position, orientation, friction, restitution, linearDamping, angularDamping, collisionLayer, trigger, points, vertices, indices));
         }
         if (definition.Bodies.Count == 0)
         {
@@ -306,6 +360,24 @@ internal static class PhysicsCli
             }
         }
         return definition;
+    }
+
+    private static float[] ShapeParameters(PhysicsBodySettings settings, int expected, string nodeId)
+    {
+        if (settings.Params is not { } values || values.Count != expected)
+        {
+            throw new PhysicsException("PHY2002", $"Node '{nodeId}' explicit physics shape requires {expected} params.");
+        }
+        return values.Select(static value => (float)value).ToArray();
+    }
+
+    private static float[] ShapeNumbers(IReadOnlyList<double>? values, string field, string nodeId)
+    {
+        if (values is not { Count: > 0 })
+        {
+            throw new PhysicsException("PHY2002", $"Node '{nodeId}' explicit physics shape requires '{field}'.");
+        }
+        return values.Select(static value => (float)value).ToArray();
     }
 
     /// <summary>

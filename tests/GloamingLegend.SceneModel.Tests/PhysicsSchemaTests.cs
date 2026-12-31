@@ -178,7 +178,7 @@ public sealed class PhysicsSchemaTests
         Assert.Contains(dampingResult.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == "/nodes/0/physicsBody/angularDamping");
 
         const string baseJson = """{ "schemaVersion": 2, "id": "physics-body-null", "name": "Null Body", "nodes": [ { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] }, "physicsBody": BODY } ], "materials": [], "environment": {} }""";
-        foreach (var (fragment, path) in new[] { ("{ \"motion\": null }", "/nodes/0/physicsBody/motion"), ("{ \"motion\": \"dynamic\", \"friction\": null }", "/nodes/0/physicsBody/friction"), ("{ \"motion\": \"dynamic\", \"restitution\": null }", "/nodes/0/physicsBody/restitution"), ("{ \"motion\": \"dynamic\", \"linearDamping\": null }", "/nodes/0/physicsBody/linearDamping"), ("{ \"motion\": \"dynamic\", \"angularDamping\": null }", "/nodes/0/physicsBody/angularDamping"), ("{ \"motion\": \"dynamic\", \"trigger\": null }", "/nodes/0/physicsBody/trigger"), ("null", "/nodes/0/physicsBody") })
+        foreach (var (fragment, path) in new[] { ("{ \"motion\": null }", "/nodes/0/physicsBody/motion"), ("{ \"motion\": \"dynamic\", \"friction\": null }", "/nodes/0/physicsBody/friction"), ("{ \"motion\": \"dynamic\", \"restitution\": null }", "/nodes/0/physicsBody/restitution"), ("{ \"motion\": \"dynamic\", \"linearDamping\": null }", "/nodes/0/physicsBody/linearDamping"), ("{ \"motion\": \"dynamic\", \"angularDamping\": null }", "/nodes/0/physicsBody/angularDamping"), ("{ \"motion\": \"dynamic\", \"trigger\": null }", "/nodes/0/physicsBody/trigger"), ("null", "/nodes/0/physicsBody"), ("{ \"motion\": \"dynamic\", \"shape\": null }", "/nodes/0/physicsBody/shape"), ("{ \"motion\": \"dynamic\", \"shape\": \"box\", \"params\": null }", "/nodes/0/physicsBody/params"), ("{ \"motion\": \"dynamic\", \"shape\": \"convex\", \"points\": null }", "/nodes/0/physicsBody/points"), ("{ \"motion\": \"static\", \"shape\": \"trimesh\", \"vertices\": null }", "/nodes/0/physicsBody/vertices"), ("{ \"motion\": \"static\", \"shape\": \"trimesh\", \"indices\": null }", "/nodes/0/physicsBody/indices") })
         {
             var exception = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(baseJson.Replace("BODY", fragment, StringComparison.Ordinal)));
             Assert.Contains(exception.Diagnostics, item => item.Code == DiagnosticCodes.JsonStructure && item.Path == path);
@@ -532,5 +532,119 @@ public sealed class PhysicsSchemaTests
         var json = BaseJson.Replace("\"environment\": {}", "\"environment\": {}, " + fragment, StringComparison.Ordinal);
         var exception = Assert.Throws<SceneValidationException>(() => SceneJsonSerializer.Deserialize(json));
         Assert.Contains(exception.Diagnostics, item => item.Code == DiagnosticCodes.JsonStructure && item.Path == path);
+    }
+
+
+    [Fact]
+    public void ExplicitCollisionShapesRoundTripCanonically()
+    {
+        const string json = """
+        {
+          "schemaVersion": 2, "id": "explicit-shapes", "name": "Explicit Shapes",
+          "nodes": [
+            { "id": "hull", "name": "Hull", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.5 },
+              "physicsBody": { "motion": "dynamic", "shape": "convex", "params": [], "points": [0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5] } },
+            { "id": "floor", "name": "Floor", "kind": "mesh", "geometry": { "kind": "box", "size": [1,1,1] },
+              "physicsBody": { "motion": "static", "shape": "trimesh", "vertices": [-5,0,-5,-5,0,5,5,0,5,5,0,-5], "indices": [0,1,2,0,2,3] } },
+            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.5 },
+              "physicsBody": { "motion": "dynamic", "shape": "box", "params": [1,0.5,0.25] } }
+          ],
+          "materials": [], "environment": {}
+        }
+        """;
+        var scene = SceneJsonSerializer.Deserialize(json);
+        var hull = scene.Nodes.Single(node => node.Id == "hull").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Convex, hull.Shape);
+        Assert.Empty(hull.Params!);
+        Assert.Equal([0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0, 0.5, 0, 0, -0.5], hull.Points!);
+        var floor = scene.Nodes.Single(node => node.Id == "floor").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Trimesh, floor.Shape);
+        Assert.Null(floor.Params);
+        Assert.Equal([-5, 0, -5, -5, 0, 5, 5, 0, 5, 5, 0, -5], floor.Vertices!);
+        Assert.Equal([0, 1, 2, 0, 2, 3], floor.Indices!);
+        var crate = scene.Nodes.Single(node => node.Id == "crate").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Box, crate.Shape);
+        Assert.Equal([1, 0.5, 0.25], crate.Params!);
+
+        var canonical = SceneJsonSerializer.Serialize(scene);
+        var canonicalNodes = JsonNode.Parse(canonical)!["nodes"]!.AsArray()
+            .ToDictionary(node => node!["id"]!.GetValue<string>(), node => node!["physicsBody"]!);
+        Assert.Equal("convex", canonicalNodes["hull"]["shape"]!.GetValue<string>());
+        Assert.Null(canonicalNodes["hull"]["params"]);
+        Assert.Equal("[0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5]", canonicalNodes["hull"]["points"]!.ToJsonString());
+        Assert.Equal("trimesh", canonicalNodes["floor"]["shape"]!.GetValue<string>());
+        Assert.Null(canonicalNodes["floor"]["params"]);
+        Assert.Equal("[-5,0,-5,-5,0,5,5,0,5,5,0,-5]", canonicalNodes["floor"]["vertices"]!.ToJsonString());
+        Assert.Equal("[0,1,2,0,2,3]", canonicalNodes["floor"]["indices"]!.ToJsonString());
+        Assert.Equal("box", canonicalNodes["crate"]["shape"]!.GetValue<string>());
+        Assert.Equal("[1,0.5,0.25]", canonicalNodes["crate"]["params"]!.ToJsonString());
+
+        var roundTrip = SceneJsonSerializer.Deserialize(canonical);
+        var hullRoundTrip = roundTrip.Nodes.Single(node => node.Id == "hull").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Convex, hullRoundTrip.Shape);
+        Assert.Equal(hull.Points!, hullRoundTrip.Points!);
+        var floorRoundTrip = roundTrip.Nodes.Single(node => node.Id == "floor").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Trimesh, floorRoundTrip.Shape);
+        Assert.Equal(floor.Vertices!, floorRoundTrip.Vertices!);
+        Assert.Equal(floor.Indices!, floorRoundTrip.Indices!);
+        var crateRoundTrip = roundTrip.Nodes.Single(node => node.Id == "crate").PhysicsBody!;
+        Assert.Equal(PhysicsBodyShapeKind.Box, crateRoundTrip.Shape);
+        Assert.Equal(crate.Params!, crateRoundTrip.Params!);
+    }
+
+    [Fact]
+    public void InvalidExplicitCollisionShapesAreRejected()
+    {
+        SceneDocument Build(PhysicsBodySettings body) => new()
+        {
+            SchemaVersion = SceneSchema.CurrentVersion,
+            Id = "explicit-invalid",
+            Name = "Explicit Invalid",
+            Nodes = [new SceneNode
+            {
+                Id = "crate",
+                Name = "Crate",
+                Kind = NodeKind.Mesh,
+                Geometry = new GeometryRef { Kind = GeometryKind.Box, Size = [1, 1, 1] },
+                PhysicsBody = body,
+            }],
+            Materials = [],
+            Environment = new EnvironmentSettings(),
+        };
+        void Rejects(PhysicsBodySettings body, string path)
+        {
+            var result = SceneValidator.Validate(Build(body));
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Diagnostics, item => item.Code == DiagnosticCodes.InvalidPhysics && item.Path == path);
+        }
+
+        Rejects(new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, Params = [1, 1, 1] }, "/nodes/0/physicsBody/shape");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Box }, "/nodes/0/physicsBody/params");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Box, Params = [1, 1] }, "/nodes/0/physicsBody/params");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Box, Params = [1, 0, -1] }, "/nodes/0/physicsBody/params/2");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Box, Params = [1, 1, 1], Points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Sphere, Params = [0] }, "/nodes/0/physicsBody/params/0");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Sphere, Params = [0.5], Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0] }, "/nodes/0/physicsBody/vertices");
+        Rejects(new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, Shape = PhysicsBodyShapeKind.Plane }, "/nodes/0/physicsBody/motion");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Plane, Trigger = true }, "/nodes/0/physicsBody/trigger");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Plane, Params = [1] }, "/nodes/0/physicsBody/params");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Points = [0, 0, 0, 1, 0, 0, 0, 1, 0] }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Points = Enumerable.Repeat(0.0, 11).ToArray() }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Points = Enumerable.Repeat(0.0, 257 * 3).ToArray() }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Points = [double.NaN, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, "/nodes/0/physicsBody/points/0");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Params = [1], Points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }, "/nodes/0/physicsBody/params");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Convex, Points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0] }, "/nodes/0/physicsBody/vertices");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Motion = PhysicsMotionKind.Static }, "/nodes/0/physicsBody/vertices");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0] }, "/nodes/0/physicsBody/indices");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0], Indices = [0, 1, 0] }, "/nodes/0/physicsBody/vertices");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1] }, "/nodes/0/physicsBody/indices");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1, 1] }, "/nodes/0/physicsBody/indices/0");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1, 3] }, "/nodes/0/physicsBody/indices/2");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [-1, 1, 2] }, "/nodes/0/physicsBody/indices/0");
+        Rejects(new PhysicsBodySettings { Motion = PhysicsMotionKind.Dynamic, Shape = PhysicsBodyShapeKind.Trimesh, Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1, 2] }, "/nodes/0/physicsBody/motion");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Params = [1], Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1, 2] }, "/nodes/0/physicsBody/params");
+        Rejects(new PhysicsBodySettings { Shape = PhysicsBodyShapeKind.Trimesh, Points = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], Vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0], Indices = [0, 1, 2] }, "/nodes/0/physicsBody/points");
+        Rejects(new PhysicsBodySettings { Shape = (PhysicsBodyShapeKind)99 }, "/nodes/0/physicsBody/shape");
     }
 }

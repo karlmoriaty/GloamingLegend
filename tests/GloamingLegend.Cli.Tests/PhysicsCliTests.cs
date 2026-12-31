@@ -579,6 +579,62 @@ public sealed class PhysicsCliTests
     }
 
     [Fact]
+    public void SceneCommandEmitsReplayFromExplicitConvexTrimeshShapes()
+    {
+        const string explicitScene = """
+        {
+          "schemaVersion": 2, "id": "explicit-shapes", "name": "Explicit Shapes",
+          "nodes": [
+            { "id": "floor", "name": "Floor", "kind": "mesh", "geometry": { "kind": "box", "size": [1, 1, 1] },
+              "physicsBody": { "motion": "static", "shape": "trimesh", "vertices": [-5,0,-5,-5,0,5,5,0,5,5,0,-5], "indices": [0,1,2,0,2,3], "friction": 0.8 } },
+            { "id": "hull", "name": "Hull", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 },
+              "transform": { "translation": [0, 2, 0] },
+              "physicsBody": { "motion": "dynamic", "shape": "convex", "params": [], "points": [0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5,0,0,0,0.5,0,0,-0.5], "friction": 0.8 } },
+            { "id": "crate", "name": "Crate", "kind": "mesh", "geometry": { "kind": "sphere", "radius": 0.25 },
+              "transform": { "translation": [10, 0, 0] },
+              "physicsBody": { "motion": "static", "shape": "box", "params": [2, 1, 0.5] } }
+          ],
+          "materials": [], "environment": {}
+        }
+        """;
+        var scenePath = TempFile("explicit.scene.json", explicitScene);
+        var replayPath = Path.Combine(Path.GetDirectoryName(scenePath)!, "explicit-replay.json");
+        var emit = RunCli("physics", "scene", scenePath, "--emit-replay", replayPath, "--steps", "180", "--json");
+        Assert.Equal(0, emit.Exit);
+        Assert.Equal(string.Empty, emit.Stderr);
+        var payload = JsonNode.Parse(emit.Stdout)!;
+        Assert.Equal(3, payload["replayBodies"]!.GetValue<int>());
+        Assert.Equal(180, payload["steps"]!.GetValue<int>());
+
+        var definition = ReplayJson.Parse(File.ReadAllText(replayPath));
+        Assert.Equal(3, definition.Bodies.Count);
+        var floor = definition.Bodies[0];
+        Assert.Equal(PhysicsShapeKind.Trimesh, floor.Shape);
+        Assert.Equal(PhysicsMotionType.Static, floor.Motion);
+        Assert.Empty(floor.Parameters);
+        Assert.Equal([-5f, 0f, -5f, -5f, 0f, 5f, 5f, 0f, 5f, 5f, 0f, -5f], floor.Vertices!);
+        Assert.Equal([0, 1, 2, 0, 2, 3], floor.Indices!);
+        Assert.Equal(0.8f, floor.Friction);
+        var hull = definition.Bodies[1];
+        Assert.Equal(PhysicsShapeKind.ConvexHull, hull.Shape);
+        Assert.Equal(PhysicsMotionType.Dynamic, hull.Motion);
+        Assert.Empty(hull.Parameters);
+        Assert.Equal([0.5f, 0f, 0f, -0.5f, 0f, 0f, 0f, 0.5f, 0f, 0f, -0.5f, 0f, 0f, 0f, 0.5f, 0f, 0f, -0.5f], hull.Points!);
+        Assert.Equal(2f, hull.Position.Y);
+        var crate = definition.Bodies[2];
+        Assert.Equal(PhysicsShapeKind.Box, crate.Shape);
+        Assert.Equal([2f, 1f, 0.5f], crate.Parameters);
+
+        var simulate = RunCli("physics", "simulate", replayPath, "--json");
+        Assert.Equal(0, simulate.Exit);
+        Assert.Equal(string.Empty, simulate.Stderr);
+        var simulated = JsonNode.Parse(simulate.Stdout)!;
+        Assert.True(simulated["deterministic"]!.GetValue<bool>());
+        Assert.InRange(simulated["bodies"]![1]!["position"]!["y"]!.GetValue<float>(), 0.2f, 0.4f);
+        Assert.NotEmpty(simulated["contactEvents"]!.AsArray());
+    }
+
+    [Fact]
     public void HelpDocumentsThePhysicsReplayCommand()
     {
         var help = RunCli("physics", "help");

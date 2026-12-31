@@ -60,6 +60,7 @@ public sealed class SchemaContractTests
     [InlineData(typeof(SceneAsset), "asset")]
     [InlineData(typeof(Anchor), "anchor")]
     [InlineData(typeof(SlotReference), "slotReference")]
+    [InlineData(typeof(PhysicsBodySettings), "physicsBody")]
     public void PocoPropertiesMatchSchemaProperties(Type type, string? definitionName)
     {
         var schemaNode = definitionName is null ? Schema : Definition(definitionName);
@@ -80,6 +81,7 @@ public sealed class SchemaContractTests
     [InlineData(typeof(LightSettings), "light")]
     [InlineData(typeof(Transform), "transform")]
     [InlineData(typeof(EnvironmentSettings), "environment")]
+    [InlineData(typeof(PhysicsBodySettings), "physicsBody")]
     public void RequiredMembersMatchSchemaRequired(Type type, string? definitionName)
     {
         var schemaNode = definitionName is null ? Schema : Definition(definitionName);
@@ -166,6 +168,14 @@ public sealed class SchemaContractTests
             .Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         Assert.Equal(EnumNames<SplatFormat>(), formats);
         Assert.Equal(["format", "id", "kind", "uri"], SchemaRequired(asset).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void PhysicsBodyShapeEnumMatchesSchema()
+    {
+        var values = Definition("physicsBody")["properties"]!["shape"]!["enum"]!.AsArray()
+            .Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(EnumNames<PhysicsBodyShapeKind>(), values);
     }
 
     [Fact]
