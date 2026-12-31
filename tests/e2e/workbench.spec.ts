@@ -150,6 +150,32 @@ test.describe("workbench interaction checklist (demo host)", () => {
     await expect(page.getByTestId("snapshot-empty")).toBeVisible();
   });
 
+  test("edits explicit collision shapes from Details", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("status-host")).toContainText("演示宿主");
+    await page.getByTestId("outliner-node-table").click();
+    await page.getByTestId("physics-body-enabled").check();
+    await expect(page.getByTestId("physics-body-shape")).toBeVisible();
+
+    await page.getByTestId("physics-body-shape").selectOption("convex");
+    await page.getByTestId("physics-body-shape-points").fill("1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1");
+    await page.getByTestId("physics-body-shape-apply").click();
+    await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+
+    await page.getByTestId("physics-body-shape").selectOption("box");
+    await page.getByTestId("physics-body-shape-params").fill("bad");
+    await page.getByTestId("physics-body-shape-apply").click();
+    await expect(page.getByTestId("physics-body-shape-error")).toContainText("数字");
+
+    await page.getByTestId("physics-body-shape-params").fill("0.5, 1, 1.5");
+    await page.getByTestId("physics-body-shape-apply").click();
+    await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+
+    await page.getByTestId("physics-body-shape").selectOption("");
+    await page.getByTestId("physics-body-shape-apply").click();
+    await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+  });
+
   test("edits physics joints with the graphical form", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("status-host")).toContainText("演示宿主");
