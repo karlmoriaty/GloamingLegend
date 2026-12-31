@@ -221,6 +221,8 @@
 
 - M13-D（runtime `createExperience` 场景物理回放）：新增 `createScenePhysicsPlayback`，基于 `buildScenePhysicsWorld` 创建 WASM 实时会话并将动态刚体世界变换换算回父空间写回节点；`createExperience` 新增 `physics?: boolean` 与 `Experience.physics`（`active`/`bodyCount`/`stepIndex`/`start`/`stop`），回放仅在播放且未暂停时随动画循环固定步进；viewer 支持 `?physics` 启用；`tests/runtime/scene-physics.test.ts` 新增 2 项（21 项），`npm run test:runtime` 173/173；viewer E2E 新增 `runs scene physics playback through createExperience` 并通过 3 项物理 E2E 回归，同步更新 M13 契约、验收报告与 M15 进度。
 
+- M13-C（编辑器工作台物理面板）：C# 新增 `SetPhysicsCommand`/`SetNodePhysicsBodyCommand` 及 `SceneCloner` 物理深拷贝，检查器为带 `physicsBody` 的节点投影 `物理` 字段段；工作台协议向后兼容扩展 `snapshot.physics`（enabled/gravity/fixedDeltaSeconds/jointCount/hasCollisionMatrix/hasSolver）、`selection.physicsBody` 与 `setPhysics`/`setPhysicsBody` 命令（可开关/按字段合并修改，经校验失败自动回滚，可撤销/重做）；Vue Details 面板新增世界物理设置与 mesh 物理体编辑（readOnly/锁定节点禁用）；DemoHost 同步同语义；Editor 测试 50/50、workbench 84/84（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
