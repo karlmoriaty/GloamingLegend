@@ -248,6 +248,7 @@
 
 ### Fixed
 
+- M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（27 项），runtime 184/184，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
 - 移除 CLI `--help` 横幅中的 `(M1-D)` 硬编码切片标签，改为不随里程碑漂移的标题。
 - CLI 标准输出/错误固定为 UTF-8（含重定向场景），修复 zh-CN 控制台把署名分隔符 `·` 写成 GBK 字节的问题。
