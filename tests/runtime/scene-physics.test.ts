@@ -822,6 +822,41 @@ describe("scene physics world assembly", () => {
       playback!.dispose();
     }
   });
+
+  it("bounds queued scene physics playback events by dropping oldest entries", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const sensor = physicsObject(
+      "sensor",
+      { motion: "static", shape: "box", params: [6, 200, 2], trigger: true },
+      [0, 0, 0],
+    );
+    root.add(sensor);
+    for (let index = 0; index < 12; index += 1) {
+      root.add(
+        physicsObject(
+          `ball-${index}`,
+          { motion: "dynamic", shape: "sphere", params: [0.25] },
+          [-5.5 + index, 100, 0],
+        ),
+      );
+    }
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      for (let index = 0; index < 250; index += 1) playback!.advance(1 / 60);
+      expect(playback!.stepIndex).toBe(250);
+      const events = playback!.drainEvents();
+      expect(events).toHaveLength(2048);
+      expect(events.every((event) => event.kind === "trigger" && event.type === "stay")).toBe(true);
+      expect(events[0]!.step).toBeGreaterThan(0);
+      expect(events[events.length - 1]!.step).toBe(249);
+      expect(playback!.drainEvents()).toEqual([]);
+    } finally {
+      playback!.dispose();
+    }
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {

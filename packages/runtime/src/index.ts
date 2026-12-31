@@ -2108,6 +2108,7 @@ export interface ScenePhysicsPlayback {
 }
 
 const MAX_PLAYBACK_STEPS_PER_ADVANCE = 6;
+const MAX_PENDING_PLAYBACK_EVENTS = 2048;
 
 /**
  * Creates a live Jolt WASM playback for the GLB scene's physics metadata and drives scene nodes in their parent
@@ -2200,6 +2201,9 @@ export async function createScenePhysicsPlayback(source: THREE.Object3D): Promis
               penetration: event.penetration,
               linearImpulse: { ...event.linearImpulse },
             });
+          }
+          if (pendingEvents.length > MAX_PENDING_PLAYBACK_EVENTS) {
+            pendingEvents.splice(0, pendingEvents.length - MAX_PENDING_PLAYBACK_EVENTS);
           }
           applyStates(result.bodies);
         } catch {
