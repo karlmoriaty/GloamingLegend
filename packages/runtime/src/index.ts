@@ -181,6 +181,13 @@ export interface ExperiencePhysics {
   removeConstraint(constraintId: number): boolean;
 }
 
+export interface CaptureFrameOptions {
+  /** Output image width in pixels (16..4096); must be paired with height. */
+  width?: number;
+  /** Output image height in pixels (16..4096); must be paired with width. */
+  height?: number;
+}
+
 export interface Experience {
   readonly scene: THREE.Scene;
   readonly camera: THREE.Camera;
@@ -221,8 +228,8 @@ export interface Experience {
   getCameraPose(): CameraPose;
   /** Applies a validated camera pose immediately; returns false when disposed or the pose is invalid. */
   setCameraPose(pose: CameraPose): boolean;
-  /** Renders the current frame synchronously and returns it as a PNG data URL (null when unavailable). */
-  captureFrame(): string | null;
+  /** Renders the current frame synchronously and returns it as a PNG data URL (null when unavailable or the requested size is invalid). */
+  captureFrame(options?: CaptureFrameOptions): string | null;
   dispose(): void;
 }
 
@@ -3962,17 +3969,20 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         }
       }
     };
-    const resize = () => {
-      const width = Math.max(1, options.container.clientWidth);
-      const height = Math.max(1, options.container.clientHeight);
-      renderer.setPixelRatio(dpr());
-      renderer.setSize(width, height, false);
-      postState.pipeline?.setPixelRatio(dpr());
-      postState.pipeline?.setSize(width, height);
+    const resizeTo = (width: number, height: number, pixelRatio: number) => {
+      const safeWidth = Math.max(1, width);
+      const safeHeight = Math.max(1, height);
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(safeWidth, safeHeight, false);
+      postState.pipeline?.setPixelRatio(pixelRatio);
+      postState.pipeline?.setSize(safeWidth, safeHeight);
       if (camera instanceof THREE.PerspectiveCamera) {
-        camera.aspect = width / height;
+        camera.aspect = safeWidth / safeHeight;
         camera.updateProjectionMatrix();
       }
+    };
+    const resize = () => {
+      resizeTo(options.container.clientWidth, options.container.clientHeight, dpr());
     };
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(options.container);
@@ -4306,14 +4316,28 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         camera.updateMatrixWorld();
         return true;
       },
-      captureFrame() {
+      captureFrame(options?: CaptureFrameOptions) {
         if (disposed) return null;
+        const width = options?.width;
+        const height = options?.height;
+        const sized = width !== undefined || height !== undefined;
+        if (sized) {
+          const validWidth = typeof width === "number" && Number.isInteger(width) && width >= 16 && width <= 4096;
+          const validHeight = typeof height === "number" && Number.isInteger(height) && height >= 16 && height <= 4096;
+          if (!validWidth || !validHeight) return null;
+        }
         try {
+          if (sized) resizeTo(width as number, height as number, 1);
           // Render synchronously so the drawing buffer is still valid for toDataURL in the same task.
           renderFrame(0);
           return renderer.domElement.toDataURL("image/png");
         } catch {
           return null;
+        } finally {
+          if (sized) {
+            resize();
+            renderFrame(0);
+          }
         }
       },
       setQuality(next: QualityTier) {

@@ -101,10 +101,37 @@ const PIE_CAPTURE_STEPS_PER_FRAME = 6;
 const SEQUENCE_MIN_FRAMES = 2;
 const SEQUENCE_MAX_FRAMES = 24;
 const DEFAULT_SEQUENCE_FRAMES = 6;
+const SEQUENCE_MAX_EDGE = 4096;
+const SEQUENCE_RESOLUTIONS = [
+  { id: "native", label: "NATIVE", edge: null },
+  { id: "720p", label: "720P", edge: 720 },
+  { id: "1080p", label: "1080P", edge: 1080 },
+  { id: "1440p", label: "1440P", edge: 1440 },
+] as const;
+type SequenceResolutionId = (typeof SEQUENCE_RESOLUTIONS)[number]["id"];
 
 function clampSequenceFrames(value: number) {
   if (!Number.isFinite(value)) return DEFAULT_SEQUENCE_FRAMES;
   return Math.min(SEQUENCE_MAX_FRAMES, Math.max(SEQUENCE_MIN_FRAMES, Math.round(value)));
+}
+
+function evenSize(value: number) {
+  return Math.max(2, Math.round(value / 2) * 2);
+}
+
+function resolveSequenceSize(nativeWidth: number, nativeHeight: number, resolution: SequenceResolutionId) {
+  const preset = SEQUENCE_RESOLUTIONS.find((item) => item.id === resolution);
+  if (!preset || preset.edge === null || nativeWidth <= 0 || nativeHeight <= 0) return null;
+  const aspect = nativeWidth / nativeHeight;
+  let width = aspect >= 1 ? evenSize(preset.edge * aspect) : preset.edge;
+  let height = aspect >= 1 ? preset.edge : evenSize(preset.edge / aspect);
+  const longest = Math.max(width, height);
+  if (longest > SEQUENCE_MAX_EDGE) {
+    const scale = SEQUENCE_MAX_EDGE / longest;
+    width = evenSize(width * scale);
+    height = evenSize(height * scale);
+  }
+  return { width, height };
 }
 type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up" | "christmas-16x9" | "christmas-9x16";
 type TimelinePresetValue = TimelinePresetId | "custom";
@@ -331,6 +358,7 @@ export function App() {
   const [sequenceNote, setSequenceNote] = useState<string | null>(null);
   const [sequenceFramesInput, setSequenceFramesInput] = useState(String(DEFAULT_SEQUENCE_FRAMES));
   const sequenceFrames = clampSequenceFrames(Number.parseInt(sequenceFramesInput, 10));
+  const [sequenceResolution, setSequenceResolution] = useState<SequenceResolutionId>("native");
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
@@ -1756,6 +1784,9 @@ export function App() {
     const instance = experience.current;
     if (!instance || sequenceBusy) return;
     const frameCount = sequenceFrames;
+    const nativeWidth = instance.renderer.domElement.width;
+    const nativeHeight = instance.renderer.domElement.height;
+    const captureSize = resolveSequenceSize(nativeWidth, nativeHeight, sequenceResolution);
     setSequenceBusy(true);
     setSequenceNote("CAPTURING…");
     const timeline = timelineRef.current;
@@ -1816,7 +1847,7 @@ export function App() {
             elapsedSeconds: Number(snapshot.elapsedSeconds.toFixed(4)),
           });
         }
-        const dataUrl = instance.captureFrame();
+        const dataUrl = instance.captureFrame(captureSize ?? undefined);
         if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("capture failed");
         const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
         const bytes = new Uint8Array(binary.length);
@@ -1829,8 +1860,8 @@ export function App() {
         frames: frameCount,
         fps: timeline && timeline.duration > 0 ? Number(((frameCount - 1) / timeline.duration).toFixed(3)) : 8,
         aspect,
-        width: instance.renderer.domElement.width,
-        height: instance.renderer.domElement.height,
+        width: captureSize?.width ?? nativeWidth,
+        height: captureSize?.height ?? nativeHeight,
       };
       if (timeline) {
         manifestPayload.cameraTimeline = {
@@ -2671,6 +2702,22 @@ export function App() {
           <div className="director-transport">
             <button type="button" className="tool-button" data-testid="capture-frame" onClick={captureFrame}>CAPTURE PNG</button>
             <span className="tool-readout" data-testid="capture-note">{captureNote ?? "STILL FRAME"}</span>
+          </div>
+          <div className="director-transport">
+            <label className="mono" htmlFor="sequence-resolution">RESOLUTION</label>
+            <select
+              id="sequence-resolution"
+              className="select"
+              data-testid="sequence-resolution"
+              value={sequenceResolution}
+              disabled={sequenceBusy}
+              onChange={(event) => setSequenceResolution(event.target.value as SequenceResolutionId)}
+              aria-label="Sequence capture resolution"
+            >
+              {SEQUENCE_RESOLUTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
           </div>
           <div className="director-transport">
             <label className="mono" htmlFor="sequence-frames">FRAMES</label>
