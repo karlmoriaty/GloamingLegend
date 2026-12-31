@@ -2,7 +2,7 @@
 
 - 日期：2026-12-29
 - 分支：`feat/m13-jolt-core` 及后续 `feat/m13-replay-cli` / `feat/m13-distance-constraint` / `feat/m13-physics-schema` 等
-- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺真实凸包/网格碰撞体（`_col_*` 代理已支持 AABB 静态盒自动装配）、`createExperience` 游戏循环与编辑器物理面板（viewer PIE 已支持碰撞线框开关、编辑态碰撞线框预览，runtime 已交付胶囊角色控制器）**
+- 状态：**主体完成（M13-A/B/C/D/E 多个切片已交付）；仍缺真实凸包/网格碰撞体（`_col_*` 代理已支持 AABB 静态盒自动装配）、编辑器物理面板与全量 Merry Christmas 专属道具物理映射（viewer PIE 已支持碰撞线框开关、编辑态碰撞线框预览，runtime 已交付胶囊角色控制器与 `createExperience` 场景物理回放）**
 - 对照契约：[M13-Physics-Contract-v0.1](M13-Physics-Contract-v0.1.md)
 
 ## 1. 交付物
@@ -30,7 +30,7 @@
 
 1. **M13-B/D**：真实凸包/三角网格碰撞体未实现；`_col_*` 碰撞代理已支持按子树世界 AABB 自动装配静态盒刚体（见第 4 节追加记录）；胶囊角色控制器基础运行时已交付（`@gloaminglegend/runtime/character-controller`，见第 4 节追加记录）；Schema v2 `physics` 段、`physicsBody`/`physics.joints`（distance/point/hinge/slider/sixdof）、碰撞层矩阵、触发器、接触碰撞事件与 solver 参数已交付。
 2. **M13-C**：编辑器 workbench 无物理面板/物理体参数编辑；viewer Physics PIE 已支持独立刚体堆与场景 `physicsBody`/`joints` 元数据驱动（暂停/单步/碰撞线框开关），并新增编辑态碰撞线框预览；CLI 确定性回放 v1 与 `physics simulate`/`physics scene --emit-replay` 已交付。
-3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；同体叠加 point+hinge+slider 约束已验证确定性（见第 4 节末尾追加记录）。
+3. **M13-D**：本机已有 Emscripten 7.0.5 构建的 WASM 回放与实时会话（`createPhysicsSession`）；实时会话 `applyCommand` 已支持 5 类约束添加命令（与回放共享参数校验与实现），新增分层射线查询 `castRay(origin, direction, maxDistance, layerMask?)`（复用既有原生 `gj_world_cast_ray_layers` 导出）与非传感器接触事件 `contactEvents`（enter/stay/exit/solved，含接触点、法线、穿透深度与求解冲量）；同体叠加 point+hinge+slider 约束已验证确定性（见第 4 节末尾追加记录）；runtime `createExperience({ physics: true })` 与 `Experience.physics` 已交付场景物理回放（见第 4 节追加记录）。
 4. **M13-E**：Merry Christmas 物理场景与 `gift-burst`/`zero-gravity-candies` 两条确定性回放已交付；1:1 视觉/交互/音频/基准资产缺口见 `M15-MerryChristmas-Progress-v0.1.md`。
 5. 物理层未实现多线程 JobSystem（为保证确定性刻意使用单线程）；大规模场景吞吐尚未评估。
 
@@ -155,3 +155,5 @@ viewer 场景物理 PIE（同分支）：`apps/interior-viewer/src/physicsPie.ts
 碰撞代理自动装配（同分支）：`buildScenePhysicsWorld` 支持识别 `_col_convex`/`_col_trimesh` 后缀及 `collision_type`/`gloamingLegend.collision.type` 元数据，将无显式 `physicsBody` 的代理节点按子树网格世界 AABB 装配为静态盒刚体（世界中心与半长参数、默认摩擦 0.5/阻尼 0.05/层 0/非触发），显式 `physicsBody` 仍优先；退化/零厚度或无网格代理跳过，缺 id/重复 id 抛错。`tests/runtime/scene-physics.test.ts` 新增 4 项（代理盒装配、显式元数据覆盖、退化代理跳过、`_col_*` 代理地面驱动 WASM 落球），增至 19 项，`npm run test:runtime` **171/171**；同步更新 M13 契约。
 
 viewer 编辑态碰撞线框预览（同分支）：新增 `apps/interior-viewer/src/colliderPreview.ts`，`attachColliderPreview(scene)` 基于 `buildScenePhysicsWorld` 在世界空间生成 `gloaming-collider-preview` 线框组（盒/球分别用 `EdgesGeometry`/`WireframeGeometry`，跳过无限平面但计入总数，附带 `nodeId`/`shape`），Director Physics PIE 区新增 `COLLIDERS` 开关与计数状态，无碰撞体或 PIE 运行中禁用，启动 PIE 时自动隐藏，场景重载/卸载时释放资源；viewer E2E 新增 `toggles edit-mode collider preview from scene physics metadata`（2 碰撞体/1 线框、隐藏/显示切换与 y=1.5 位置）4.3s 通过，场景 PIE E2E 回归 8.7s 通过，`npm --prefix apps/interior-viewer run build` 成功；同步更新 M13 契约。
+
+runtime `createExperience` 场景物理回放（同分支）：新增 `createScenePhysicsPlayback(source)` 以 `buildScenePhysicsWorld` 装配刚体并创建 WASM 实时会话、在 step 0 应用关节命令，将非静态刚体世界变换换算回父空间写回场景节点；固定步长累加器每次 `advance` 最多 6 步（delta 上限 0.25s），`stepIndex` 随步递增、`dispose` 幂等。`createExperience(options)` 新增 `physics?: boolean`（ready 前启动回放），`Experience.physics` 暴露 `active`/`bodyCount`/`stepIndex`/`start()`/`stop()`，回放仅在 `playing && !paused` 时随动画循环推进；viewer 支持 `?physics` 启用。`tests/runtime/scene-physics.test.ts` 新增 2 项（无刚体返回 null、动态盒落地驱动），增至 21 项，`npm run test:runtime` **173/173**；viewer E2E 新增 `runs scene physics playback through createExperience`（`?physics=1`，断言 `bodyCount:2`、`stepIndex>=90`、sofa y∈[0.3,0.9] 且暂停后步数不变），本机 8.2s 通过，3 项物理 E2E 回归 12.7s 通过；runtime 与 viewer build 成功；同步更新 M13 契约。

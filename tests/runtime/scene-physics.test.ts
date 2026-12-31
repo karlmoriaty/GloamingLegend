@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
   buildScenePhysicsWorld,
+  createScenePhysicsPlayback,
   readPhysicsBody,
   readScenePhysicsSettings,
   type ScenePhysicsSettings,
@@ -647,6 +648,36 @@ describe("scene physics world assembly", () => {
     } finally {
       session.dispose();
     }
+  });
+
+  it("returns null scene physics playback when no bodies are assembled", async () => {
+    expect(await createScenePhysicsPlayback(new THREE.Group())).toBeNull();
+  });
+
+  it("drives dynamic scene nodes through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 2, 0]);
+    root.add(ground, box);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    expect(playback!.bodyCount).toBe(2);
+    expect(playback!.fixedDeltaSeconds).toBeCloseTo(1 / 60);
+    expect(playback!.stepIndex).toBe(0);
+    expect(box.position.y).toBe(2);
+    expect(playback!.advance(0)).toBe(0);
+    expect(playback!.advance(-1)).toBe(0);
+    expect(playback!.advance(1 / 60)).toBe(1);
+    for (let index = 0; index < 60; index += 1) playback!.advance(1 / 30);
+    expect(playback!.stepIndex).toBe(121);
+    expect(box.position.y).toBeGreaterThan(0.4);
+    expect(box.position.y).toBeLessThan(0.9);
+    expect(ground.position.y).toBe(0);
+    playback!.dispose();
+    playback!.dispose();
+    expect(playback!.advance(0.1)).toBe(0);
   });
 });
 
