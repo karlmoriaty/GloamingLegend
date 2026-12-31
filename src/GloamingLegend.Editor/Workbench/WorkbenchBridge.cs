@@ -431,7 +431,12 @@ public sealed class WorkbenchBridge
                     node.PhysicsBody.LinearDamping,
                     node.PhysicsBody.AngularDamping,
                     node.PhysicsBody.CollisionLayer,
-                    node.PhysicsBody.Trigger),
+                    node.PhysicsBody.Trigger,
+                    node.PhysicsBody.Shape is { } shape ? KindText(shape) : null,
+                    node.PhysicsBody.Params?.ToArray(),
+                    node.PhysicsBody.Points?.ToArray(),
+                    node.PhysicsBody.Vertices?.ToArray(),
+                    node.PhysicsBody.Indices?.ToArray()),
             node.Tags.ToArray(),
             sections);
     }

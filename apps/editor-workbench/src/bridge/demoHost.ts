@@ -19,6 +19,7 @@ import {
   type NodeKind,
   type PhysicsAxisLimitDto,
   type PhysicsBodyDto,
+  type PhysicsBodyShape,
   type PhysicsDto,
   type PhysicsJointDto,
   type PhysicsJointKind,
@@ -109,6 +110,16 @@ function requireBool(value: unknown, field: string): boolean {
     throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是布尔值`);
   }
   return value;
+}
+
+function requireNumberList(value: unknown, field: string): number[] {
+  if (!Array.isArray(value)) throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是数字数组`);
+  return value.map((item, index) => requireNumber(item, `${field}[${index}]`));
+}
+
+function requireIntegerList(value: unknown, field: string): number[] {
+  if (!Array.isArray(value)) throw new HostError(ErrorCodes.invalidArguments, `${field} 必须是整数数组`);
+  return value.map((item, index) => requireInteger(item, `${field}[${index}]`));
 }
 
 function nullableNumber(value: unknown, field: string): number | null {
@@ -314,6 +325,93 @@ function validateSixDofLimits(
     if (limit.min! > limit.max!) fail("Sixdof limited axis requires min <= max.");
     if (angular && (limit.min! < -Math.PI - 1e-9 || limit.max! > Math.PI + 1e-9)) {
       fail("Sixdof angular limits must be within [-pi, pi].");
+    }
+  }
+}
+
+function validatePhysicsBodyShape(body: PhysicsBodyDto): void {
+  const fail = (message: string): never => {
+    throw new HostError(ErrorCodes.commandFailed, `场景校验失败：${message}`);
+  };
+  const hasEntries = (values: number[] | null | undefined): boolean =>
+    values !== null && values !== undefined && values.length > 0;
+  const rejectPayload = (shape: PhysicsBodyShape, allowPoints: boolean, allowVertices: boolean): void => {
+    if (!allowPoints && hasEntries(body.points)) fail(`Field 'points' is not valid for physics shape '${shape}'.`);
+    if (!allowVertices && hasEntries(body.vertices)) fail(`Field 'vertices' is not valid for physics shape '${shape}'.`);
+    if (!allowVertices && hasEntries(body.indices)) fail(`Field 'indices' is not valid for physics shape '${shape}'.`);
+  };
+  const requireEmptyParams = (shape: PhysicsBodyShape): void => {
+    if (hasEntries(body.params)) fail(`${shape} shape params must be empty; omit or use [].`);
+  };
+  const requirePositiveParams = (count: number): void => {
+    if (!body.params) fail(`Shape params must contain ${count} component(s).`);
+    if (body.params!.length !== count) fail(`Expected ${count} shape parameter(s); actual ${body.params!.length}.`);
+    if (body.params!.some((value) => !(value > 0))) fail("Shape parameters must be positive.");
+  };
+  const shape = body.shape ?? null;
+  if (shape === null) {
+    if (hasEntries(body.params) || hasEntries(body.points) || hasEntries(body.vertices) || hasEntries(body.indices)) {
+      fail("Explicit shape payload (params/points/vertices/indices) requires physicsBody.shape.");
+    }
+    return;
+  }
+  switch (shape) {
+    case "box":
+      requirePositiveParams(3);
+      rejectPayload(shape, false, false);
+      break;
+    case "sphere":
+      requirePositiveParams(1);
+      rejectPayload(shape, false, false);
+      break;
+    case "plane":
+      requireEmptyParams(shape);
+      rejectPayload(shape, false, false);
+      if (body.motion !== "static") fail("Plane physics shape must use static motion.");
+      if (body.trigger) fail("Plane physics shape cannot be a trigger.");
+      break;
+    case "convex":
+      requireEmptyParams(shape);
+      rejectPayload(shape, true, false);
+      if (!body.points) fail("Shape requires 'points' as flat xyz triples.");
+      if (body.points!.length % 3 !== 0) fail("Field 'points' must contain a multiple of 3 coordinates.");
+      if (body.points!.length % 3 === 0) {
+        const pointCount = body.points!.length / 3;
+        if (pointCount < 4 || pointCount > 256) {
+          fail(`Field 'points' must contain 4..256 points; actual ${pointCount}.`);
+        }
+      }
+      if (body.points!.some((value) => !Number.isFinite(value))) fail("Field 'points' must be finite.");
+      break;
+    case "trimesh": {
+      requireEmptyParams(shape);
+      rejectPayload(shape, false, true);
+      if (!body.vertices) fail("Shape requires 'vertices' as flat xyz triples.");
+      if (body.vertices!.length % 3 !== 0) fail("Field 'vertices' must contain a multiple of 3 coordinates.");
+      if (body.vertices!.length % 3 === 0) {
+        const pointCount = body.vertices!.length / 3;
+        if (pointCount < 3) fail(`Field 'vertices' must contain at least 3 points; actual ${pointCount}.`);
+      }
+      if (body.vertices!.some((value) => !Number.isFinite(value))) fail("Field 'vertices' must be finite.");
+      if (!body.indices) fail("Trimesh shape requires 'indices'.");
+      if (body.indices!.length === 0 || body.indices!.length % 3 !== 0) {
+        fail("Trimesh indices must contain a positive multiple of 3 entries.");
+      }
+      const vertexCount = body.vertices!.length % 3 === 0 ? body.vertices!.length / 3 : null;
+      for (const value of body.indices!) {
+        if (value < 0) fail("Trimesh indices cannot be negative.");
+        if (vertexCount !== null && value >= vertexCount) {
+          fail(`Trimesh index ${value} is out of range for ${vertexCount} vertices.`);
+        }
+      }
+      for (let start = 0; start + 2 < body.indices!.length; start += 3) {
+        const a = body.indices![start];
+        const b = body.indices![start + 1];
+        const c = body.indices![start + 2];
+        if (a === b || a === c || b === c) fail("Trimesh triangle indices must reference distinct vertices.");
+      }
+      if (body.motion !== "static") fail("Trimesh physics shape must use static motion.");
+      break;
     }
   }
 }
@@ -1077,6 +1175,38 @@ export class DemoHost {
         if (args.trigger !== undefined) {
           next.trigger = requireBool(args.trigger, "trigger");
         }
+        if (args.shape !== undefined) {
+          if (args.shape === null) {
+            delete next.shape;
+            delete next.params;
+            delete next.points;
+            delete next.vertices;
+            delete next.indices;
+          } else {
+            next.shape = pick<PhysicsBodyShape>(args.shape, ["box", "sphere", "plane", "convex", "trimesh"], "shape");
+            delete next.params;
+            delete next.points;
+            delete next.vertices;
+            delete next.indices;
+          }
+        }
+        if (args.params !== undefined) {
+          if (args.params === null) delete next.params;
+          else next.params = requireNumberList(args.params, "params");
+        }
+        if (args.points !== undefined) {
+          if (args.points === null) delete next.points;
+          else next.points = requireNumberList(args.points, "points");
+        }
+        if (args.vertices !== undefined) {
+          if (args.vertices === null) delete next.vertices;
+          else next.vertices = requireNumberList(args.vertices, "vertices");
+        }
+        if (args.indices !== undefined) {
+          if (args.indices === null) delete next.indices;
+          else next.indices = requireIntegerList(args.indices, "indices");
+        }
+        validatePhysicsBodyShape(next);
         node.physicsBody = next;
         return;
       }

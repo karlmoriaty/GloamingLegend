@@ -12,6 +12,7 @@ export type CameraKind = "perspective" | "orthographic";
 export type AlphaMode = "opaque" | "mask" | "blend";
 export type ToneMappingKind = "linear" | "aces" | "agx" | "reinhard";
 export type PhysicsMotionKind = "static" | "dynamic" | "kinematic";
+export type PhysicsBodyShape = "box" | "sphere" | "plane" | "convex" | "trimesh";
 export type GizmoMode = "select" | "translate" | "rotate" | "scale";
 export type GizmoSpace = "local" | "world";
 
@@ -95,6 +96,11 @@ export interface PhysicsBodyDto {
   angularDamping: number;
   collisionLayer: number;
   trigger: boolean;
+  shape?: PhysicsBodyShape | null;
+  params?: number[] | null;
+  points?: number[] | null;
+  vertices?: number[] | null;
+  indices?: number[] | null;
 }
 
 export interface PhysicsSolverDto {

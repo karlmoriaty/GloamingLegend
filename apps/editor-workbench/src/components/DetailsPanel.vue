@@ -8,6 +8,7 @@ import type {
   LightKind,
   PhysicsAxisLimitDto,
   PhysicsAxisMode,
+  PhysicsBodyShape,
   PhysicsJointDto,
   PhysicsJointKind,
   PhysicsMotionKind,
@@ -37,6 +38,14 @@ const lightKinds: LightKind[] = ["directional", "point", "spot"];
 const cameraKinds: CameraKind[] = ["perspective", "orthographic"];
 const alphaModes: AlphaMode[] = ["opaque", "mask", "blend"];
 const motionKinds: PhysicsMotionKind[] = ["static", "dynamic", "kinematic"];
+const physicsBodyShapes: Array<{ value: "" | PhysicsBodyShape; label: string }> = [
+  { value: "", label: "由几何推导（默认）" },
+  { value: "box", label: "Box 盒体" },
+  { value: "sphere", label: "Sphere 球体" },
+  { value: "plane", label: "Plane 平面" },
+  { value: "convex", label: "Convex Hull 凸包" },
+  { value: "trimesh", label: "Trimesh 三角网格" },
+];
 const AXES = ["X", "Y", "Z"];
 const jointKinds: Array<{ value: PhysicsJointKind; label: string; short: string }> = [
   { value: "distance", label: "距离 Distance", short: "+ 距离" },
@@ -251,6 +260,12 @@ const physicsBodyDraft = reactive({
   angularDamping: 0.05,
   collisionLayer: 0,
   trigger: false,
+  shape: "" as "" | PhysicsBodyShape,
+  paramsText: "",
+  pointsText: "",
+  verticesText: "",
+  indicesText: "",
+  shapeError: "",
 });
 const physicsSummary = computed(() => {
   const current = physics.value;
@@ -329,6 +344,12 @@ watch(
       physicsBodyDraft.angularDamping = next.physicsBody.angularDamping;
       physicsBodyDraft.collisionLayer = next.physicsBody.collisionLayer;
       physicsBodyDraft.trigger = next.physicsBody.trigger;
+      physicsBodyDraft.shape = next.physicsBody.shape ?? "";
+      physicsBodyDraft.paramsText = formatShapeList(next.physicsBody.params);
+      physicsBodyDraft.pointsText = formatShapeList(next.physicsBody.points);
+      physicsBodyDraft.verticesText = formatShapeList(next.physicsBody.vertices);
+      physicsBodyDraft.indicesText = formatShapeList(next.physicsBody.indices);
+      physicsBodyDraft.shapeError = "";
     } else {
       physicsBodyDraft.enabled = false;
       physicsBodyDraft.motion = "static";
@@ -338,6 +359,12 @@ watch(
       physicsBodyDraft.angularDamping = 0.05;
       physicsBodyDraft.collisionLayer = 0;
       physicsBodyDraft.trigger = false;
+      physicsBodyDraft.shape = "";
+      physicsBodyDraft.paramsText = "";
+      physicsBodyDraft.pointsText = "";
+      physicsBodyDraft.verticesText = "";
+      physicsBodyDraft.indicesText = "";
+      physicsBodyDraft.shapeError = "";
     }
   },
   { immediate: true, deep: true },
@@ -696,6 +723,75 @@ function commitPhysicsBody(): void {  const current = selection.value;
     },
     "修改物理体",
   );
+}
+
+function formatShapeList(values: number[] | null | undefined): string {
+  return values && values.length > 0 ? values.join(", ") : "";
+}
+
+function parseShapeNumbers(text: string): number[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const values: number[] = [];
+  for (const part of trimmed.split(/[\s,]+/)) {
+    const value = Number(part);
+    if (!Number.isFinite(value)) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+function parseShapeIntegers(text: string): number[] | null {
+  const values = parseShapeNumbers(text);
+  if (!values || values.some((value) => !Number.isInteger(value))) return null;
+  return values;
+}
+
+async function commitPhysicsShape(): Promise<void> {
+  const current = selection.value;
+  if (!current || readOnly.value || current.kind !== "mesh") return;
+  physicsBodyDraft.shapeError = "";
+  const shape = physicsBodyDraft.shape;
+  if (!shape) {
+    const ok = await store.execute("setPhysicsBody", { nodeId: current.nodeId, shape: null }, "清除显式碰撞形状");
+    if (!ok) physicsBodyDraft.shapeError = "清除形状失败，场景未修改。";
+    return;
+  }
+  const args: Record<string, unknown> = { nodeId: current.nodeId, shape };
+  if (shape === "box" || shape === "sphere") {
+    const params = parseShapeNumbers(physicsBodyDraft.paramsText);
+    if (!params) {
+      physicsBodyDraft.shapeError = "形状参数必须是逗号或空格分隔的数字。";
+      return;
+    }
+    args.params = params;
+  } else if (shape === "convex") {
+    const points = parseShapeNumbers(physicsBodyDraft.pointsText);
+    if (!points) {
+      physicsBodyDraft.shapeError = "凸包点坐标必须是逗号或空格分隔的数字。";
+      return;
+    }
+    args.params = [];
+    args.points = points;
+  } else if (shape === "trimesh") {
+    const vertices = parseShapeNumbers(physicsBodyDraft.verticesText);
+    const indices = parseShapeIntegers(physicsBodyDraft.indicesText);
+    if (!vertices) {
+      physicsBodyDraft.shapeError = "顶点坐标必须是逗号或空格分隔的数字。";
+      return;
+    }
+    if (!indices) {
+      physicsBodyDraft.shapeError = "三角形索引必须是逗号或空格分隔的整数。";
+      return;
+    }
+    args.params = [];
+    args.vertices = vertices;
+    args.indices = indices;
+  } else {
+    args.params = [];
+  }
+  const ok = await store.execute("setPhysicsBody", args, "修改碰撞形状");
+  if (!ok) physicsBodyDraft.shapeError = "形状校验失败，场景未修改。";
 }
 
 function applyPreset(preset: string): void {
@@ -1493,6 +1589,88 @@ function applyPreset(preset: string): void {
               @change="commitPhysicsBody()"
             />
           </div>
+          <div class="field-row">
+            <label for="physics-body-shape">碰撞形状</label>
+            <select
+              id="physics-body-shape"
+              v-model="physicsBodyDraft.shape"
+              :disabled="readOnly"
+              data-testid="physics-body-shape"
+            >
+              <option v-for="option in physicsBodyShapes" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </div>
+          <div v-if="physicsBodyDraft.shape === 'box'" class="field-row">
+            <label for="physics-body-shape-params">半长 x,y,z</label>
+            <input
+              id="physics-body-shape-params"
+              v-model="physicsBodyDraft.paramsText"
+              type="text"
+              placeholder="0.5, 0.5, 0.5"
+              :disabled="readOnly"
+              data-testid="physics-body-shape-params"
+            />
+          </div>
+          <div v-else-if="physicsBodyDraft.shape === 'sphere'" class="field-row">
+            <label for="physics-body-shape-params">半径</label>
+            <input
+              id="physics-body-shape-params"
+              v-model="physicsBodyDraft.paramsText"
+              type="text"
+              placeholder="0.5"
+              :disabled="readOnly"
+              data-testid="physics-body-shape-params"
+            />
+          </div>
+          <div v-else-if="physicsBodyDraft.shape === 'convex'" class="field-row">
+            <label for="physics-body-shape-points">凸包点 xyz</label>
+            <textarea
+              id="physics-body-shape-points"
+              v-model="physicsBodyDraft.pointsText"
+              rows="3"
+              placeholder="1,0,0, -1,0,0, 0,1,0, 0,-1,0"
+              :disabled="readOnly"
+              data-testid="physics-body-shape-points"
+            />
+          </div>
+          <template v-else-if="physicsBodyDraft.shape === 'trimesh'">
+            <div class="field-row">
+              <label for="physics-body-shape-vertices">顶点 xyz</label>
+              <textarea
+                id="physics-body-shape-vertices"
+                v-model="physicsBodyDraft.verticesText"
+                rows="3"
+                placeholder="0,0,0, 1,0,0, 0,1,0"
+                :disabled="readOnly"
+                data-testid="physics-body-shape-vertices"
+              />
+            </div>
+            <div class="field-row">
+              <label for="physics-body-shape-indices">三角形索引</label>
+              <input
+                id="physics-body-shape-indices"
+                v-model="physicsBodyDraft.indicesText"
+                type="text"
+                placeholder="0, 1, 2"
+                :disabled="readOnly"
+                data-testid="physics-body-shape-indices"
+              />
+            </div>
+          </template>
+          <p v-if="physicsBodyDraft.shape === 'plane'" class="hint-text">平面无需参数，仅支持静态运动且不能作为触发器。</p>
+          <div class="field-row">
+            <button
+              type="button"
+              :disabled="readOnly"
+              data-testid="physics-body-shape-apply"
+              @click="commitPhysicsShape()"
+            >
+              应用形状
+            </button>
+          </div>
+          <p v-if="physicsBodyDraft.shapeError" class="hint-text" data-testid="physics-body-shape-error">
+            {{ physicsBodyDraft.shapeError }}
+          </p>
         </template>
         <p class="hint-text">物理体参数写入节点 physicsBody；运行时按运动类型与碰撞层参与 Jolt 模拟。</p>
       </section>

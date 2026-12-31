@@ -102,7 +102,12 @@ public sealed record WorkbenchPhysicsBodyDto(
     double LinearDamping,
     double AngularDamping,
     int CollisionLayer,
-    bool Trigger);
+    bool Trigger,
+    string? Shape = null,
+    IReadOnlyList<double>? Params = null,
+    IReadOnlyList<double>? Points = null,
+    IReadOnlyList<double>? Vertices = null,
+    IReadOnlyList<int>? Indices = null);
 
 public sealed record WorkbenchPhysicsSolverDto(
     int VelocitySteps,
