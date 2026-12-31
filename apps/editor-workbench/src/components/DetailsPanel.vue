@@ -2,7 +2,19 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, watch } from "vue";
-import type { AlphaMode, CameraKind, LightKind, PhysicsMotionKind, PostSettingsDto, ToneMappingKind } from "../bridge/protocol";
+import type {
+  AlphaMode,
+  CameraKind,
+  LightKind,
+  PhysicsAxisLimitDto,
+  PhysicsAxisMode,
+  PhysicsJointDto,
+  PhysicsJointKind,
+  PhysicsMotionKind,
+  PostSettingsDto,
+  ToneMappingKind,
+  WorkbenchTreeNode,
+} from "../bridge/protocol";
 import { useWorkbench } from "../state/injection";
 
 const store = useWorkbench();
@@ -25,6 +37,120 @@ const lightKinds: LightKind[] = ["directional", "point", "spot"];
 const cameraKinds: CameraKind[] = ["perspective", "orthographic"];
 const alphaModes: AlphaMode[] = ["opaque", "mask", "blend"];
 const motionKinds: PhysicsMotionKind[] = ["static", "dynamic", "kinematic"];
+const AXES = ["X", "Y", "Z"];
+const jointKinds: Array<{ value: PhysicsJointKind; label: string; short: string }> = [
+  { value: "distance", label: "距离 Distance", short: "+ 距离" },
+  { value: "point", label: "点 Point", short: "+ 点" },
+  { value: "hinge", label: "铰链 Hinge", short: "+ 铰链" },
+  { value: "slider", label: "滑动 Slider", short: "+ 滑动" },
+  { value: "sixdof", label: "六自由度 SixDOF", short: "+ 6DOF" },
+];
+const limitModes: Array<{ value: PhysicsAxisMode; label: string }> = [
+  { value: "fixed", label: "锁定" },
+  { value: "free", label: "自由" },
+  { value: "limited", label: "限位" },
+];
+interface JointLimitDraft {
+  mode: PhysicsAxisMode;
+  min: string;
+  max: string;
+}
+interface JointDraft {
+  id: string;
+  kind: PhysicsJointKind;
+  bodyA: string;
+  bodyB: string;
+  pointA: number[];
+  pointB: number[];
+  axis: number[];
+  min: string;
+  max: string;
+  springEnabled: boolean;
+  springFrequency: string;
+  springDamping: string;
+  axisX: number[];
+  axisY: number[];
+  axisX2: number[];
+  axisY2: number[];
+  linearLimits: JointLimitDraft[];
+  angularLimits: JointLimitDraft[];
+}
+function optionalNumber(value: string): number | null {
+  const raw = value.trim();
+  if (raw === "") return null;
+  return Number(raw);
+}
+function limitDraftFromDto(limit: PhysicsAxisLimitDto): JointLimitDraft {
+  return {
+    mode: limit.mode,
+    min: limit.min === null ? "" : String(limit.min),
+    max: limit.max === null ? "" : String(limit.max),
+  };
+}
+function emptyLimitDraft(): JointLimitDraft {
+  return { mode: "free", min: "", max: "" };
+}
+function draftFromJointDto(dto: PhysicsJointDto): JointDraft {
+  const axisX = dto.axisX ? [...dto.axisX] : [1, 0, 0];
+  const axisY = dto.axisY ? [...dto.axisY] : [0, 1, 0];
+  return {
+    id: dto.id,
+    kind: dto.kind,
+    bodyA: dto.bodyA,
+    bodyB: dto.bodyB,
+    pointA: [...dto.pointA],
+    pointB: [...dto.pointB],
+    axis: dto.axis ? [...dto.axis] : [0, 1, 0],
+    min: dto.min === null ? "" : String(dto.min),
+    max: dto.max === null ? "" : String(dto.max),
+    springEnabled: dto.springFrequency !== null || dto.springDamping !== null,
+    springFrequency: dto.springFrequency === null ? "" : String(dto.springFrequency),
+    springDamping: dto.springDamping === null ? "" : String(dto.springDamping),
+    axisX,
+    axisY,
+    axisX2: dto.axisX2 ? [...dto.axisX2] : [...axisX],
+    axisY2: dto.axisY2 ? [...dto.axisY2] : [...axisY],
+    linearLimits: dto.linearLimits ? dto.linearLimits.map(limitDraftFromDto) : [emptyLimitDraft(), emptyLimitDraft(), emptyLimitDraft()],
+    angularLimits: dto.angularLimits
+      ? dto.angularLimits.map(limitDraftFromDto)
+      : [emptyLimitDraft(), emptyLimitDraft(), emptyLimitDraft()],
+  };
+}
+function buildJointDto(joint: JointDraft): PhysicsJointDto {
+  const isAxisKind = joint.kind === "hinge" || joint.kind === "slider";
+  const hasLimits = joint.min.trim() !== "" || joint.max.trim() !== "";
+  const springKind = joint.kind === "distance" || joint.kind === "sixdof";
+  const toLimitDto = (limit: JointLimitDraft): PhysicsAxisLimitDto => ({
+    mode: limit.mode,
+    min: limit.mode === "limited" ? optionalNumber(limit.min) : null,
+    max: limit.mode === "limited" ? optionalNumber(limit.max) : null,
+  });
+  return {
+    id: joint.id.trim(),
+    kind: joint.kind,
+    bodyA: joint.bodyA,
+    bodyB: joint.bodyB,
+    pointA: joint.pointA.map(Number),
+    pointB: joint.pointB.map(Number),
+    axis: isAxisKind ? joint.axis.map(Number) : null,
+    min: joint.kind === "distance" || (isAxisKind && hasLimits) ? optionalNumber(joint.min) : null,
+    max: joint.kind === "distance" || (isAxisKind && hasLimits) ? optionalNumber(joint.max) : null,
+    springFrequency: springKind && joint.springEnabled ? optionalNumber(joint.springFrequency) : null,
+    springDamping: springKind && joint.springEnabled ? optionalNumber(joint.springDamping) : null,
+    axisX: joint.kind === "sixdof" ? joint.axisX.map(Number) : null,
+    axisY: joint.kind === "sixdof" ? joint.axisY.map(Number) : null,
+    axisX2: joint.kind === "sixdof" ? joint.axisX2.map(Number) : null,
+    axisY2: joint.kind === "sixdof" ? joint.axisY2.map(Number) : null,
+    linearLimits: joint.kind === "sixdof" ? joint.linearLimits.map(toLimitDto) : null,
+    angularLimits: joint.kind === "sixdof" ? joint.angularLimits.map(toLimitDto) : null,
+  };
+}
+function containsNonFinite(value: unknown): boolean {
+  if (typeof value === "number") return !Number.isFinite(value);
+  if (Array.isArray(value)) return value.some(containsNonFinite);
+  if (value !== null && typeof value === "object") return Object.values(value).some(containsNonFinite);
+  return false;
+}
 const presets = [
   { id: "studio", label: "Studio" },
   { id: "sunset", label: "Sunset" },
@@ -112,7 +238,7 @@ const solverDraft = reactive({
   pointVelocitySleepThreshold: 0.03,
 });
 const jointsDraft = reactive({
-  text: "[]",
+  joints: [] as JointDraft[],
   error: "",
   dirty: false,
 });
@@ -131,6 +257,24 @@ const physicsSummary = computed(() => {
   if (!current || !current.enabled) return "物理未启用";
   return `关节 ${current.jointCount} · 碰撞矩阵 ${current.hasCollisionMatrix ? "已配置" : "默认"} · 求解器 ${current.hasSolver ? "已配置" : "默认"}`;
 });
+const nodeOptions = computed(() => {
+  const options: Array<{ id: string; label: string }> = [];
+  const visit = (nodes: WorkbenchTreeNode[]): void => {
+    for (const node of nodes) {
+      options.push({ id: node.id, label: `${node.name} (${node.id})` });
+      visit(node.children);
+    }
+  };
+  visit(store.state.snapshot?.tree ?? []);
+  return options;
+});
+function bodyOptions(current: string): Array<{ id: string; label: string }> {
+  const options = nodeOptions.value;
+  if (current !== "" && !options.some((option) => option.id === current)) {
+    return [...options, { id: current, label: `${current}（未知节点）` }];
+  }
+  return options;
+}
 const textureSummary = computed(() => {
   const textures = selection.value?.material?.textures;
   if (!textures) return "无（贴图槽只读，资产解析在 M12 资产库接入）";
@@ -240,7 +384,7 @@ watch(
     physicsDraft.gravity = [...next.gravity];
     physicsDraft.fixedDeltaSeconds = next.fixedDeltaSeconds;
     if (!jointsDraft.dirty) {
-      jointsDraft.text = JSON.stringify(next.joints, null, 2);
+      jointsDraft.joints.splice(0, jointsDraft.joints.length, ...next.joints.map(draftFromJointDto));
     }
     if (next.collisionMatrix) {
       matrixDraft.enabled = true;
@@ -457,24 +601,75 @@ function commitCollisionMask(index: number): void {
   void store.execute("setPhysicsCollisionMatrix", { enabled: true, matrix: [...masks] }, "修改物理碰撞矩阵");
 }
 
+function nextJointId(): string {
+  const existing = new Set([
+    ...(physics.value?.joints ?? []).map((joint) => joint.id),
+    ...jointsDraft.joints.map((joint) => joint.id),
+  ]);
+  let index = jointsDraft.joints.length + 1;
+  while (existing.has(`joint-${index}`)) index++;
+  return `joint-${index}`;
+}
+function defaultJointDraft(kind: PhysicsJointKind): JointDraft {
+  const ids = nodeOptions.value.map((option) => option.id);
+  const selectedId = selection.value?.nodeId;
+  const bodyA = selectedId && ids.includes(selectedId) ? selectedId : (ids[0] ?? "");
+  const bodyB = ids.find((id) => id !== bodyA) ?? bodyA;
+  const joint: JointDraft = {
+    id: nextJointId(),
+    kind,
+    bodyA,
+    bodyB,
+    pointA: [0, 0, 0],
+    pointB: [0, 0, 0],
+    axis: kind === "slider" ? [1, 0, 0] : [0, 1, 0],
+    min: "",
+    max: "",
+    springEnabled: false,
+    springFrequency: "",
+    springDamping: "",
+    axisX: [1, 0, 0],
+    axisY: [0, 1, 0],
+    axisX2: [1, 0, 0],
+    axisY2: [0, 1, 0],
+    linearLimits: [emptyLimitDraft(), emptyLimitDraft(), emptyLimitDraft()],
+    angularLimits: [emptyLimitDraft(), emptyLimitDraft(), emptyLimitDraft()],
+  };
+  if (kind === "distance") {
+    joint.min = "0";
+    joint.max = "2";
+  }
+  return joint;
+}
+function markJointsDirty(): void {
+  jointsDraft.dirty = true;
+  jointsDraft.error = "";
+}
+function addPhysicsJoint(kind: PhysicsJointKind): void {
+  jointsDraft.joints.push(defaultJointDraft(kind));
+  markJointsDirty();
+}
+function removePhysicsJoint(index: number): void {
+  jointsDraft.joints.splice(index, 1);
+  markJointsDirty();
+}
+function resetPhysicsJointsDraft(): void {
+  jointsDraft.joints.splice(0, jointsDraft.joints.length, ...(physics.value?.joints ?? []).map(draftFromJointDto));
+  jointsDraft.dirty = false;
+  jointsDraft.error = "";
+}
 async function commitPhysicsJoints(): Promise<void> {
   if (!physicsDraft.enabled) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jointsDraft.text);
-  } catch (error) {
-    jointsDraft.error = `JSON 解析失败：${error instanceof Error ? error.message : String(error)}`;
-    return;
-  }
-  if (!Array.isArray(parsed)) {
-    jointsDraft.error = "约束必须是 JSON 数组。";
+  const joints = jointsDraft.joints.map(buildJointDto);
+  if (joints.some(containsNonFinite)) {
+    jointsDraft.error = "约束输入包含非法数字。";
     return;
   }
   jointsDraft.error = "";
-  const ok = await store.execute("setPhysicsJoints", { joints: parsed }, "修改物理约束");
+  const ok = await store.execute("setPhysicsJoints", { joints }, "修改物理约束");
   if (ok) {
     jointsDraft.dirty = false;
-    jointsDraft.text = JSON.stringify(store.state.snapshot?.physics?.joints ?? [], null, 2);
+    jointsDraft.joints.splice(0, jointsDraft.joints.length, ...(store.state.snapshot?.physics?.joints ?? []).map(draftFromJointDto));
   } else {
     jointsDraft.error = "约束校验失败，场景未修改。";
   }
@@ -777,23 +972,313 @@ function applyPreset(preset: string): void {
               />
             </div>
           </template>
-          <div class="field-row">
-            <label for="world-physics-joints">物理约束 ({{ physics?.joints.length ?? 0 }})</label>
+          <div class="joints-header">
+            <span class="joints-title">物理约束 ({{ physics?.joints.length ?? 0 }})</span>
+            <div class="joints-add" role="group" aria-label="添加物理约束">
+              <button
+                v-for="item in jointKinds"
+                :key="item.value"
+                type="button"
+                :data-testid="`world-physics-joint-add-${item.value}`"
+                @click="addPhysicsJoint(item.value)"
+              >
+                {{ item.short }}
+              </button>
+            </div>
           </div>
-          <textarea
-            id="world-physics-joints"
-            v-model="jointsDraft.text"
-            class="joints-editor"
-            rows="7"
-            spellcheck="false"
-            data-testid="world-physics-joints"
-            @input="jointsDraft.dirty = true"
-          ></textarea>
+          <p v-if="jointsDraft.joints.length === 0" class="hint-text" data-testid="world-physics-joints-empty">
+            尚未添加物理约束；使用上方按钮添加 distance/point/hinge/slider/sixdof 约束。
+          </p>
+          <div
+            v-for="(joint, index) in jointsDraft.joints"
+            :key="index"
+            class="joint-card"
+            :data-testid="`world-physics-joint-${index}`"
+          >
+            <div class="joint-card-head">
+              <strong>约束 {{ index + 1 }}</strong>
+              <select
+                v-model="joint.kind"
+                aria-label="约束类型"
+                :data-testid="`world-physics-joint-${index}-kind`"
+                @change="markJointsDirty()"
+              >
+                <option v-for="item in jointKinds" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
+              <button
+                type="button"
+                :data-testid="`world-physics-joint-${index}-delete`"
+                @click="removePhysicsJoint(index)"
+              >
+                删除
+              </button>
+            </div>
+            <div class="joint-field-grid">
+              <label>
+                ID
+                <input
+                  v-model="joint.id"
+                  type="text"
+                  :data-testid="`world-physics-joint-${index}-id`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+              <label>
+                刚体 A
+                <select
+                  v-model="joint.bodyA"
+                  :data-testid="`world-physics-joint-${index}-bodyA`"
+                  @change="markJointsDirty()"
+                >
+                  <option v-for="option in bodyOptions(joint.bodyA)" :key="option.id" :value="option.id">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+              <label>
+                刚体 B
+                <select
+                  v-model="joint.bodyB"
+                  :data-testid="`world-physics-joint-${index}-bodyB`"
+                  @change="markJointsDirty()"
+                >
+                  <option v-for="option in bodyOptions(joint.bodyB)" :key="option.id" :value="option.id">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div class="joint-vector-grid">
+              <span class="joint-axis-label">锚点 A</span>
+              <input
+                v-for="(_, axis) in joint.pointA"
+                :key="`pa-${axis}`"
+                v-model.number="joint.pointA[axis]"
+                type="number"
+                step="0.05"
+                :aria-label="`锚点 A ${AXES[axis]}`"
+                :data-testid="`world-physics-joint-${index}-pointA-${axis}`"
+                @input="markJointsDirty()"
+              />
+              <span class="joint-axis-label">锚点 B</span>
+              <input
+                v-for="(_, axis) in joint.pointB"
+                :key="`pb-${axis}`"
+                v-model.number="joint.pointB[axis]"
+                type="number"
+                step="0.05"
+                :aria-label="`锚点 B ${AXES[axis]}`"
+                :data-testid="`world-physics-joint-${index}-pointB-${axis}`"
+                @input="markJointsDirty()"
+              />
+            </div>
+            <div v-if="joint.kind === 'hinge' || joint.kind === 'slider'" class="joint-vector-grid">
+              <span class="joint-axis-label">轴</span>
+              <input
+                v-for="(_, axis) in joint.axis"
+                :key="`axis-${axis}`"
+                v-model.number="joint.axis[axis]"
+                type="number"
+                step="0.1"
+                :aria-label="`轴 ${AXES[axis]}`"
+                :data-testid="`world-physics-joint-${index}-axis-${axis}`"
+                @input="markJointsDirty()"
+              />
+            </div>
+            <div v-if="joint.kind === 'distance'" class="joint-field-grid">
+              <label>
+                最小距离
+                <input
+                  v-model="joint.min"
+                  type="text"
+                  :data-testid="`world-physics-joint-${index}-min`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+              <label>
+                最大距离
+                <input
+                  v-model="joint.max"
+                  type="text"
+                  :data-testid="`world-physics-joint-${index}-max`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+            </div>
+            <div v-if="joint.kind === 'hinge' || joint.kind === 'slider'" class="joint-field-grid">
+              <label>
+                下限（可选）
+                <input
+                  v-model="joint.min"
+                  type="text"
+                  placeholder="min"
+                  :data-testid="`world-physics-joint-${index}-min`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+              <label>
+                上限（可选）
+                <input
+                  v-model="joint.max"
+                  type="text"
+                  placeholder="max"
+                  :data-testid="`world-physics-joint-${index}-max`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+            </div>
+            <div v-if="joint.kind === 'distance' || joint.kind === 'sixdof'" class="field-row">
+              <label :for="`world-physics-joint-${index}-spring`">限位弹簧</label>
+              <input
+                :id="`world-physics-joint-${index}-spring`"
+                v-model="joint.springEnabled"
+                type="checkbox"
+                :data-testid="`world-physics-joint-${index}-spring`"
+                @change="markJointsDirty()"
+              />
+            </div>
+            <div v-if="(joint.kind === 'distance' || joint.kind === 'sixdof') && joint.springEnabled" class="joint-field-grid">
+              <label>
+                弹簧频率
+                <input
+                  v-model="joint.springFrequency"
+                  type="text"
+                  :data-testid="`world-physics-joint-${index}-spring-frequency`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+              <label>
+                弹簧阻尼
+                <input
+                  v-model="joint.springDamping"
+                  type="text"
+                  :data-testid="`world-physics-joint-${index}-spring-damping`"
+                  @input="markJointsDirty()"
+                />
+              </label>
+            </div>
+            <template v-if="joint.kind === 'sixdof'">
+              <div class="joint-vector-grid">
+                <span class="joint-axis-label">A 轴 X</span>
+                <input
+                  v-for="(_, axis) in joint.axisX"
+                  :key="`ax-${axis}`"
+                  v-model.number="joint.axisX[axis]"
+                  type="number"
+                  step="0.1"
+                  :aria-label="`A 轴 X ${AXES[axis]}`"
+                  :data-testid="`world-physics-joint-${index}-axisX-${axis}`"
+                  @input="markJointsDirty()"
+                />
+                <span class="joint-axis-label">A 轴 Y</span>
+                <input
+                  v-for="(_, axis) in joint.axisY"
+                  :key="`ay-${axis}`"
+                  v-model.number="joint.axisY[axis]"
+                  type="number"
+                  step="0.1"
+                  :aria-label="`A 轴 Y ${AXES[axis]}`"
+                  :data-testid="`world-physics-joint-${index}-axisY-${axis}`"
+                  @input="markJointsDirty()"
+                />
+                <span class="joint-axis-label">B 轴 X</span>
+                <input
+                  v-for="(_, axis) in joint.axisX2"
+                  :key="`ax2-${axis}`"
+                  v-model.number="joint.axisX2[axis]"
+                  type="number"
+                  step="0.1"
+                  :aria-label="`B 轴 X ${AXES[axis]}`"
+                  :data-testid="`world-physics-joint-${index}-axisX2-${axis}`"
+                  @input="markJointsDirty()"
+                />
+                <span class="joint-axis-label">B 轴 Y</span>
+                <input
+                  v-for="(_, axis) in joint.axisY2"
+                  :key="`ay2-${axis}`"
+                  v-model.number="joint.axisY2[axis]"
+                  type="number"
+                  step="0.1"
+                  :aria-label="`B 轴 Y ${AXES[axis]}`"
+                  :data-testid="`world-physics-joint-${index}-axisY2-${axis}`"
+                  @input="markJointsDirty()"
+                />
+              </div>
+              <div class="joint-limit-title">线性限位</div>
+              <div
+                v-for="(limit, limitIndex) in joint.linearLimits"
+                :key="`linear-${limitIndex}`"
+                class="joint-limit-row"
+              >
+                <span>{{ AXES[limitIndex] }}</span>
+                <select
+                  v-model="limit.mode"
+                  :data-testid="`world-physics-joint-${index}-linear-limits-${limitIndex}-mode`"
+                  @change="markJointsDirty()"
+                >
+                  <option v-for="item in limitModes" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+                <input
+                  v-model="limit.min"
+                  type="text"
+                  placeholder="min"
+                  :disabled="limit.mode !== 'limited'"
+                  :aria-label="`线性 ${AXES[limitIndex]} 下限`"
+                  :data-testid="`world-physics-joint-${index}-linear-limits-${limitIndex}-min`"
+                  @input="markJointsDirty()"
+                />
+                <input
+                  v-model="limit.max"
+                  type="text"
+                  placeholder="max"
+                  :disabled="limit.mode !== 'limited'"
+                  :aria-label="`线性 ${AXES[limitIndex]} 上限`"
+                  :data-testid="`world-physics-joint-${index}-linear-limits-${limitIndex}-max`"
+                  @input="markJointsDirty()"
+                />
+              </div>
+              <div class="joint-limit-title">角限位</div>
+              <div
+                v-for="(limit, limitIndex) in joint.angularLimits"
+                :key="`angular-${limitIndex}`"
+                class="joint-limit-row"
+              >
+                <span>{{ AXES[limitIndex] }}</span>
+                <select
+                  v-model="limit.mode"
+                  :data-testid="`world-physics-joint-${index}-angular-limits-${limitIndex}-mode`"
+                  @change="markJointsDirty()"
+                >
+                  <option v-for="item in limitModes" :key="item.value" :value="item.value">{{ item.label }}</option>
+                </select>
+                <input
+                  v-model="limit.min"
+                  type="text"
+                  placeholder="min"
+                  :disabled="limit.mode !== 'limited'"
+                  :aria-label="`角 ${AXES[limitIndex]} 下限`"
+                  :data-testid="`world-physics-joint-${index}-angular-limits-${limitIndex}-min`"
+                  @input="markJointsDirty()"
+                />
+                <input
+                  v-model="limit.max"
+                  type="text"
+                  placeholder="max"
+                  :disabled="limit.mode !== 'limited'"
+                  :aria-label="`角 ${AXES[limitIndex]} 上限`"
+                  :data-testid="`world-physics-joint-${index}-angular-limits-${limitIndex}-max`"
+                  @input="markJointsDirty()"
+                />
+              </div>
+            </template>
+          </div>
           <div class="joints-actions">
             <button type="button" data-testid="world-physics-joints-apply" @click="commitPhysicsJoints()">应用约束</button>
+            <button type="button" data-testid="world-physics-joints-reset" @click="resetPhysicsJointsDraft()">重置</button>
+            <span v-if="jointsDraft.dirty" class="joints-dirty" data-testid="world-physics-joints-dirty">未应用</span>
             <span v-if="jointsDraft.error" class="joints-error" role="alert" data-testid="world-physics-joints-error">{{ jointsDraft.error }}</span>
           </div>
-          <p class="hint-text">约束数组对应场景 physics.joints（distance/point/hinge/slider/sixdof），节点引用需为已有节点 ID 且两个节点不同；非法输入会被校验回滚。</p>
+          <p class="hint-text">通过表单编辑 distance/point/hinge/slider/sixdof 约束，应用后写入场景 physics.joints；节点引用需为已有节点 ID 且两个节点不同，非法输入会被校验回滚。</p>
         </template>
         <div class="field-row">
           <label>物理配置</label>

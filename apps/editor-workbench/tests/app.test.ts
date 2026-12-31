@@ -205,7 +205,7 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-physics-fixed-delta"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-enabled"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="world-physics-joints"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-joint-add-distance"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
     await settle();
@@ -215,8 +215,9 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="world-physics-collision-matrix-enabled"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="world-physics-collision-mask-0"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="world-physics-solver-velocity-steps"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="world-physics-joints"]').exists()).toBe(true);
-    expect((wrapper.find('[data-testid="world-physics-joints"]').element as HTMLTextAreaElement).value).toBe("[]");
+    expect(wrapper.find('[data-testid="world-physics-joint-add-distance"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-joints-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-joint-0"]').exists()).toBe(false);
 
     const gravityY = wrapper.find('[data-testid="world-physics-gravity-1"]');
     await gravityY.setValue("-12");
@@ -285,29 +286,24 @@ describe("App shell", () => {
     expect(collisionMatrix?.[0]).toBe(3);
     expect(collisionMatrix?.[2]).toBe(0xfffffffe);
 
-    const jointsTextarea = wrapper.find('[data-testid="world-physics-joints"]');
-    await jointsTextarea.setValue("{");
+    await wrapper.find('[data-testid="world-physics-joint-add-distance"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joints-empty"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-joint-0"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="world-physics-joints-dirty"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="world-physics-joint-0-id"]').setValue("rope");
+    await wrapper.find('[data-testid="world-physics-joint-0-bodyA"]').setValue("floor");
+    await wrapper.find('[data-testid="world-physics-joint-0-bodyB"]').setValue("table");
+    await wrapper.find('[data-testid="world-physics-joint-0-pointA-1"]').setValue("1");
+    await wrapper.find('[data-testid="world-physics-joint-0-spring"]').setValue(true);
+    await wrapper.find('[data-testid="world-physics-joint-0-spring-frequency"]').setValue("abc");
     await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
     await settle();
-    expect(wrapper.find('[data-testid="world-physics-joints-error"]').text()).toContain("JSON 解析失败");
+    expect(wrapper.find('[data-testid="world-physics-joints-error"]').text()).toContain("非法数字");
     expect(store.state.snapshot?.physics.joints).toEqual([]);
 
-    await jointsTextarea.setValue(
-      JSON.stringify([
-        {
-          id: "rope",
-          kind: "distance",
-          bodyA: "floor",
-          bodyB: "table",
-          pointA: [0, 1, 0],
-          pointB: [0, 0, 0],
-          min: 0,
-          max: 2,
-          springFrequency: 4,
-          springDamping: 0.5,
-        },
-      ]),
-    );
+    await wrapper.find('[data-testid="world-physics-joint-0-spring-frequency"]').setValue("4");
+    await wrapper.find('[data-testid="world-physics-joint-0-spring-damping"]').setValue("0.5");
     await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
     await settle();
     expect(store.state.snapshot?.physics.jointCount).toBe(1);
@@ -333,22 +329,11 @@ describe("App shell", () => {
       },
     ]);
     expect(wrapper.find('[data-testid="world-physics-joints-error"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="world-physics-joints-dirty"]').exists()).toBe(false);
 
     const undoBefore = store.state.snapshot?.history.undoCount;
-    await jointsTextarea.setValue(
-      JSON.stringify([
-        {
-          id: "rope",
-          kind: "distance",
-          bodyA: "ghost",
-          bodyB: "table",
-          pointA: [0, 1, 0],
-          pointB: [0, 0, 0],
-          min: 0,
-          max: 2,
-        },
-      ]),
-    );
+    await wrapper.find('[data-testid="world-physics-joint-0-min"]').setValue("3");
+    await wrapper.find('[data-testid="world-physics-joint-0-max"]').setValue("2");
     await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
     await settle();
     expect(wrapper.find('[data-testid="world-physics-joints-error"]').text()).toContain("约束校验失败");
@@ -356,7 +341,14 @@ describe("App shell", () => {
     expect(store.state.snapshot?.physics.joints[0].bodyA).toBe("floor");
     expect(store.state.snapshot?.history.undoCount).toBe(undoBefore);
 
-    await jointsTextarea.setValue("[]");
+    await wrapper.find('[data-testid="world-physics-joints-reset"]').trigger("click");
+    await settle();
+    expect((wrapper.find('[data-testid="world-physics-joint-0-min"]').element as HTMLInputElement).value).toBe("0");
+    expect(wrapper.find('[data-testid="world-physics-joints-dirty"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="world-physics-joint-0-delete"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joints-empty"]').exists()).toBe(true);
     await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
     await settle();
     expect(store.state.snapshot?.physics.jointCount).toBe(0);
@@ -424,6 +416,60 @@ describe("App shell", () => {
     await wrapper.find('[data-testid="tool-undo"]').trigger("click");
     await settle();
     expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({ friction: 0.7, collisionLayer: 5 });
+  });
+
+  it("edits sixdof joints with graphical axis and limit fields", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="world-physics-enabled"]').setValue(true);
+    await settle();
+    await wrapper.find('[data-testid="world-physics-joint-add-sixdof"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joint-0-axis-0"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="world-physics-joint-0-id"]').setValue("arm");
+    await wrapper.find('[data-testid="world-physics-joint-0-bodyA"]').setValue("floor");
+    await wrapper.find('[data-testid="world-physics-joint-0-bodyB"]').setValue("table");
+    await wrapper.find('[data-testid="world-physics-joint-0-pointB-0"]').setValue("0.2");
+    await wrapper.find('[data-testid="world-physics-joint-0-spring"]').setValue(true);
+    await wrapper.find('[data-testid="world-physics-joint-0-spring-frequency"]').setValue("2");
+    await wrapper.find('[data-testid="world-physics-joint-0-spring-damping"]').setValue("0.1");
+    await wrapper.find('[data-testid="world-physics-joint-0-linear-limits-0-mode"]').setValue("limited");
+    await wrapper.find('[data-testid="world-physics-joint-0-linear-limits-0-min"]').setValue("-1");
+    await wrapper.find('[data-testid="world-physics-joint-0-linear-limits-0-max"]').setValue("1");
+    await wrapper.find('[data-testid="world-physics-joint-0-angular-limits-1-mode"]').setValue("limited");
+    await wrapper.find('[data-testid="world-physics-joint-0-angular-limits-1-min"]').setValue("-0.5");
+    await wrapper.find('[data-testid="world-physics-joint-0-angular-limits-1-max"]').setValue("0.5");
+    await wrapper.find('[data-testid="world-physics-joints-apply"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="world-physics-joints-error"]').exists()).toBe(false);
+    expect(store.state.snapshot?.physics.joints).toEqual([
+      {
+        id: "arm",
+        kind: "sixdof",
+        bodyA: "floor",
+        bodyB: "table",
+        pointA: [0, 0, 0],
+        pointB: [0.2, 0, 0],
+        axis: null,
+        min: null,
+        max: null,
+        springFrequency: 2,
+        springDamping: 0.1,
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisX2: [1, 0, 0],
+        axisY2: [0, 1, 0],
+        linearLimits: [
+          { mode: "limited", min: -1, max: 1 },
+          { mode: "free", min: null, max: null },
+          { mode: "free", min: null, max: null },
+        ],
+        angularLimits: [
+          { mode: "free", min: null, max: null },
+          { mode: "limited", min: -0.5, max: 0.5 },
+          { mode: "free", min: null, max: null },
+        ],
+      },
+    ]);
   });
 
   it("supports play, pause, stop and physics preview in the main toolbar", async () => {
