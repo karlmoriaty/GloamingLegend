@@ -687,6 +687,64 @@ test("runs physics PIE from GLB scene physics metadata", async ({ page }) => {
   await expect(page.getByTestId("pie-toggle")).toContainText("START PIE");
   await expect(page.getByTestId("pie-status")).toContainText("WASM PHYSICS PIE");
 });
+test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  const toggle = page.getByTestId("collider-preview-toggle");
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("collider-preview-status")).toHaveText("2 COLLIDERS");
+
+  const previewSnapshot = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } };
+      __gloamingColliderPreview?: { count?: number; wireCount?: number; visible?: boolean };
+    };
+    const group = host.__gloamingExperience?.scene.getObjectByName("gloaming-collider-preview") as {
+      visible?: boolean;
+      children?: Array<{ name?: string; position?: { y: number }; userData?: { nodeId?: string; shape?: string } }>;
+    } | undefined;
+    return {
+      preview: host.__gloamingColliderPreview,
+      groupVisible: group?.visible === true,
+      wires: (group?.children ?? []).map((child) => ({
+        name: child.name,
+        nodeId: child.userData?.nodeId,
+        shape: child.userData?.shape,
+        y: child.position?.y,
+      })),
+    };
+  });
+
+  await expect.poll(previewSnapshot).toEqual({
+    preview: { count: 2, wireCount: 1, visible: false },
+    groupVisible: false,
+    wires: [{ name: "collider-preview-1", nodeId: "sofa-01", shape: "box", y: 1.5 }],
+  });
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toContainText("COLLIDERS ON");
+  await expect.poll(previewSnapshot).toEqual({
+    preview: { count: 2, wireCount: 1, visible: true },
+    groupVisible: true,
+    wires: [{ name: "collider-preview-1", nodeId: "sofa-01", shape: "box", y: 1.5 }],
+  });
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toContainText("COLLIDERS");
+  await expect.poll(async () => {
+    const snapshot = await previewSnapshot();
+    return { visible: snapshot.preview?.visible, groupVisible: snapshot.groupVisible };
+  }).toEqual({ visible: false, groupVisible: false });
+});
 test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

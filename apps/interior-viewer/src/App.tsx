@@ -65,6 +65,7 @@ import { buildStoredZip } from "./zip";
 import { useGetInteriorQuery } from "./sceneApi";
 import { attachSplatLayer, parseSplatAssetQuery, parseSplatQuery, resolveSplatOptions, type SplatLayerHandle } from "./splatLayer";
 import { attachPhysicsPie, type PhysicsPieHandle } from "./physicsPie";
+import { attachColliderPreview, type ColliderPreviewHandle } from "./colliderPreview";
 import { attachTimelinePathOverlay, type TimelinePathHandle } from "./timelinePath";
 import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
 import { XMAS_PLAYER_RADIUS, XMAS_WALK_BOUNDS, XMAS_WALK_COLLIDERS } from "./xmasWalkColliders";
@@ -231,6 +232,7 @@ interface XmasStatus {
 type GloamingWindow = Window & {
   __gloamingExperience?: Experience;
   __gloamingPie?: PieStatus;
+  __gloamingColliderPreview?: { count: number; wireCount: number; visible: boolean };
   __gloamingXmas?: XmasStatus;
   __gloamingSplat?: {
     status: SplatStatus["state"];
@@ -365,6 +367,8 @@ export function App() {
   const pieRef = useRef<PhysicsPieHandle | null>(null);
   const piePollRef = useRef<number | null>(null);
   const [pieState, setPieState] = useState<PieStatus>({ status: "idle" });
+  const colliderPreviewRef = useRef<ColliderPreviewHandle | null>(null);
+  const [colliderPreviewState, setColliderPreviewState] = useState({ count: 0, wireCount: 0, visible: false });
   const [fxPreset, setFxPreset] = useState<"off" | "custom" | CinematicFxPreset>("off");
   const [fxNote, setFxNote] = useState("FX OFF");
   const [fxLutNote, setFxLutNote] = useState("CUBE LUT");
@@ -440,6 +444,10 @@ export function App() {
     pieRef.current = null;
     setPieState({ status: "idle" });
     (window as GloamingWindow).__gloamingPie = { status: "idle" };
+    colliderPreviewRef.current?.dispose();
+    colliderPreviewRef.current = null;
+    setColliderPreviewState({ count: 0, wireCount: 0, visible: false });
+    delete (window as GloamingWindow).__gloamingColliderPreview;
     setFxPreset("off");
     setFxNote("FX OFF");
     setFxLutNote("CUBE LUT");
@@ -470,6 +478,17 @@ export function App() {
         if (cancelled) return;
         experience.current = instance;
         (window as GloamingWindow).__gloamingExperience = instance;
+        try {
+          const preview = attachColliderPreview(instance.scene);
+          colliderPreviewRef.current = preview;
+          const next = { count: preview.count, wireCount: preview.wireCount, visible: false };
+          setColliderPreviewState(next);
+          (window as GloamingWindow).__gloamingColliderPreview = next;
+        } catch {
+          colliderPreviewRef.current = null;
+          setColliderPreviewState({ count: 0, wireCount: 0, visible: false });
+          delete (window as GloamingWindow).__gloamingColliderPreview;
+        }
         instance.viewport.setSection(sectionRef.current);
         (window as GloamingWindow).__gloamingViewport = {
           loadState: (state) => {
@@ -559,6 +578,9 @@ export function App() {
       pieRef.current?.dispose();
       pieRef.current = null;
       delete (window as GloamingWindow).__gloamingPie;
+      colliderPreviewRef.current?.dispose();
+      colliderPreviewRef.current = null;
+      delete (window as GloamingWindow).__gloamingColliderPreview;
       if (xmasPollRef.current !== null) {
         window.clearInterval(xmasPollRef.current);
         xmasPollRef.current = null;
@@ -875,9 +897,24 @@ export function App() {
     setFxLutNote(`LUT EXPORTED · ${size}³`);
   };
 
+  const toggleColliderPreview = () => {
+    const preview = colliderPreviewRef.current;
+    if (!preview) return;
+    const next = !preview.visible;
+    preview.setVisible(next);
+    const nextState = { count: preview.count, wireCount: preview.wireCount, visible: next };
+    setColliderPreviewState(nextState);
+    (window as GloamingWindow).__gloamingColliderPreview = nextState;
+  };
   const startPie = async () => {
     const instance = experience.current;
     if (!instance || pieRef.current) return;
+    if (colliderPreviewRef.current?.visible) {
+      colliderPreviewRef.current.setVisible(false);
+      const next = { count: colliderPreviewRef.current.count, wireCount: colliderPreviewRef.current.wireCount, visible: false };
+      setColliderPreviewState(next);
+      (window as GloamingWindow).__gloamingColliderPreview = next;
+    }
     const starting: PieStatus = { status: "starting" };
     setPieState(starting);
     (window as GloamingWindow).__gloamingPie = starting;
@@ -2468,6 +2505,21 @@ export function App() {
             >
               {pieState.wireframe ? "WIRE ON" : "WIRE"}
             </button>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="collider-preview-toggle"
+              disabled={!ready || colliderPreviewState.count === 0 || pieState.status === "running"}
+              aria-pressed={colliderPreviewState.visible}
+              onClick={toggleColliderPreview}
+            >
+              {colliderPreviewState.visible ? "COLLIDERS ON" : "COLLIDERS"}
+            </button>
+            <span className="tool-readout" data-testid="collider-preview-status">
+              {colliderPreviewState.count === 0 ? "NO COLLIDERS" : `${colliderPreviewState.count} COLLIDERS`}
+            </span>
           </div>
           <span className="tool-readout" data-testid="pie-status">{pieNote}</span>
         </section>

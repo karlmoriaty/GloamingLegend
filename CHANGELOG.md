@@ -217,6 +217,8 @@
 
 - M13-B/D（runtime 碰撞代理装配）：`buildScenePhysicsWorld` 识别 `_col_convex`/`_col_trimesh` 节点后缀与 `collision_type`/`gloamingLegend.collision.type` 元数据，将无显式 `physicsBody` 的代理节点按子树网格世界 AABB 装配为静态盒刚体（显式 `physicsBody` 优先，退化/无几何代理跳过，缺 id/重复 id 抛错）；`tests/runtime/scene-physics.test.ts` 新增 4 项，runtime 171/171，同步更新 M13 契约与验收报告。
 
+- M13-C（viewer 编辑态碰撞线框预览）：新增 `apps/interior-viewer/src/colliderPreview.ts`，场景加载后基于 `buildScenePhysicsWorld` 生成世界空间 `gloaming-collider-preview` 线框组（盒/球线框、跳过无限平面、附带 `nodeId`/`shape`），Director Physics PIE 区新增 `COLLIDERS` 开关与计数状态（无碰撞体或 PIE 运行中禁用、启动 PIE 自动隐藏、重载/卸载释放资源）；viewer E2E 新增编辑态碰撞线框切换用例并通过场景 PIE 回归，同步更新 M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
