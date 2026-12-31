@@ -235,6 +235,8 @@
 
 - M13-C（C# 托管封装与回放凸包/静态三角网格）：`PhysicsWorld` 新增 `AddConvexHull`/`AddTrimesh` 与 `PhysicsShapeKind.ConvexHull`/`Trimesh`，`PhysicsNative` 补 `gj_world_add_convex_hull_body`/`gj_world_add_mesh_body` 声明；`PhysicsReplay` 回放 JSON 支持 `shape:"convex"`（`points`）与 `shape:"trimesh"`（`vertices`/`indices`）解析、canonical 写出、校验（动态网格/畸形载荷报 `PHY2002`）与执行，`gloaming physics simulate` 可直接运行；测试：Physics 54/54、CLI 76/76，同步更新 M13 契约与验收报告。
 
+- M13-B/C（场景 schema/模型/校验/GLB 导出与 CLI 显式凸包/三角网格碰撞形状）：`physicsBody` 新增可选 `shape`（`box|sphere|plane|convex|trimesh`）、`params`、`points`、`vertices`、`indices`，显式形状覆盖节点几何推导；canonical JSON 仅写出声明的 `shape` 与非空载荷（显式空 `params` 省略），显式 null 报 `GL1003`，形状/参数/索引/静态约束校验失败报 `GL1702`；`schemas/scene.schema.json` 与生成 TS 类型同步；`SceneModelCloner`/`Editor.SceneCloner` 深拷贝载荷并在工作台标量编辑与撤销/重做中保留；`GltfExporter` 导出显式形状及凸包/三角网格载荷；`gloaming physics scene --emit-replay` 优先映射显式形状（非法/平面/动态三角网格报 `PHY2002`）并可确定性模拟；SceneModel 294/294、Gltf 30/30、CLI 77/77、Editor 57/57，同步更新 M13 契约与验收报告。
+
 - M13-B/D（真实凸包/静态三角网格碰撞体）：原生 `gloaming_jolt.cpp` 新增 `gj_world_add_convex_hull_body`（4..256 有限点，`ConvexHullShapeSettings`）与 `gj_world_add_mesh_body`（索引正整数倍 3、每三角形互异、`MeshShapeSettings` 仅允许 static）导出，重建 `gloaming_jolt.wasm`/`.js`/`.d.ts`；runtime WASM 与场景装配支持 `convex`/`trimesh`（`readPhysicsBody` 读取显式 `points`/`vertices`/`indices` 并丢弃畸形载荷、拒绝动态 trimesh），`_col_convex`/`_col_trimesh` 代理按子树真实网格提取刚体局部几何（凸包去重上限 256 点、三角网格跳过退化三角形、零厚度/无几何代理跳过）；viewer 新增 `physicsWireGeometry.ts`，编辑态碰撞预览与 Physics PIE 支持凸包/三角网格线框；`physics-wasm.test.ts` 16 项、`scene-physics.test.ts` 24 项、runtime 178/178，viewer build 与物理 E2E 回归通过，同步更新 M13 契约、验收报告与 CHANGELOG。
 
 ### Fixed
