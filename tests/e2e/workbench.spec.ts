@@ -161,6 +161,9 @@ test.describe("workbench interaction checklist (demo host)", () => {
     await page.getByTestId("physics-body-shape-points").fill("1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1");
     await page.getByTestId("physics-body-shape-apply").click();
     await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+    await expect(page.getByTestId("physics-body-shape-points")).toHaveValue(
+      "1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1",
+    );
 
     await page.getByTestId("physics-body-shape").selectOption("box");
     await page.getByTestId("physics-body-shape-params").fill("bad");
@@ -170,10 +173,12 @@ test.describe("workbench interaction checklist (demo host)", () => {
     await page.getByTestId("physics-body-shape-params").fill("0.5, 1, 1.5");
     await page.getByTestId("physics-body-shape-apply").click();
     await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+    await expect(page.getByTestId("physics-body-shape-params")).toHaveValue("0.5, 1, 1.5");
 
     await page.getByTestId("physics-body-shape").selectOption("");
     await page.getByTestId("physics-body-shape-apply").click();
     await expect(page.getByTestId("physics-body-shape-error")).toHaveCount(0);
+    await expect(page.getByTestId("physics-body-shape")).toHaveValue("");
   });
 
   test("edits physics joints with the graphical form", async ({ page }) => {
