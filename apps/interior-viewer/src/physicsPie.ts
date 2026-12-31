@@ -7,13 +7,16 @@
 import {
   BoxGeometry,
   BufferGeometry,
+  EdgesGeometry,
   Float32BufferAttribute,
   Group,
   Line,
   LineBasicMaterial,
+  LineSegments,
   Mesh,
   MeshStandardMaterial,
   SphereGeometry,
+  WireframeGeometry,
   type Scene,
 } from "@gloaminglegend/runtime";
 import {
@@ -46,6 +49,8 @@ export interface PhysicsPieSnapshot {
   maxContactImpulse: number;
   constraintCount: number;
   maxPendulumSwing: number;
+  wireframe: boolean;
+  wireframeBodyCount: number;
 }
 
 export interface PhysicsPieHandle {
@@ -53,6 +58,7 @@ export interface PhysicsPieHandle {
   burst(): void;
   setZeroGravity(enabled: boolean): void;
   setPaused(paused: boolean): void;
+  setWireframe(enabled: boolean): void;
   stepOnce(): void;
   dispose(): void;
 }
@@ -178,6 +184,8 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   const group = new Group();
   group.name = ROOT_NAME;
   const meshes: Array<Mesh | null> = [];
+  const wireSegments: LineSegments[] = [];
+  const wireMaterial = new LineBasicMaterial({ color: 0x7ee8ff, transparent: true, opacity: 0.85, depthTest: false });
   const initialStates = session.bodies();
   items.forEach((item, index) => {
     if (item.kind === "ground") {
@@ -221,6 +229,13 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
             : `pie-body-${index}`;
     const state = initialStates[index];
     if (state) applyState(mesh, state);
+    const isBox = item.kind === "box" || item.kind === "trigger" || item.kind === "anchor" || item.kind === "rod";
+    const wire = new LineSegments(isBox ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry), wireMaterial);
+    wire.name = `pie-wire-${index}`;
+    wire.visible = false;
+    wire.renderOrder = 3;
+    mesh.add(wire);
+    wireSegments.push(wire);
     group.add(mesh);
     meshes.push(mesh);
   });
@@ -289,6 +304,7 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
   let elapsedSeconds = 0;
   let zeroGravity = false;
   let paused = false;
+  let wireframe = false;
   let contactEventCount = 0;
   let contactSolveCount = 0;
   let triggerEventCount = 0;
@@ -425,6 +441,8 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
         maxContactImpulse,
         constraintCount: session.constraintCount,
         maxPendulumSwing,
+        wireframe,
+        wireframeBodyCount: wireSegments.reduce((count, wire) => count + (wire.visible ? 1 : 0), 0),
       };
     },
     burst() {
@@ -455,6 +473,11 @@ export async function attachPhysicsPie(scene: Scene): Promise<PhysicsPieHandle> 
       if (disposed) return;
       paused = enabled === true;
       if (paused) accumulator = 0;
+    },
+    setWireframe(enabled: boolean) {
+      if (disposed) return;
+      wireframe = enabled === true;
+      for (const wire of wireSegments) wire.visible = wireframe;
     },
     stepOnce() {
       if (disposed) return;

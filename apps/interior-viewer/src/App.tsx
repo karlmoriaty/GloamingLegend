@@ -185,6 +185,8 @@ interface PieStatus {
   maxContactImpulse?: number;
   constraintCount?: number;
   maxPendulumSwing?: number;
+  wireframe?: boolean;
+  wireframeBodyCount?: number;
   message?: string;
 }
 
@@ -907,6 +909,8 @@ export function App() {
           maxContactImpulse: snapshot.maxContactImpulse,
           constraintCount: snapshot.constraintCount,
           maxPendulumSwing: snapshot.maxPendulumSwing,
+          wireframe: snapshot.wireframe,
+          wireframeBodyCount: snapshot.wireframeBodyCount,
         };
         (window as GloamingWindow).__gloamingPie = next;
         setPieState(next);
@@ -956,6 +960,15 @@ export function App() {
     setPieState((previous) => (previous.status === "running" ? { ...previous, zeroGravity: next } : previous));
     const exposed = (window as GloamingWindow).__gloamingPie;
     if (exposed?.status === "running") (window as GloamingWindow).__gloamingPie = { ...exposed, zeroGravity: next };
+  };
+  const togglePieWireframe = () => {
+    const handle = pieRef.current;
+    if (!handle) return;
+    const next = !handle.snapshot().wireframe;
+    handle.setWireframe(next);
+    setPieState((previous) => (previous.status === "running" ? { ...previous, wireframe: next } : previous));
+    const exposed = (window as GloamingWindow).__gloamingPie;
+    if (exposed?.status === "running") (window as GloamingWindow).__gloamingPie = { ...exposed, wireframe: next };
   };
 
   const applyTimelineSample = (sample: CameraTimelineSample) => {
@@ -1739,7 +1752,7 @@ export function App() {
   const clipDuration = Math.max(0.01, clips.find((clip) => clip.id === activeClip)?.duration ?? 0.01);
   const frameClass = ASPECT_OPTIONS.find((option) => option.value === aspect)?.frameClass ?? "";
   const pieNote = pieState.status === "running"
-    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS (${pieState.triggerStayCount ?? 0} STAY)${pieState.zeroGravity ? " · ZERO-G" : ""}${pieState.paused ? " · PAUSED" : ""}`
+    ? `PIE · ${pieState.bodyCount ?? 0} BODIES · ${pieState.stepIndex ?? 0} STEPS · ${(pieState.elapsedSeconds ?? 0).toFixed(1)}s · ${pieState.contactEventCount ?? 0} CONTACTS (${pieState.contactSolveCount ?? 0} SOLVED) · ${pieState.triggerEventCount ?? 0} TRIGGERS (${pieState.triggerStayCount ?? 0} STAY)${pieState.zeroGravity ? " · ZERO-G" : ""}${pieState.paused ? " · PAUSED" : ""}${pieState.wireframe ? " · WIRE" : ""}`
     : pieState.status === "starting"
       ? "LOADING WASM…"
       : pieState.status === "error"
@@ -2442,6 +2455,16 @@ export function App() {
               onClick={togglePieZeroGravity}
             >
               {pieState.zeroGravity ? "GRAVITY ON" : "ZERO-G"}
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="pie-wire"
+              disabled={pieState.status !== "running"}
+              aria-pressed={pieState.wireframe === true}
+              onClick={togglePieWireframe}
+            >
+              {pieState.wireframe ? "WIRE ON" : "WIRE"}
             </button>
           </div>
           <span className="tool-readout" data-testid="pie-status">{pieNote}</span>
