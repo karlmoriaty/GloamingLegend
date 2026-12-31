@@ -233,6 +233,8 @@
 
 - M13-C（编辑器工作台物理碰撞矩阵设置）：C# 新增 `SetPhysicsCollisionMatrixCommand` 与 `SceneCloner.CloneCollisionMatrix`，工作台协议向后兼容扩展 `snapshot.physics.collisionMatrix`（32 个无符号 32 位整数掩码，可空）与 `setPhysicsCollisionMatrix` 命令（可选 `enabled` 与长度 32 的 `matrix` 整数数组，启用但省略 `matrix` 默认全 `4294967295`；需先启用世界物理；形状/长度错误 `GLW1004`，越界/不对称 `GLW2001`，校验失败自动回滚，可撤销/重做）；Vue Details 世界物理区新增碰撞矩阵开关与 32 层掩码输入（修改某层自动同步对称位），DemoHost 同步同语义；Editor 测试 54/54、workbench 86/86（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
 
+- M13-D（runtime 场景物理事件流）：`ScenePhysicsPlayback.drainEvents()` 与 `Experience.physics.drainEvents()` 返回并清空触发器/接触事件（`ScenePhysicsTriggerEvent`/`ScenePhysicsContactEvent`，含 step、type、节点 id bodyA/bodyB，接触事件含 point/normal/penetration/linearImpulse），`dispose()`/`stop()` 清空事件；`tests/runtime/scene-physics.test.ts` 新增 2 项，runtime 175/175，同步更新 M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
