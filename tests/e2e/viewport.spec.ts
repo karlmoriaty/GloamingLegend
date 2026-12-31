@@ -10,7 +10,7 @@ const ready = (page: import("@playwright/test").Page) =>
 test.describe("viewport tools", () => {
   test.describe.configure({ timeout: 300_000 });
   test("toolbar is opt-in; bookmarks and the desktop bridge work", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?backend=webgl2");
     await ready(page);
     await expect(page.getByTestId("viewport-tools")).toHaveCount(0);
 
