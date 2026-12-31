@@ -929,6 +929,60 @@ describe("scene physics world assembly", () => {
     expect(playback!.setVelocity("box", { x: 1, y: 0, z: 0 })).toBe(false);
     expect(playback!.applyImpulse("box", { x: 1, y: 0, z: 0 })).toBe(false);
   });
+
+  it("applies angular velocities and torques to dynamic scene nodes through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, 0, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 2, 0]);
+    root.add(ground, box);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.setAngularVelocity("missing", { x: 0, y: 1, z: 0 })).toBe(false);
+      expect(playback!.setAngularVelocity("ground", { x: 0, y: 1, z: 0 })).toBe(false);
+      expect(playback!.applyTorque("missing", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.applyTorque("ground", { x: 1, y: 0, z: 0 })).toBe(false);
+      expect(playback!.setAngularVelocity("box", { x: 0, y: 4, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(Math.abs(box.quaternion.y)).toBeGreaterThan(0.05);
+      expect(playback!.setAngularVelocity("box", { x: 0, y: 0, z: 0 })).toBe(true);
+      const beforeTorque = box.quaternion.clone();
+      expect(playback!.applyTorque("box", { x: 20000, y: 0, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(Math.abs(box.quaternion.x - beforeTorque.x)).toBeGreaterThan(0.02);
+      expect(() => playback!.setAngularVelocity("box", { x: Number.NaN, y: 0, z: 0 })).toThrow(/finite/);
+      expect(() => playback!.applyTorque("box", { x: 0, y: Number.POSITIVE_INFINITY, z: 0 })).toThrow(/finite/);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.setAngularVelocity("box", { x: 0, y: 1, z: 0 })).toBe(false);
+    expect(playback!.applyTorque("box", { x: 1, y: 0, z: 0 })).toBe(false);
+  });
+
+  it("sets world gravity through scene physics playback", async () => {
+    const root = new THREE.Group();
+    root.userData = { gloamingLegend: { physics: { gravity: [0, -9.81, 0], fixedDeltaSeconds: 1 / 60 } } };
+    const ground = physicsObject("ground", { motion: "static", shape: "plane", params: [] });
+    const box = physicsObject("box", { motion: "dynamic", shape: "box", params: [0.5, 0.5, 0.5] }, [0, 2, 0]);
+    root.add(ground, box);
+
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.setGravity({ x: 0, y: 0, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(box.position.y).toBeCloseTo(2, 5);
+      expect(playback!.setGravity({ x: 0, y: 9.81, z: 0 })).toBe(true);
+      expect(playback!.advance(0.1)).toBe(6);
+      expect(box.position.y).toBeGreaterThan(2.02);
+      expect(() => playback!.setGravity({ x: 0, y: Number.NaN, z: 0 })).toThrow(/finite/);
+    } finally {
+      playback!.dispose();
+    }
+    expect(playback!.setGravity({ x: 0, y: -9.81, z: 0 })).toBe(false);
+  });
 });
 
 describe("node physicsBody extras runtime reader", () => {
