@@ -797,6 +797,50 @@ test("runs scene physics playback through createExperience", async ({ page }) =>
   expect(after).toEqual(before);
   expect(after.stepIndex).toBeGreaterThanOrEqual(90);
 });
+test("toggles scene physics preview through embedded host command", async ({ page }) => {
+  const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?backend=webgl2&embed=1");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await page.evaluate(() => {
+    window.postMessage({ source: "gloaming-workbench", command: "set-physics-preview", enabled: true }, "*");
+  });
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { physics?: { active?: boolean; bodyCount?: number; stepIndex?: number } };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    return { active: physics?.active === true, bodyCount: physics?.bodyCount ?? -1, stepIndex: physics?.stepIndex ?? -1 };
+  }), { timeout: 30_000 }).toMatchObject({ active: true, bodyCount: 2 });
+  await page.waitForFunction(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        physics?: { stepIndex?: number };
+        scene: { traverse(callback: (object: unknown) => void): void };
+      };
+    };
+    const physics = host.__gloamingExperience?.physics;
+    if (!physics || (physics.stepIndex ?? 0) < 90) return false;
+    let sofaY: number | null = null;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      const node = object as { userData?: { gloamingLegend?: { id?: string } }; position?: { y: number } };
+      if (node.userData?.gloamingLegend?.id === "sofa-01" && node.position) sofaY = node.position.y;
+    });
+    return sofaY !== null && sofaY < 0.9 && sofaY > 0.3;
+  }, undefined, { timeout: 30_000 });
+
+  await page.evaluate(() => {
+    window.postMessage({ source: "gloaming-workbench", command: "set-physics-preview", enabled: false }, "*");
+  });
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { physics?: { active?: boolean } } };
+    return host.__gloamingExperience?.physics?.active === true;
+  })).toBe(false);
+});
 test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

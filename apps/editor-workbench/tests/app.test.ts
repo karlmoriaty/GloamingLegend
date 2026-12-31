@@ -426,18 +426,33 @@ describe("App shell", () => {
     expect(store.state.snapshot?.selection?.physicsBody).toMatchObject({ friction: 0.7, collisionLayer: 5 });
   });
 
-  it("supports play, pause and stop in the main toolbar", async () => {
+  it("supports play, pause, stop and physics preview in the main toolbar", async () => {
     const { wrapper } = await mountWorkbench();
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-testid="viewport-physics-preview"]').exists()).toBe(false);
     await wrapper.find('[data-testid="tool-play"]').trigger("click");
     expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("运行中");
     expect(wrapper.find('[data-testid="tool-pause"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.find('[data-testid="tool-physics-preview"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-physics-preview"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="tool-physics-preview"]').text()).toBe("物理预览中");
+    await wrapper.find('[data-testid="tool-physics-preview"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-physics-preview"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("运行中");
 
     await wrapper.find('[data-testid="tool-pause"]').trigger("click");
     expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("已暂停");
 
     await wrapper.find('[data-testid="tool-stop"]').trigger("click");
     expect(wrapper.find('[data-testid="viewport-play-state"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="tool-physics-preview"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-play-state"]').text()).toBe("运行中");
+    expect(wrapper.find('[data-testid="viewport-physics-preview"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="tool-stop"]').trigger("click");
+    expect(wrapper.find('[data-testid="viewport-play-state"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="viewport-physics-preview"]').exists()).toBe(false);
   });
 
   it("switches bottom tabs and shows materials, logs, timeline, blender and problems", async () => {

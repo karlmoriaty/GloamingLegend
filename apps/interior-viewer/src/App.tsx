@@ -723,6 +723,27 @@ export function App() {
         case "set-play-mode":
           instance.setPlayMode(data.playing === true);
           break;
+        case "set-physics-preview": {
+          if (data.enabled === true) {
+            void instance.physics.start().then((started) => {
+              if (!started) {
+                postToHost({ type: "physics-preview", active: false });
+                return;
+              }
+              if (!instance.physics.active) return;
+              instance.setPlayMode(true);
+              postToHost({
+                type: "physics-preview",
+                active: true,
+                bodyCount: instance.physics.bodyCount,
+                stepIndex: instance.physics.stepIndex,
+              });
+            });
+          } else {
+            instance.physics.stop();
+          }
+          break;
+        }
         case "set-paused":
           instance.setPaused(data.paused === true);
           break;
