@@ -82,6 +82,18 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     `GLW2001`；形状/长度错误 `GLW1004`，范围越界与不对称经场景校验回滚 `GLW2001`，
     可撤销/重做），Details World 物理区在启用物理后提供碰撞矩阵开关与 32 层掩码输入
     （修改某层时自动同步对称位）；DemoHost 同语义镜像。`protocolVersion` 保持 1。
+17. **物理约束编辑扩展（M13-C 追加，向后兼容 v1）**：快照 `physics` 新增
+    `joints`（完整关节 DTO 数组：`id` / `kind` / `bodyA` / `bodyB` / `pointA` /
+    `pointB` / `axis` / `min` / `max` / `springFrequency` / `springDamping` /
+    `axisX` / `axisY` / `axisX2` / `axisY2` / `linearLimits` / `angularLimits`，
+    `kind` 取 distance/point/hinge/slider/sixdof，`linearLimits`/`angularLimits`
+    为 `{mode, min, max}` 三元数组，未启用物理时为空数组）；`command.execute`
+    新增 `setPhysicsJoints`（`joints` 数组整体替换，需先启用世界物理，否则
+    `GLW2001`；形状/类型错误 `GLW1004`；引用缺失节点、关节 ID 非法/重复、轴与
+    限位等场景语义校验失败经 `EditorCommandBus` 回滚 `GLW2001`，可撤销/重做），
+    Details World 物理区在启用物理后提供 `physics.joints` JSON 文本编辑与应用
+    按钮（IntelliSense 无，本地 JSON 解析错误与宿主校验错误分别提示且保持场景
+    不变）；DemoHost 同语义镜像（含关节语义校验消息）。`protocolVersion` 保持 1。
 
 ## 后果
 
