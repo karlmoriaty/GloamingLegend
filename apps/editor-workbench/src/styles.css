@@ -233,6 +233,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px s
 .vector-row { display: grid; grid-template-columns: 52px repeat(4, minmax(0, 1fr)); gap: 4px; align-items: center; margin-bottom: 5px; }
 .vector-row input { width: 100%; height: 22px; padding: 0 4px; background: var(--panel-raised); border: 1px solid var(--line); font: 10px var(--mono); }
 .vector-row input:disabled, .field-row input:disabled, .field-row select:disabled { color: var(--faint); border-color: rgba(233, 229, 218, 0.07); cursor: not-allowed; }
+.collision-matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; max-height: 180px; overflow-y: auto; margin: 4px 0 6px; padding-right: 2px; }
+.collision-matrix-row { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px; align-items: center; font: 10px var(--mono); color: var(--muted); }
+.collision-matrix-row input { width: 100%; height: 22px; padding: 0 4px; background: var(--panel-raised); border: 1px solid var(--line); font: 10px var(--mono); }
 .readonly-banner { margin: 8px 0 4px; padding: 5px 8px; border: 1px solid rgba(233, 229, 218, 0.22); color: var(--muted); font: 9px var(--mono); letter-spacing: 0.05em; }
 .preset-row { display: flex; gap: 5px; flex-wrap: wrap; }
 .hint-text { margin: 9px 0 0; color: var(--faint); font-size: 10px; line-height: 1.6; }

@@ -113,13 +113,18 @@ internal static class SceneCloner
         };
     }
 
+    public static IReadOnlyList<long>? CloneCollisionMatrix(IReadOnlyList<long>? source)
+    {
+        return source is null ? null : Array.AsReadOnly(source.ToArray());
+    }
+
     public static PhysicsSettings ClonePhysics(PhysicsSettings source)
     {
         return new PhysicsSettings
         {
             Gravity = Copy(source.Gravity),
             FixedDeltaSeconds = source.FixedDeltaSeconds,
-            CollisionMatrix = source.CollisionMatrix?.ToList().AsReadOnly(),
+            CollisionMatrix = CloneCollisionMatrix(source.CollisionMatrix),
             Solver = source.Solver is null ? null : ClonePhysicsSolver(source.Solver),
             Joints = source.Joints.Select(joint => new PhysicsJointSettings
             {

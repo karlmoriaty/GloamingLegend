@@ -94,6 +94,12 @@ const physicsDraft = reactive({
   gravity: [0, -9.81, 0] as number[],
   fixedDeltaSeconds: 1 / 60,
 });
+const MASK_MAX = 0xffffffff;
+const allLayerMasks = (): number[] => Array.from({ length: 32 }, () => MASK_MAX);
+const matrixDraft = reactive({
+  enabled: false,
+  masks: allLayerMasks(),
+});
 const solverDraft = reactive({
   enabled: false,
   velocitySteps: 10,
@@ -228,6 +234,13 @@ watch(
     physicsDraft.enabled = next.enabled;
     physicsDraft.gravity = [...next.gravity];
     physicsDraft.fixedDeltaSeconds = next.fixedDeltaSeconds;
+    if (next.collisionMatrix) {
+      matrixDraft.enabled = true;
+      matrixDraft.masks.splice(0, 32, ...next.collisionMatrix);
+    } else {
+      matrixDraft.enabled = false;
+      matrixDraft.masks.splice(0, 32, ...allLayerMasks());
+    }
     if (next.solver) {
       solverDraft.enabled = true;
       solverDraft.velocitySteps = next.solver.velocitySteps;
@@ -397,6 +410,45 @@ function commitPhysicsSolver(): void {
   );
 }
 
+function normalizeMask(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(Math.max(Math.trunc(value), 0), MASK_MAX);
+}
+
+function hasLayerBit(mask: number, layer: number): boolean {
+  return Math.floor(mask / 2 ** layer) % 2 === 1;
+}
+
+function withLayerBit(mask: number, layer: number, enabled: boolean): number {
+  const bit = 2 ** layer;
+  const current = hasLayerBit(mask, layer);
+  if (current === enabled) return mask;
+  return enabled ? mask + bit : mask - bit;
+}
+
+function commitPhysicsCollisionMatrix(): void {
+  if (!physicsDraft.enabled) return;
+  if (!matrixDraft.enabled) {
+    void store.execute("setPhysicsCollisionMatrix", { enabled: false }, "关闭物理碰撞矩阵");
+    return;
+  }
+  const masks = matrixDraft.masks.map(normalizeMask);
+  matrixDraft.masks.splice(0, 32, ...masks);
+  void store.execute("setPhysicsCollisionMatrix", { enabled: true, matrix: [...masks] }, "修改物理碰撞矩阵");
+}
+
+function commitCollisionMask(index: number): void {
+  if (!physicsDraft.enabled || !matrixDraft.enabled) return;
+  const masks = matrixDraft.masks.map(normalizeMask);
+  const current = masks[index];
+  for (let other = 0; other < 32; other++) {
+    if (other === index) continue;
+    masks[other] = withLayerBit(masks[other], index, hasLayerBit(current, other));
+  }
+  matrixDraft.masks.splice(0, 32, ...masks);
+  void store.execute("setPhysicsCollisionMatrix", { enabled: true, matrix: [...masks] }, "修改物理碰撞矩阵");
+}
+
 function commitPhysicsBody(): void {
   const current = selection.value;
   if (!current || readOnly.value || current.kind !== "mesh") return;
@@ -554,6 +606,33 @@ function applyPreset(preset: string): void {
             />
           </div>
           <div class="field-row">
+            <label>碰撞矩阵</label>
+            <input
+              v-model="matrixDraft.enabled"
+              type="checkbox"
+              data-testid="world-physics-collision-matrix-enabled"
+              @change="commitPhysicsCollisionMatrix()"
+            />
+          </div>
+          <template v-if="matrixDraft.enabled">
+            <div class="collision-matrix-grid" data-testid="world-physics-collision-matrix">
+              <label v-for="(_, index) in matrixDraft.masks" :key="index" class="collision-matrix-row">
+                <span>层 {{ index }}</span>
+                <input
+                  v-model.number="matrixDraft.masks[index]"
+                  type="number"
+                  min="0"
+                  max="4294967295"
+                  step="1"
+                  :aria-label="`碰撞层 ${index} 掩码`"
+                  :data-testid="`world-physics-collision-mask-${index}`"
+                  @change="commitCollisionMask(index)"
+                />
+              </label>
+            </div>
+            <p class="hint-text">每层掩码为无符号 32 位整数（位 N 表示与层 N 碰撞）；修改会自动同步对称位。</p>
+          </template>
+          <div class="field-row">
             <label>求解器配置</label>
             <input
               v-model="solverDraft.enabled"
@@ -673,7 +752,7 @@ function applyPreset(preset: string): void {
           <label>物理配置</label>
           <span class="readonly-value" data-testid="world-physics-summary">{{ physicsSummary }}</span>
         </div>
-        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒，求解器参数越界会被校验回滚。</p>
+        <p class="hint-text">物理设置写入场景 physics 节点，供运行时 / 查看器固定步长模拟读取；固定步长范围 0.001–0.25 秒，碰撞掩码须为 0–4294967295 且矩阵对称，求解器参数越界会被校验回滚。</p>
       </section>
       <section class="details-block">
         <h3>灯光预设</h3>

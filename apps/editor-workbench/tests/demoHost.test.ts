@@ -317,6 +317,7 @@ describe("DemoHost", () => {
       fixedDeltaSeconds: 1 / 60,
       jointCount: 0,
       hasCollisionMatrix: false,
+      collisionMatrix: null,
       hasSolver: false,
       solver: null,
     });
@@ -489,6 +490,97 @@ describe("DemoHost", () => {
     const restored = okSnapshot(host, { type: "edit.undo" });
     expect(restored.physics.hasSolver).toBe(true);
     expect(restored.physics.solver).toMatchObject({ velocitySteps: 16, positionSteps: 4, baumgarte: 0.25 });
+  });
+
+  it("enables and validates physics collision matrix settings", () => {
+    const host = new DemoHost();
+    expect(okSnapshot(host, { type: "scene.snapshot" }).physics.collisionMatrix).toBeNull();
+    expect(
+      host.handle({
+        id: 1,
+        type: "command.execute",
+        command: "setPhysicsCollisionMatrix",
+        args: { enabled: true },
+      }).error?.code,
+    ).toBe(ErrorCodes.commandFailed);
+
+    okSnapshot(host, { type: "command.execute", command: "setPhysics", args: { enabled: true } });
+    const matrix = Array.from({ length: 32 }, () => 0xffffffff);
+    matrix[0] = 0xfffffffd;
+    matrix[1] = 0xfffffffe;
+    const enabled = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: true, matrix },
+    });
+    expect(enabled.physics.hasCollisionMatrix).toBe(true);
+    expect(enabled.physics.collisionMatrix).toEqual(matrix);
+    expect(enabled.history.undoCount).toBe(2);
+
+    const asymmetric = Array.from({ length: 32 }, () => 0xffffffff);
+    asymmetric[0] = 0xfffffffd;
+    const asymmetricResult = host.handle({
+      id: 2,
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: true, matrix: asymmetric },
+    });
+    expect(asymmetricResult.error).toEqual({
+      code: ErrorCodes.commandFailed,
+      message: "场景校验失败：Collision matrix must be symmetric between layers 0 and 1.",
+    });
+    const outOfRange = [...matrix];
+    outOfRange[3] = 0x100000000;
+    const outOfRangeResult = host.handle({
+      id: 3,
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: true, matrix: outOfRange },
+    });
+    expect(outOfRangeResult.error).toEqual({
+      code: ErrorCodes.commandFailed,
+      message: "场景校验失败：Collision mask must be an unsigned 32-bit integer.",
+    });
+    for (const badArgs of [
+      { enabled: true, matrix: [1] },
+      { enabled: true, matrix: [1.5, ...matrix.slice(1)] },
+      { enabled: "yes" },
+    ]) {
+      expect(
+        host.handle({
+          id: 4,
+          type: "command.execute",
+          command: "setPhysicsCollisionMatrix",
+          args: badArgs,
+        }).error?.code,
+      ).toBe(ErrorCodes.invalidArguments);
+    }
+    const afterFailures = okSnapshot(host, { type: "scene.snapshot" });
+    expect(afterFailures.history.undoCount).toBe(2);
+    expect(afterFailures.physics.collisionMatrix).toEqual(matrix);
+
+    const cleared = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: false },
+    });
+    expect(cleared.physics.hasCollisionMatrix).toBe(false);
+    expect(cleared.physics.collisionMatrix).toBeNull();
+    const restored = okSnapshot(host, { type: "edit.undo" });
+    expect(restored.physics.hasCollisionMatrix).toBe(true);
+    expect(restored.physics.collisionMatrix).toEqual(matrix);
+
+    okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: false },
+    });
+    const defaultMatrix = okSnapshot(host, {
+      type: "command.execute",
+      command: "setPhysicsCollisionMatrix",
+      args: { enabled: true },
+    });
+    expect(defaultMatrix.physics.collisionMatrix).toEqual(Array.from({ length: 32 }, () => 0xffffffff));
   });
 
   it("moves animation keyframes and trims clip ranges", () => {

@@ -700,6 +700,79 @@ public sealed class WorkbenchBridgeTests
     }
 
     [Fact]
+    public void PhysicsCollisionMatrixCommandsRoundTripAndUndo()
+    {
+        var (_, _, bridge) = Create();
+        var initial = Ok(bridge, "{\"id\":1,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(JsonValueKind.Null, initial.GetProperty("physics").GetProperty("collisionMatrix").ValueKind);
+
+        var disabledMatrix = Error(bridge, Command(2, "setPhysicsCollisionMatrix", "{\"enabled\":true}"));
+        Assert.Equal("GLW2001", disabledMatrix.GetProperty("code").GetString());
+        Assert.Equal("Physics settings are not enabled.", disabledMatrix.GetProperty("message").GetString());
+
+        Ok(bridge, Command(3, "setPhysics", "{\"enabled\":true}"));
+        var matrix = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        matrix[0] = 0xFFFFFFFDL;
+        matrix[1] = 0xFFFFFFFEL;
+        var matrixJson = $"[{string.Join(",", matrix)}]";
+        var enabled = Ok(bridge, Command(4, "setPhysicsCollisionMatrix", $"{{\"enabled\":true,\"matrix\":{matrixJson}}}"));
+        var physics = enabled.GetProperty("physics");
+        Assert.True(physics.GetProperty("hasCollisionMatrix").GetBoolean());
+        var snapshotMatrix = physics.GetProperty("collisionMatrix");
+        Assert.Equal(32, snapshotMatrix.GetArrayLength());
+        Assert.Equal(0xFFFFFFFDL, snapshotMatrix[0].GetInt64());
+        Assert.Equal(0xFFFFFFFEL, snapshotMatrix[1].GetInt64());
+        Assert.Equal(0xFFFFFFFFL, snapshotMatrix[2].GetInt64());
+        Assert.Equal(2, enabled.GetProperty("history").GetProperty("undoCount").GetInt32());
+
+        var undoBefore = enabled.GetProperty("history").GetProperty("undoCount").GetInt32();
+        var asymmetric = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        asymmetric[0] = 0xFFFFFFFDL;
+        var asymmetricMatrixJson = $"[{string.Join(",", asymmetric)}]";
+        var outOfRange = new long[32];
+        outOfRange[3] = 0x100000000L;
+        var outOfRangeJson = $"[{string.Join(",", outOfRange)}]";
+        var nonInteger = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        var nonIntegerJson = $"[1.5,{string.Join(",", nonInteger.Skip(1))}]";
+        var negative = Enumerable.Repeat(0xFFFFFFFFL, 32).ToArray();
+        negative[4] = -1;
+        var negativeJson = $"[{string.Join(",", negative)}]";
+        var asymmetricError = Error(bridge, Command(5, "setPhysicsCollisionMatrix", $"{{\"enabled\":true,\"matrix\":{asymmetricMatrixJson}}}"));
+        Assert.Equal("GLW2001", asymmetricError.GetProperty("code").GetString());
+        Assert.Equal(
+            "场景校验失败：GL1702 /physics/collisionMatrix/0: Collision matrix must be symmetric between layers 0 and 1.",
+            asymmetricError.GetProperty("message").GetString());
+        var rangeError = Error(bridge, Command(6, "setPhysicsCollisionMatrix", $"{{\"enabled\":true,\"matrix\":{outOfRangeJson}}}"));
+        Assert.Equal("GLW2001", rangeError.GetProperty("code").GetString());
+        Assert.Equal(
+            "场景校验失败：GL1702 /physics/collisionMatrix/3: Collision mask must be an unsigned 32-bit integer.",
+            rangeError.GetProperty("message").GetString());
+        Assert.Equal("GLW2001", Error(bridge, Command(7, "setPhysicsCollisionMatrix", $"{{\"enabled\":true,\"matrix\":{negativeJson}}}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(8, "setPhysicsCollisionMatrix", "{\"enabled\":true,\"matrix\":[1]}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(9, "setPhysicsCollisionMatrix", $"{{\"enabled\":true,\"matrix\":{nonIntegerJson}}}")).GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, Command(10, "setPhysicsCollisionMatrix", "{\"enabled\":\"yes\"}")).GetProperty("code").GetString());
+        var afterFailures = Ok(bridge, "{\"id\":11,\"type\":\"scene.snapshot\"}");
+        Assert.Equal(undoBefore, afterFailures.GetProperty("history").GetProperty("undoCount").GetInt32());
+        snapshotMatrix = afterFailures.GetProperty("physics").GetProperty("collisionMatrix");
+        Assert.Equal(0xFFFFFFFDL, snapshotMatrix[0].GetInt64());
+        Assert.Equal(0xFFFFFFFEL, snapshotMatrix[1].GetInt64());
+
+        var cleared = Ok(bridge, Command(12, "setPhysicsCollisionMatrix", "{\"enabled\":false}"));
+        Assert.False(cleared.GetProperty("physics").GetProperty("hasCollisionMatrix").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("physics").GetProperty("collisionMatrix").ValueKind);
+        var restored = Ok(bridge, "{\"id\":13,\"type\":\"edit.undo\"}");
+        Assert.True(restored.GetProperty("physics").GetProperty("hasCollisionMatrix").GetBoolean());
+        Assert.Equal(0xFFFFFFFDL, restored.GetProperty("physics").GetProperty("collisionMatrix")[0].GetInt64());
+
+        Ok(bridge, Command(14, "setPhysicsCollisionMatrix", "{\"enabled\":false}"));
+        var defaultMatrix = Ok(bridge, Command(15, "setPhysicsCollisionMatrix", "{\"enabled\":true}"));
+        Assert.True(defaultMatrix.GetProperty("physics").GetProperty("hasCollisionMatrix").GetBoolean());
+        snapshotMatrix = defaultMatrix.GetProperty("physics").GetProperty("collisionMatrix");
+        Assert.Equal(32, snapshotMatrix.GetArrayLength());
+        Assert.All(snapshotMatrix.EnumerateArray(), item => Assert.Equal(0xFFFFFFFFL, item.GetInt64()));
+    }
+
+    [Fact]
     public void ReportsStableErrorCodesForMalformedRequests()
     {
         var (_, _, bridge) = Create();

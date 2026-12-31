@@ -49,6 +49,7 @@
     { "path": "src/GloamingLegend.Editor/Commands/ApplyLightingPresetCommand.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCommand.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsSolverCommand.cs", "kind": "csharp" },
+    { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCollisionMatrixCommand.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/Commands/SetNodePhysicsBodyCommand.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/Commands/SetAnimationClipRangeCommand.cs", "kind": "csharp" },
     { "path": "src/GloamingLegend.Editor/Commands/MoveAnimationKeyframeCommand.cs", "kind": "csharp" },
