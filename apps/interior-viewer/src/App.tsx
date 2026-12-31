@@ -97,6 +97,14 @@ const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
 const PIE_CAPTURE_STEPS_PER_FRAME = 6;
+const SEQUENCE_MIN_FRAMES = 2;
+const SEQUENCE_MAX_FRAMES = 24;
+const DEFAULT_SEQUENCE_FRAMES = 6;
+
+function clampSequenceFrames(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_SEQUENCE_FRAMES;
+  return Math.min(SEQUENCE_MAX_FRAMES, Math.max(SEQUENCE_MIN_FRAMES, Math.round(value)));
+}
 type TimelinePresetId = "orbit-cw" | "orbit-ccw" | "dolly-in" | "crane-up" | "christmas-16x9" | "christmas-9x16";
 type TimelinePresetValue = TimelinePresetId | "custom";
 const TIMELINE_PRESETS: Array<{ id: TimelinePresetId; label: string; demoOnly?: boolean; aspect?: AspectOption; buttonLabel?: string }> = [
@@ -320,6 +328,8 @@ export function App() {
   const [captureNote, setCaptureNote] = useState<string | null>(null);
   const [sequenceBusy, setSequenceBusy] = useState(false);
   const [sequenceNote, setSequenceNote] = useState<string | null>(null);
+  const [sequenceFramesInput, setSequenceFramesInput] = useState(String(DEFAULT_SEQUENCE_FRAMES));
+  const sequenceFrames = clampSequenceFrames(Number.parseInt(sequenceFramesInput, 10));
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
@@ -1709,6 +1719,7 @@ export function App() {
   const captureSequence = async () => {
     const instance = experience.current;
     if (!instance || sequenceBusy) return;
+    const frameCount = sequenceFrames;
     setSequenceBusy(true);
     setSequenceNote("CAPTURING…");
     const timeline = timelineRef.current;
@@ -1738,7 +1749,6 @@ export function App() {
       : null;
     pieCapture?.handle.setPaused(true);
     try {
-      const frameCount = 6;
       const entries: Array<{ name: string; data: Uint8Array }> = [];
       for (let index = 0; index < frameCount; index += 1) {
         if (timeline) {
@@ -2627,8 +2637,23 @@ export function App() {
             <span className="tool-readout" data-testid="capture-note">{captureNote ?? "STILL FRAME"}</span>
           </div>
           <div className="director-transport">
+            <label className="mono" htmlFor="sequence-frames">FRAMES</label>
+            <input
+              id="sequence-frames"
+              className="select"
+              data-testid="sequence-frames"
+              type="number"
+              min={SEQUENCE_MIN_FRAMES}
+              max={SEQUENCE_MAX_FRAMES}
+              step={1}
+              value={sequenceFramesInput}
+              disabled={sequenceBusy}
+              onChange={(event) => setSequenceFramesInput(event.target.value)}
+              onBlur={() => setSequenceFramesInput(String(sequenceFrames))}
+              aria-label="Sequence frame count"
+            />
             <button type="button" className="tool-button" data-testid="sequence-capture" disabled={sequenceBusy} onClick={() => void captureSequence()}>
-              {sequenceBusy ? "CAPTURING" : "CAPTURE 6 FRAMES ZIP"}
+              {sequenceBusy ? "CAPTURING" : `CAPTURE ${sequenceFrames} FRAMES ZIP`}
             </button>
             <span className="tool-readout" data-testid="sequence-note">{sequenceNote ?? "ZIP SEQUENCE"}</span>
           </div>
