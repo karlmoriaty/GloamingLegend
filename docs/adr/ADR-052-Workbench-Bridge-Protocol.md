@@ -67,6 +67,14 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     均经 `EditorCommandBus` 执行并可撤销/重做，校验失败自动回滚；参数形状错误
     `GLW1004`，范围/节点缺失 `GLW2001`。`protocolVersion` 保持 1，旧客户端忽略新增
     字段不受影响。
+15. **物理求解器扩展（M13-C 追加，向后兼容 v1）**：快照 `physics` 新增可空 `solver`
+    （velocitySteps / positionSteps / baumgarte / speculativeContactDistance /
+    penetrationSlop / minVelocityForRestitution / timeBeforeSleep /
+    pointVelocitySleepThreshold）；`command.execute` 新增 `setPhysicsSolver`
+    （可选 `enabled` + 8 字段按字段合并，需先启用世界物理，否则 `GLW2001`；
+    启停/参数越界校验失败自动回滚，可撤销/重做），Details World 物理区在启用
+    物理后提供求解器开关与 8 项参数编辑；DemoHost 同语义镜像。
+    `protocolVersion` 保持 1，旧客户端忽略新增字段不受影响。
 
 ## 后果
 

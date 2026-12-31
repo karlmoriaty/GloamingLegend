@@ -223,6 +223,8 @@
 
 - M13-C（编辑器工作台物理面板）：C# 新增 `SetPhysicsCommand`/`SetNodePhysicsBodyCommand` 及 `SceneCloner` 物理深拷贝，检查器为带 `physicsBody` 的节点投影 `物理` 字段段；工作台协议向后兼容扩展 `snapshot.physics`（enabled/gravity/fixedDeltaSeconds/jointCount/hasCollisionMatrix/hasSolver）、`selection.physicsBody` 与 `setPhysics`/`setPhysicsBody` 命令（可开关/按字段合并修改，经校验失败自动回滚，可撤销/重做）；Vue Details 面板新增世界物理设置与 mesh 物理体编辑（readOnly/锁定节点禁用）；DemoHost 同步同语义；Editor 测试 50/50、workbench 84/84（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
 
+- M13-C（编辑器工作台物理求解器设置）：C# 新增 `SetPhysicsSolverCommand` 与 `SceneCloner.ClonePhysicsSolver`，工作台协议向后兼容扩展 `snapshot.physics.solver`（可空 8 字段 DTO）与 `setPhysicsSolver` 命令（可选 `enabled` 与 velocitySteps/positionSteps/baumgarte/speculativeContactDistance/penetrationSlop/minVelocityForRestitution/timeBeforeSleep/pointVelocitySleepThreshold，按字段合并；需先启用世界物理；形状/类型错误 `GLW1004`，范围/未启用 `GLW2001`，校验失败自动回滚，可撤销/重做）；Vue Details 世界物理区新增求解器开关与 8 项参数编辑，DemoHost 同步同语义；Editor 测试 52/52、workbench 85/85（typecheck 通过），同步更新 ADR-052、M13 契约与验收报告。
+
 ### Fixed
 
 - `EditorCommandBus.Execute` 在命令执行后校验失败时回滚该命令，文档不再停留在非法中间状态。
