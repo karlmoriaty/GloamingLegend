@@ -361,6 +361,7 @@ export function App() {
   const [sequenceResolution, setSequenceResolution] = useState<SequenceResolutionId>("native");
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
+  const [timelineLoop, setTimelineLoop] = useState(true);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
   const [timelineDurationInput, setTimelineDurationInput] = useState(String(TIMELINE_DURATION_SECONDS));
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
@@ -571,6 +572,7 @@ export function App() {
         const initialPreset = timelinePresetRef.current === "custom" ? "orbit-cw" : timelinePresetRef.current;
         const cameraMove = new CameraTimeline(buildTimelineKeyframes(anchorPose, initialPreset), { loop: true });
         timelineRef.current = cameraMove;
+        setTimelineLoop(cameraMove.loop);
         setTimelineDuration(cameraMove.duration);
         setTimelineKeyCount(cameraMove.keyframes.length);
         setTimelineMarks(timelineMarksFrom(cameraMove));
@@ -1276,6 +1278,14 @@ export function App() {
     applyTimelineSample(nextTimeline.sample());
     setTimelineNote(`DURATION → ${nextTimeline.duration.toFixed(2)}s`);
   };
+  const toggleTimelineLoop = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const next = !timeline.loop;
+    timeline.setLoop(next);
+    setTimelineLoop(next);
+    setTimelineNote(`LOOP ${next ? "ON" : "OFF"}`);
+  };
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
     setTimelinePreset(next);
@@ -1283,12 +1293,14 @@ export function App() {
     if (presetMeta?.aspect) setAspect(presetMeta.aspect);
     const instance = experience.current;
     const anchor = timelineAnchorRef.current;
+    const loop = timelineRef.current?.loop ?? true;
     cancelTimelineFrame();
     setTimelinePlaying(false);
     if (!instance || !anchor) return;
-    const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop: true });
+    const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop });
     nextTimeline.seek(0);
     timelineRef.current = nextTimeline;
+    setTimelineLoop(nextTimeline.loop);
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
@@ -1328,6 +1340,7 @@ export function App() {
       timelineRef.current = nextTimeline;
       timelinePresetRef.current = "custom";
       setTimelinePreset("custom");
+      setTimelineLoop(nextTimeline.loop);
       setTimelineDuration(nextTimeline.duration);
       setTimelineKeyCount(nextTimeline.keyframes.length);
       setSelectedKeyTimes([]);
@@ -1351,7 +1364,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: true });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1520,7 +1533,7 @@ export function App() {
     if (frames.length === timeline.keyframes.length) return;
     const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: true });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -2798,6 +2811,16 @@ export function App() {
               {timelinePlaying ? "PAUSE MOVE" : "PLAY MOVE"}
             </button>
             <button type="button" className="tool-button" data-testid="timeline-stop" disabled={!ready} onClick={stopTimeline}>STOP</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-loop"
+              aria-pressed={timelineLoop}
+              disabled={!ready || timelinePlaying}
+              onClick={toggleTimelineLoop}
+            >
+              {timelineLoop ? "LOOP ON" : "LOOP OFF"}
+            </button>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
           </div>
           <div className="director-transport">

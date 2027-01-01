@@ -1116,6 +1116,60 @@ test("rescales the camera timeline duration from the Director controls", async (
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("toggles camera timeline looping from the Director controls", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const loopButton = page.getByTestId("timeline-loop");
+  const toggle = page.getByTestId("timeline-toggle");
+  const time = page.getByTestId("timeline-time");
+  await expect(loopButton).toHaveText("LOOP ON");
+  await expect(loopButton).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByTestId("timeline-duration-input").fill("1");
+  await page.getByTestId("timeline-apply-duration").click();
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("1.00s");
+
+  await loopButton.click();
+  await expect(loopButton).toHaveText("LOOP OFF");
+  await expect(loopButton).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("timeline-note")).toContainText("LOOP OFF");
+
+  const exportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const exportPath = await (await exportPromise).path();
+  expect(exportPath).toBeTruthy();
+  const exported = JSON.parse(readFileSync(exportPath as string, "utf8"));
+  expect(exported.loop).toBe(false);
+
+  await toggle.click();
+  await expect(toggle).toHaveText("PAUSE MOVE");
+  await expect(toggle).toHaveText("PLAY MOVE", { timeout: 5000 });
+  await expect(time).toHaveText("1.00s");
+
+  await loopButton.click();
+  await expect(loopButton).toHaveText("LOOP ON");
+  await expect(loopButton).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 0.8);
+  await expect(time).toHaveText("0.80s");
+  await toggle.click();
+  await expect(toggle).toHaveText("PAUSE MOVE");
+  await expect.poll(async () => Number((await time.textContent())?.replace("s", "") ?? "9")).toBeLessThan(0.7);
+  await page.getByTestId("timeline-stop").click();
+  await expect(time).toHaveText("0.00s");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
