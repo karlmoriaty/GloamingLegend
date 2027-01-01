@@ -1066,6 +1066,51 @@ test("edits camera keyframe field of view from the Director key pose controls", 
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("loads selected keyframe pose into the Director key pose inputs", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("timeline-key-1").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+
+  const exportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const exportPath = await (await exportPromise).path();
+  expect(exportPath).toBeTruthy();
+  const doc = JSON.parse(readFileSync(exportPath as string, "utf8"));
+
+  const readInput = async (field: string) => Number(await page.getByTestId(`timeline-${field}`).inputValue());
+  const expectPoseInputs = async (key: {
+    position: [number, number, number];
+    target: [number, number, number];
+    fov?: number;
+  }) => {
+    expect(await readInput("px")).toBeCloseTo(key.position[0], 2);
+    expect(await readInput("py")).toBeCloseTo(key.position[1], 2);
+    expect(await readInput("pz")).toBeCloseTo(key.position[2], 2);
+    expect(await readInput("tx")).toBeCloseTo(key.target[0], 2);
+    expect(await readInput("ty")).toBeCloseTo(key.target[1], 2);
+    expect(await readInput("tz")).toBeCloseTo(key.target[2], 2);
+    const fovValue = await page.getByTestId("timeline-fov").inputValue();
+    if (key.fov === undefined) {
+      expect(fovValue).toBe("");
+    } else {
+      expect(Number(fovValue)).toBeCloseTo(key.fov, 2);
+    }
+  };
+
+  await expectPoseInputs(doc.keyframes[1]);
+  await page.getByTestId("timeline-key-0").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await expectPoseInputs(doc.keyframes[0]);
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("rescales the camera timeline duration from the Director controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

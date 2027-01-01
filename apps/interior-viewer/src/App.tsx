@@ -176,6 +176,23 @@ function timelineMarksFrom(timeline: CameraTimeline): Array<{ time: number; easi
   return timeline.keyframes.map((frame) => ({ time: frame.time, easing: frame.easing ?? "ease-in-out" }));
 }
 
+function keyPoseInputsFrom(timeline: CameraTimeline, time: number) {
+  let nearest = timeline.keyframes[0]!;
+  for (const frame of timeline.keyframes) {
+    if (Math.abs(frame.time - time) < Math.abs(nearest.time - time)) nearest = frame;
+  }
+  const format = (value: number) => String(Number(value.toFixed(3)));
+  return {
+    px: format(nearest.position[0]),
+    py: format(nearest.position[1]),
+    pz: format(nearest.position[2]),
+    tx: format(nearest.target[0]),
+    ty: format(nearest.target[1]),
+    tz: format(nearest.target[2]),
+    fov: nearest.fov !== undefined ? format(nearest.fov) : "",
+  };
+}
+
 function readBackendPreference(): BackendPreference | undefined {
   const value = new URLSearchParams(window.location.search).get("backend");
   return value === "webgl2" || value === "webgpu" ? value : undefined;
@@ -573,6 +590,7 @@ export function App() {
         const cameraMove = new CameraTimeline(buildTimelineKeyframes(anchorPose, initialPreset), { loop: true });
         timelineRef.current = cameraMove;
         setTimelineLoop(cameraMove.loop);
+        setKeyPose(keyPoseInputsFrom(cameraMove, 0));
         setTimelineDuration(cameraMove.duration);
         setTimelineKeyCount(cameraMove.keyframes.length);
         setTimelineMarks(timelineMarksFrom(cameraMove));
@@ -1301,6 +1319,7 @@ export function App() {
     nextTimeline.seek(0);
     timelineRef.current = nextTimeline;
     setTimelineLoop(nextTimeline.loop);
+    setKeyPose(keyPoseInputsFrom(nextTimeline, 0));
     setTimelineDuration(nextTimeline.duration);
     setTimelineKeyCount(nextTimeline.keyframes.length);
     setTimelineMarks(timelineMarksFrom(nextTimeline));
@@ -1341,6 +1360,7 @@ export function App() {
       timelinePresetRef.current = "custom";
       setTimelinePreset("custom");
       setTimelineLoop(nextTimeline.loop);
+      setKeyPose(keyPoseInputsFrom(nextTimeline, 0));
       setTimelineDuration(nextTimeline.duration);
       setTimelineKeyCount(nextTimeline.keyframes.length);
       setSelectedKeyTimes([]);
@@ -1724,6 +1744,7 @@ export function App() {
     applyTimelineSample(sample);
     setTimelineTime(timeline.time);
     setNewKeyTime(mark.time.toFixed(2));
+    setKeyPose(keyPoseInputsFrom(timeline, mark.time));
     if (event.ctrlKey || event.metaKey || event.shiftKey) {
       const exists = selectedKeyTimes.some((time) => Math.abs(time - mark.time) <= 0.02);
       const nextSelection = exists
