@@ -223,6 +223,35 @@ export function scaleCameraTimelineDuration(
 }
 
 /**
+ * Reverses a move so it plays from the final pose back to the first: keyframe times are mirrored
+ * around the timeline end (t -> duration - t) and keyframes are re-ordered descending. Each reversed
+ * segment keeps the easing/curve of the original segment it replays; source arrays are untouched.
+ */
+export function reverseCameraTimeline(keyframes: readonly CameraKeyframe[]): CameraKeyframe[] {
+  const normalized = normalizeKeyframes(keyframes);
+  if (normalized.length < 2) {
+    throw new Error("Reversing a camera timeline needs at least two keyframes.");
+  }
+  const total = normalized[normalized.length - 1]!.time;
+  const reversed = [...normalized].reverse();
+  return normalizeKeyframes(reversed.map((frame, index) => {
+    const segment = reversed[index + 1];
+    const easing = segment?.easing ?? "ease-in-out";
+    const next: CameraKeyframe = {
+      time: total - frame.time,
+      position: frame.position,
+      target: frame.target,
+      easing,
+    };
+    if (easing === "bezier" && segment?.curve !== undefined) {
+      next.curve = [...segment.curve] as CameraCubicBezier;
+    }
+    if (frame.fov !== undefined) next.fov = frame.fov;
+    return next;
+  }));
+}
+
+/**
  * Samples a camera pose at an absolute timeline time. Times outside the timeline are clamped to
  * the first/last keyframe. `hold` keeps the departing keyframe pose until the next keyframe time.
  */

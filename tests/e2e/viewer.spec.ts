@@ -1161,6 +1161,74 @@ test("rescales the camera timeline duration from the Director controls", async (
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("reverses the camera move timeline from the Director controls", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 3);
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await page.getByTestId("timeline-new-time").fill("2");
+  await page.getByTestId("timeline-retime-key").click();
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "2.00");
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 1.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  const readPose = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { getCameraPose(): { position: number[]; target: number[]; fov?: number } };
+    };
+    return host.__gloamingExperience?.getCameraPose();
+  });
+  const originalExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const originalDoc = JSON.parse(readFileSync(await (await originalExportPromise).path() as string, "utf8"));
+  const poseBefore = await readPose();
+
+  await page.getByTestId("timeline-reverse").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("REVERSED · 3 KEYS");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("6.00s");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "4.00");
+  await expect(page.getByTestId("timeline-new-time")).toHaveValue("4.50");
+  const poseAfter = await readPose();
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(poseAfter!.position[axis]!).toBeCloseTo(poseBefore!.position[axis]!, 3);
+    expect(poseAfter!.target[axis]!).toBeCloseTo(poseBefore!.target[axis]!, 3);
+  }
+  expect(poseAfter!.fov).toBeCloseTo(poseBefore!.fov!, 3);
+
+  const reversedExportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const reversedDoc = JSON.parse(readFileSync(await (await reversedExportPromise).path() as string, "utf8"));
+  expect(reversedDoc.keyframes.map((frame: { time: number }) => frame.time)).toEqual([0, 4, 6]);
+  expect(reversedDoc.keyframes[0].position).toEqual(originalDoc.keyframes[2].position);
+  expect(reversedDoc.keyframes[0].target).toEqual(originalDoc.keyframes[2].target);
+  expect(reversedDoc.keyframes[0].fov).toBe(originalDoc.keyframes[2].fov);
+  expect(reversedDoc.keyframes[1].position).toEqual(originalDoc.keyframes[1].position);
+  expect(reversedDoc.keyframes[2].position).toEqual(originalDoc.keyframes[0].position);
+  expect(reversedDoc.keyframes[2].target).toEqual(originalDoc.keyframes[0].target);
+
+  await page.getByTestId("timeline-reverse").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("REVERSED · 3 KEYS");
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "2.00");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("toggles camera timeline looping from the Director controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

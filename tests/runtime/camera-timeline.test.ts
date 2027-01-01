@@ -13,6 +13,7 @@ import {
   parseCameraTimelineDocument,
   removeCameraKeyframe,
   removeCameraKeyframes,
+  reverseCameraTimeline,
   sampleCameraTimeline,
   scaleCameraTimelineDuration,
   serializeCameraTimeline,
@@ -524,6 +525,73 @@ describe("camera timeline duration scaling", () => {
       { time: 0, position: [0, 0, 10], target: [0, 0, 0] },
       { time: 0, position: [1, 0, 10], target: [0, 0, 0] },
     ], 3)).toThrow(/strictly increasing/);
+  });
+});
+
+describe("camera timeline reversal", () => {
+  it("mirrors keyframe times and order while carrying segment easing, curves, poses and source safety", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], fov: 45, easing: "hold" },
+      { time: 2, position: [2, 1, 8], target: [0, 0.5, 0], fov: 50, easing: "bezier", curve: [0.2, 0.8, 0.4, 1] },
+      { time: 6, position: [4, 0, 5], target: [0, 0.5, 0], fov: 55, easing: "ease-out" },
+    ];
+    const reversed = reverseCameraTimeline(source);
+    expect(reversed.map((frame) => frame.time)).toEqual([0, 4, 6]);
+    expect(reversed[0]).toMatchObject({
+      position: [4, 0, 5],
+      target: [0, 0.5, 0],
+      fov: 55,
+      easing: "bezier",
+      curve: [0.2, 0.8, 0.4, 1],
+    });
+    expect(reversed[1]).toMatchObject({
+      position: [2, 1, 8],
+      target: [0, 0.5, 0],
+      fov: 50,
+      easing: "hold",
+    });
+    expect(reversed[2]).toMatchObject({
+      position: [0, 0, 10],
+      target: [0, 0, 0],
+      fov: 45,
+      easing: "ease-in-out",
+    });
+    expect(reversed[2]!.curve).toBeUndefined();
+    expect(reversed[0]!.curve).not.toBe(source[1]!.curve);
+    expect(source.map((frame) => frame.time)).toEqual([0, 2, 6]);
+    expect(cameraTimelineDuration(reversed)).toBe(6);
+  });
+
+  it("samples the reversed move as the time-mirrored original pose", () => {
+    const source: CameraKeyframe[] = [
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "ease-in-out" },
+      { time: 2, position: [2, 1, 8], target: [0, 0.5, 0], easing: "linear" },
+      { time: 6, position: [4, 0, 5], target: [0, 0.5, 0], easing: "ease-out" },
+    ];
+    const reversed = reverseCameraTimeline(source);
+    for (const time of [0, 0.75, 1, 2.5, 4, 5.25, 6]) {
+      const original = sampleCameraTimeline(source, 6 - time);
+      const mirrored = sampleCameraTimeline(reversed, time);
+      expect(mirrored.position[0]).toBeCloseTo(original.position[0], 6);
+      expect(mirrored.position[1]).toBeCloseTo(original.position[1], 6);
+      expect(mirrored.position[2]).toBeCloseTo(original.position[2], 6);
+      expect(mirrored.target[0]).toBeCloseTo(original.target[0], 6);
+      expect(mirrored.target[1]).toBeCloseTo(original.target[1], 6);
+      expect(mirrored.target[2]).toBeCloseTo(original.target[2], 6);
+    }
+  });
+
+  it("rejects single-keyframe and malformed timelines", () => {
+    expect(() => reverseCameraTimeline([{ time: 0, position: [0, 0, 10], target: [0, 0, 0] }])).toThrow(/at least two keyframes/);
+    expect(() => reverseCameraTimeline([])).toThrow(/at least one keyframe/);
+    expect(() => reverseCameraTimeline([
+      { time: 1, position: [0, 0, 10], target: [0, 0, 0] },
+      { time: 1, position: [1, 0, 10], target: [0, 0, 0] },
+    ])).toThrow(/strictly increasing/);
+    expect(() => reverseCameraTimeline([
+      { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "bezier" },
+      { time: 1, position: [1, 0, 10], target: [0, 0, 0] },
+    ])).toThrow(/curve is required/);
   });
 });
 

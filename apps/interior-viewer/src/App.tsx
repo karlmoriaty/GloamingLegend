@@ -32,6 +32,7 @@ import {
   removeCameraKeyframes,
   resolveKeyAction,
   resolveWalkPosition,
+  reverseCameraTimeline,
   scaleCameraTimelineDuration,
   serializeCameraTimeline,
   serializeCubeLut,
@@ -1303,6 +1304,35 @@ export function App() {
     timeline.setLoop(next);
     setTimelineLoop(next);
     setTimelineNote(`LOOP ${next ? "ON" : "OFF"}`);
+  };
+  const reverseTimeline = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    let frames;
+    try {
+      frames = reverseCameraTimeline(timeline.keyframes);
+    } catch {
+      setTimelineNote("REVERSE FAILED");
+      return;
+    }
+    const duration = timeline.duration;
+    const cursor = Math.max(0, Math.min(duration - timeline.time, duration));
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes((previous) => previous
+      .map((time) => Math.round(Math.max(0, Math.min(duration - time, duration)) * 100) / 100)
+      .sort((left, right) => left - right));
+    setKeyPose(keyPoseInputsFrom(nextTimeline, cursor));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setNewKeyTime(nextTimeline.time.toFixed(2));
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`REVERSED · ${nextTimeline.keyframes.length} KEYS`);
   };
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
@@ -3101,6 +3131,7 @@ export function App() {
             <span className="tool-readout">X/Y/Z · TGT · DEG</span>
           </div>
           <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-reverse" disabled={!ready} onClick={reverseTimeline}>REVERSE MOVE</button>
             <button type="button" className="tool-button" data-testid="timeline-export" disabled={!ready} onClick={exportTimeline}>EXPORT MOVE</button>
             <label className="tool-button" data-testid="timeline-import-button">
               IMPORT MOVE
