@@ -19,6 +19,7 @@ import {
   DEFAULT_SECTION,
   dollyCameraTimeline,
   moveCameraKeyframeTime,
+  neighborCameraKeyframeTime,
   normalizeBookmark,
   normalizeKeyBindings,
   normalizeSection,
@@ -1333,6 +1334,22 @@ export function App() {
     setNewKeyTime(nextTimeline.time.toFixed(2));
     applyTimelineSample(nextTimeline.sample());
     setTimelineNote(`REVERSED · ${nextTimeline.keyframes.length} KEYS`);
+  };
+  const stepTimelineKey = (direction: "prev" | "next") => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const target = neighborCameraKeyframeTime(timeline.keyframes, timeline.time, direction);
+    if (target === null) return;
+    cancelTimelineFrame();
+    const sample = timeline.seek(target);
+    setTimelinePlaying(false);
+    setTimelineTime(timeline.time);
+    setNewKeyTime(timeline.time.toFixed(2));
+    setSelectedKeyTimes([timeline.time]);
+    setKeyPose(keyPoseInputsFrom(timeline, timeline.time));
+    applyTimelineSample(sample);
+    const index = timeline.keyframes.findIndex((frame) => Math.abs(frame.time - target) <= 0.02);
+    setTimelineNote(`KEY ${index + 1}/${timeline.keyframes.length} · ${target.toFixed(2)}s`);
   };
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
@@ -2873,6 +2890,27 @@ export function App() {
               {timelineLoop ? "LOOP ON" : "LOOP OFF"}
             </button>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-prev-key"
+              disabled={!ready || timelineTime <= (timelineMarks[0]?.time ?? 0) + 0.02}
+              onClick={() => stepTimelineKey("prev")}
+            >
+              PREV KEY
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-next-key"
+              disabled={!ready || timelineTime >= (timelineMarks[timelineMarks.length - 1]?.time ?? timelineDuration) - 0.02}
+              onClick={() => stepTimelineKey("next")}
+            >
+              NEXT KEY
+            </button>
+            <span className="tool-readout">STEP</span>
           </div>
           <div className="director-transport">
             <label className="mono" htmlFor="timeline-duration-input">DURATION</label>

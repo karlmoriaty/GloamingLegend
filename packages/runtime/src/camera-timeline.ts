@@ -644,6 +644,39 @@ export function moveCameraKeyframeTime(
 }
 
 /**
+ * Returns the time of the adjacent keyframe strictly before (`prev`) or after (`next`) `time`.
+ * Keyframes within `tolerance` of `time` count as the current position and are skipped; returns
+ * `null` when no such neighbor exists.
+ */
+export function neighborCameraKeyframeTime(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  direction: "prev" | "next",
+  tolerance = 0.02,
+): number | null {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (direction !== "prev" && direction !== "next") {
+    throw new Error('Camera keyframe direction must be "prev" or "next".');
+  }
+  if (!isFiniteNumber(tolerance) || tolerance < 0) {
+    throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  }
+  if (direction === "prev") {
+    let target: number | null = null;
+    for (const frame of frames) {
+      if (frame.time < time - tolerance) target = frame.time;
+      else break;
+    }
+    return target;
+  }
+  for (const frame of frames) {
+    if (frame.time > time + tolerance) return frame.time;
+  }
+  return null;
+}
+
+/**
  * Replaces position/target (and fov when given) on every keyframe within `tolerance` of `time`, keeping timing and
  * easing. When `pose.fov` is omitted the existing fov is preserved.
  */
