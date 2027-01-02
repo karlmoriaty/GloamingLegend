@@ -100,6 +100,7 @@ interface ClipInfo {
 }
 
 const TIMELINE_DURATION_SECONDS = 6;
+const TIMELINE_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
 const PIE_CAPTURE_STEPS_PER_FRAME = 6;
@@ -384,6 +385,7 @@ export function App() {
   const [timelineTime, setTimelineTime] = useState(0);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineLoop, setTimelineLoop] = useState(true);
+  const [timelineSpeed, setTimelineSpeed] = useState(1);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
   const [timelineDurationInput, setTimelineDurationInput] = useState(String(TIMELINE_DURATION_SECONDS));
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
@@ -492,6 +494,7 @@ export function App() {
     timelinePresetRef.current = "orbit-cw";
     setTimelineTime(0);
     setTimelinePlaying(false);
+    setTimelineSpeed(1);
     cancelWebmRecording();
     setWebmNote("WEBM CAPTURE");
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
@@ -704,7 +707,7 @@ export function App() {
         }
         const cursor = timeline.time;
         cancelTimelineFrame();
-        const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+        const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
         nextTimeline.seek(cursor);
         timelineRef.current = nextTimeline;
         setTimelineDuration(nextTimeline.duration);
@@ -1143,7 +1146,7 @@ export function App() {
       applyTimelineSample(sample);
       setTimelineTime(active.time);
       const recording = recordingRef.current;
-      if (recording) recording.elapsed += delta;
+      if (recording) recording.elapsed += delta * active.playbackRate;
       const recordingFinished = recording !== null && recording.elapsed >= active.duration - 0.001;
       if (active.isPlaying && !recordingFinished) {
         timelineRaf.current = window.requestAnimationFrame(tick);
@@ -1287,7 +1290,7 @@ export function App() {
     const ratio = previousDuration > 0 ? targetDuration / previousDuration : 1;
     const cursor = Math.max(0, Math.min(timeline.time * ratio, targetDuration));
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1310,6 +1313,17 @@ export function App() {
     setTimelineLoop(next);
     setTimelineNote(`LOOP ${next ? "ON" : "OFF"}`);
   };
+  const changeTimelineSpeed = (next: number) => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    try {
+      timeline.setPlaybackRate(next);
+    } catch {
+      return;
+    }
+    setTimelineSpeed(timeline.playbackRate);
+    setTimelineNote(`SPEED ${timeline.playbackRate}x`);
+  };
   const reverseTimeline = () => {
     const timeline = timelineRef.current;
     if (!timeline) return;
@@ -1323,7 +1337,7 @@ export function App() {
     const duration = timeline.duration;
     const cursor = Math.max(0, Math.min(duration - timeline.time, duration));
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1383,7 +1397,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1405,10 +1419,11 @@ export function App() {
     const instance = experience.current;
     const anchor = timelineAnchorRef.current;
     const loop = timelineRef.current?.loop ?? true;
+    const playbackRate = timelineRef.current?.playbackRate ?? 1;
     cancelTimelineFrame();
     setTimelinePlaying(false);
     if (!instance || !anchor) return;
-    const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop });
+    const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop, playbackRate });
     nextTimeline.seek(0);
     timelineRef.current = nextTimeline;
     setTimelineLoop(nextTimeline.loop);
@@ -1446,7 +1461,8 @@ export function App() {
     if (!file) return;
     try {
       const parsed = parseCameraTimelineDocument(await file.text());
-      const nextTimeline = new CameraTimeline(parsed.keyframes, { loop: parsed.loop });
+      const playbackRate = timelineRef.current?.playbackRate ?? 1;
+      const nextTimeline = new CameraTimeline(parsed.keyframes, { loop: parsed.loop, playbackRate });
       const cursor = nextTimeline.seek(0).time;
       cancelTimelineFrame();
       timelineRef.current = nextTimeline;
@@ -1477,7 +1493,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1499,7 +1515,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1528,7 +1544,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1554,7 +1570,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1581,7 +1597,7 @@ export function App() {
     }
     const cursor = Math.max(0, Math.min(targetTime, frames[frames.length - 1]!.time));
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1623,7 +1639,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1646,7 +1662,7 @@ export function App() {
     if (frames.length === timeline.keyframes.length) return;
     const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1670,7 +1686,7 @@ export function App() {
       return null;
     }
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(target);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1702,7 +1718,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setTimelineDuration(nextTimeline.duration);
@@ -1730,7 +1746,7 @@ export function App() {
     const removedCount = selectedKeyTimes.length;
     const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
     cancelTimelineFrame();
-    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
     setSelectedKeyTimes([]);
@@ -2935,6 +2951,20 @@ export function App() {
             >
               {timelineLoop ? "LOOP ON" : "LOOP OFF"}
             </button>
+            <label className="mono" htmlFor="timeline-speed">SPEED</label>
+            <select
+              id="timeline-speed"
+              className="select"
+              data-testid="timeline-speed"
+              value={String(timelineSpeed)}
+              disabled={!ready}
+              onChange={(event) => changeTimelineSpeed(Number(event.target.value))}
+              aria-label="Camera move playback speed"
+            >
+              {TIMELINE_SPEEDS.map((rate) => (
+                <option key={rate} value={String(rate)}>{rate}x</option>
+              ))}
+            </select>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>
           </div>
           <div className="director-transport">
