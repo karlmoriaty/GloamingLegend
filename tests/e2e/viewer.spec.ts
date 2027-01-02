@@ -1161,6 +1161,63 @@ test("rescales the camera timeline duration from the Director controls", async (
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("steps the Director cursor between camera keyframes", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const seek = async (value: number) => {
+    await page.getByTestId("timeline-seek").evaluate((element, next) => {
+      const input = element as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, String(next));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  };
+  await seek(1.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await expect(page.getByTestId("timeline-prev-key")).toBeEnabled();
+  await expect(page.getByTestId("timeline-next-key")).toBeEnabled();
+
+  await page.getByTestId("timeline-prev-key").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY 1/3 · 0.00s");
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("timeline-prev-key")).toBeDisabled();
+  await expect(page.getByTestId("timeline-next-key")).toBeEnabled();
+
+  await page.getByTestId("timeline-next-key").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY 2/3 · 3.00s");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-active", "true");
+  const exportPromise = page.waitForEvent("download");
+  await page.getByTestId("timeline-export").click();
+  const doc = JSON.parse(readFileSync(await (await exportPromise).path() as string, "utf8"));
+  const readInput = async (field: string) => Number(await page.getByTestId(`timeline-${field}`).inputValue());
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(await readInput(["px", "py", "pz"][axis]!)).toBeCloseTo(doc.keyframes[1].position[axis], 2);
+    expect(await readInput(["tx", "ty", "tz"][axis]!)).toBeCloseTo(doc.keyframes[1].target[axis], 2);
+  }
+
+  await page.getByTestId("timeline-next-key").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("6.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY 3/3 · 6.00s");
+  await expect(page.getByTestId("timeline-next-key")).toBeDisabled();
+  await expect(page.getByTestId("timeline-prev-key")).toBeEnabled();
+
+  await seek(4.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await page.getByTestId("timeline-prev-key").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY 2/3 · 3.00s");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("reverses the camera move timeline from the Director controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

@@ -9,6 +9,7 @@ import {
   craneCameraTimeline,
   dollyCameraTimeline,
   moveCameraKeyframeTime,
+  neighborCameraKeyframeTime,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   removeCameraKeyframe,
@@ -284,6 +285,42 @@ describe("camera timeline document import/export", () => {
         { time: 1, position: [0, 0, 6], target: [0, 0, 0] },
       ],
     })).toThrow(/strictly increasing/);
+  });
+});
+
+describe("camera keyframe navigation", () => {
+  const frames: CameraKeyframe[] = [
+    { time: 0, position: [0, 0, 10], target: [0, 0, 0] },
+    { time: 3, position: [3, 1, 8], target: [0, 1, 0] },
+    { time: 6, position: [6, 0, 5], target: [0, 0.5, 0] },
+  ];
+
+  it("finds the nearest previous and next keyframe around a cursor time", () => {
+    expect(neighborCameraKeyframeTime(frames, 1.5, "prev")).toBe(0);
+    expect(neighborCameraKeyframeTime(frames, 1.5, "next")).toBe(3);
+    expect(neighborCameraKeyframeTime(frames, 3, "prev")).toBe(0);
+    expect(neighborCameraKeyframeTime(frames, 3, "next")).toBe(6);
+    expect(neighborCameraKeyframeTime(frames, 4.5, "prev")).toBe(3);
+    expect(neighborCameraKeyframeTime(frames, 4.5, "next")).toBe(6);
+    expect(neighborCameraKeyframeTime(frames, 0, "prev")).toBeNull();
+    expect(neighborCameraKeyframeTime(frames, 6, "next")).toBeNull();
+  });
+
+  it("treats keyframes within tolerance as the current position and honors custom tolerance", () => {
+    expect(neighborCameraKeyframeTime(frames, 3.015, "prev")).toBe(0);
+    expect(neighborCameraKeyframeTime(frames, 3.015, "next")).toBe(6);
+    expect(neighborCameraKeyframeTime(frames, 2.985, "prev")).toBe(0);
+    expect(neighborCameraKeyframeTime(frames, 2.985, "next")).toBe(6);
+    expect(neighborCameraKeyframeTime(frames, 3.015, "prev", 0)).toBe(3);
+    expect(neighborCameraKeyframeTime(frames, 2.5, "next", 0.2)).toBe(3);
+    expect(neighborCameraKeyframeTime(frames, 2.5, "next", 1)).toBe(6);
+  });
+
+  it("rejects invalid times, directions, tolerances and timelines", () => {
+    expect(() => neighborCameraKeyframeTime(frames, Number.NaN, "next")).toThrow(/time must be finite/);
+    expect(() => neighborCameraKeyframeTime(frames, 1, "left" as unknown as "prev")).toThrow(/direction/);
+    expect(() => neighborCameraKeyframeTime(frames, 1, "next", -1)).toThrow(/tolerance/);
+    expect(() => neighborCameraKeyframeTime([], 0, "next")).toThrow(/at least one keyframe/);
   });
 });
 
