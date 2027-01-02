@@ -1,11 +1,11 @@
 # PBR 素材与电影化后期自研计划 / 进度 v0.1
 
-> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（15 套材质 + ORM 通道打包 + 预算档案 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 17³ 3D LUT 与自定义 `.cube` 导入导出 / 胶片高光光晕 Halation / 横向变形镜头拉丝 / 径向镜头畸变与色散 / 相机运动模糊 / 宽银幕遮幅 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
+> 状态：**两条自研线持续推进** —— 程序化 PBR 贴图库（18 套材质 + ORM 通道打包 + 预算档案 + viewer 材质接入）与运行时 clean-room 电影化后期（调色 / 17³ 3D LUT 与自定义 `.cube` 导入导出 / 胶片高光光晕 Halation / 横向变形镜头拉丝 / 径向镜头畸变与色散 / 相机运动模糊 / 宽银幕遮幅 / 屏幕空间体积光 / 深度感知体积雾 + viewer Cinematic FX 控件）。
 > 原则：**不引入外部素材/着色器仓库，不复制任何第三方代码或贴图**；本切片所有贴图由项目脚本生成、所有 shader 为项目原创 GLSL。只参考公开图形学思路（PBR 通道、色彩分级、径向散射、Bloom 等通用概念），不携带外部署名或来源依赖。
 
 ## 1. 自研线一：程序化 PBR 贴图 / 材质
 
-- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（15 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
+- 生成器：`tools/pbr-texture-gen.mjs`（PNG 编码、确定性生成、清单、`--check` 校验）+ `tools/lib/pbr-materials.mjs`（18 套可平铺材质配方，纯 Node 内置模块，零运行时依赖）。
 - 每套材质输出 **7 张** 256×256 PNG：`albedo.png`（RGB，sRGB）、`normal.png`（RGB，切线空间）、`orm.png`（RGB，R=AO / G=roughness / B=metallic，glTF 约定通道打包，供 three.js `aoMap`/`roughnessMap`/`metalnessMap` 共用）、`roughness.png` / `metallic.png` / `ao.png` / `height.png`（灰度，保留给外部工具与逐通道校验）；全部基于周期噪声/整数周期图形，可无缝平铺。
 - 材质清单（`apps/interior-viewer/public/assets/materials/manifest.json`，`origin: "procedural-original"`，`license: "Apache-2.0"`）：
   - `oak`：暖色橡木纹（年轮 + 纤维 + 毛孔，粗糙度 0.55–0.85）
@@ -23,13 +23,16 @@
   - `leather`：焦糖色荔枝纹皮革（细颗粒 + 折痕压暗 + 磨耗噪声）
   - `ceramic`：靛蓝斑点釉面陶（釉料流动 + 高频斑点）
   - `knit`：绯红北欧针织（16 列罗纹 + 24 行针脚 + 斜向费尔岛浅色条带）
-- 生成物总计 **105 张贴图 + manifest，4,774,323 字节**；运行时实际上传 albedo/normal/orm 共 3 张/材质，估算 GPU 字节 **11,796,480**（15×3×256²×4，较分离 5 贴图方案 19,660,800 降低 40%）；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
-- PBR 资产预算档案：`PBR_BUDGET_PROFILES` 提供 `mobile`（≤128 / ≤8 材质 / ≤2,500,000 文件字节 / ≤6,000,000 GPU 字节）、`desktop`（≤256 / ≤16 / ≤6,000,000 / ≤16,000,000）、`cinematic`（≤512 / ≤32 / ≤16,000,000 / ≤64,000,000）；`evaluatePbrBudget(summary, profile)` 返回 `{ profile, status, checks[resolution,materials,fileBytes,gpuBytes] }`；CLI `--budget-profile mobile|desktop|cinematic` 在超限时输出 `PBRT1002` 并退出 1，当前 15 套 256² 库通过 `desktop` 与 `cinematic`、按设计拒绝 `mobile`；CI `PBR procedural texture check (M12)` 步骤升级为 `--check --budget-profile desktop`。
-- 测试 `tools/pbr-texture-gen.test.mjs` **5/5**：确定性/通道布局/15 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义 + ORM 逐像素等于 R=ao/G=roughness/B=metallic、CLI 生成/manifest/篡改检测、预算档案（desktop/cinematic 通过、mobile 拒绝并输出 `PBRT1002`、未知/缺失 profile 报错）；CI 新增 `PBR procedural texture check (M12)` 步骤。
+  - `brick`：风化红陶砖（4×8 错缝砌筑 + 灰缝凹陷 + 逐砖色差/孔蚀）
+  - `snow`：松软积雪（低频雪丘 + 粉末噪声 + 高光冰晶闪点）
+  - `frost`：蓝白窗霜（周期羽状结晶纹 + 冰脉噪声 + 低粗糙度冰面）
+- 生成物总计 **126 张贴图 + manifest，5,803,650 字节**；运行时实际上传 albedo/normal/orm 共 3 张/材质，估算 GPU 字节 **14,155,776**（18×3×256²×4，较分离 5 贴图方案 23,592,960 降低 40%）；`node tools/pbr-texture-gen.mjs` 生成，`--check` 解码 PNG 逐像素校验（跨 zlib 版本稳定）。
+- PBR 资产预算档案：`PBR_BUDGET_PROFILES` 提供 `mobile`（≤128 / ≤8 材质 / ≤2,500,000 文件字节 / ≤6,000,000 GPU 字节）、`desktop`（≤256 / ≤20 / ≤6,000,000 / ≤16,000,000）、`cinematic`（≤512 / ≤32 / ≤16,000,000 / ≤64,000,000）；`evaluatePbrBudget(summary, profile)` 返回 `{ profile, status, checks[resolution,materials,fileBytes,gpuBytes] }`；CLI `--budget-profile mobile|desktop|cinematic` 在超限时输出 `PBRT1002` 并退出 1，当前 18 套 256² 库通过 `desktop` 与 `cinematic`、按设计拒绝 `mobile`；CI `PBR procedural texture check (M12)` 步骤升级为 `--check --budget-profile desktop`。
+- 测试 `tools/pbr-texture-gen.test.mjs` **5/5**：确定性/通道布局/18 材质覆盖、PNG 编解码往返、接缝连续性 + 法线长度/材质金属度/粗糙度语义 + ORM 逐像素等于 R=ao/G=roughness/B=metallic、CLI 生成/manifest/篡改检测、预算档案（desktop/cinematic 通过、mobile 拒绝并输出 `PBRT1002`、未知/缺失 profile 报错）；CI 新增 `PBR procedural texture check (M12)` 步骤。
 - viewer 接入 `apps/interior-viewer/src/christmasDemo.ts`：
-  - 启动时并行加载 15 套材质、**每套仅 3 张贴图**（`albedo.png` / `normal.png` / `orm.png`，`TextureLoader`，`RepeatWrapping`，albedo sRGB、normal/orm 线性空间），同一张 `orm.png` 同时担当 `roughnessMap`（G）/`metalnessMap`（B）/`aoMap`（R），失败自动回退到纯色 `MeshStandardMaterial`。
-  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`，以及新增胡桃木柴 `xmas-walnut-log-*` `walnut`、两本皮革颂歌书 `xmas-leather-book-*` `leather`、靛蓝陶瓷马克杯与把手 `xmas-ceramic-mug`/`xmas-ceramic-mug-handle` `ceramic`、两条折叠针织毯 `xmas-knit-throw-*` `knit`；为 `aoMap` 补齐 `uv1`。
-  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 15`；`dispose()` 统一释放几何、材质与贴图。
+  - 启动时并行加载 18 套材质、**每套仅 3 张贴图**（`albedo.png` / `normal.png` / `orm.png`，`TextureLoader`，`RepeatWrapping`，albedo sRGB、normal/orm 线性空间），同一张 `orm.png` 同时担当 `roughnessMap`（G）/`metalnessMap`（B）/`aoMap`（R），失败自动回退到纯色 `MeshStandardMaterial`。
+  - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`，以及新增胡桃木柴 `xmas-walnut-log-*` `walnut`、两本皮革颂歌书 `xmas-leather-book-*` `leather`、靛蓝陶瓷马克杯与把手 `xmas-ceramic-mug`/`xmas-ceramic-mug-handle` `ceramic`、两条折叠针织毯 `xmas-knit-throw-*` `knit`，以及新增砖砌壁炉 `xmas-brick-fireplace` `brick`、气闸旁两处积雪堆 `xmas-snow-drift-*` `snow`、床头冰霜窗 `xmas-frost-window` `frost`；为 `aoMap` 补齐 `uv1`。
+  - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 18`；`dispose()` 统一释放几何、材质与贴图。
 
 ## 2. 自研线二：clean-room 电影化渲染后期
 
@@ -65,5 +68,5 @@
 ## 3. 未完成与后续切片
 
 - 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积云/天空散射层；带深度视差的物体运动模糊；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
-- PBR 素材：KTX2/WebP 压缩编码接入；更多室内材质（砖/雪/霜等）；splat 与 PBR 材质混合场景。
+- PBR 素材：KTX2/WebP 压缩编码接入；更多室内材质继续扩充（已加入 `brick`/`snow`/`frost`）；splat 与 PBR 材质混合场景。
 - 持续遵守：不引入任何第三方仓库/贴图/着色器源码；如需直接引入必须单独评审许可证与署名义务。
