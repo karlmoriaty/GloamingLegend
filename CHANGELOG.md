@@ -284,6 +284,7 @@
 - M10 迁移（Native Draft 独立截图捕获）：`GloamingLegend.NativePreview` 新增 `NativePreviewCapture.Capture(glb, outputPath, width, height)`，在 STA 后台线程创建隐藏 GLFW/OpenGL 3.3 窗口加载 GLB 并渲染两帧后输出 PNG，返回实际尺寸、draw calls 与三角形数，不依赖 WPF `HwndHost`，供工作台双后端 Drift 同步桥接调用；NativePreview 测试 5/5（新增 320×180 隐藏窗口 PNG 用例）。
 - M10 迁移（嵌入 viewer 帧捕获命令）：interior-viewer embed 模式新增 `capture-frame` 宿主命令（`requestId` + 可选 `width`/`height`，16..4096 整数校验），同步调用 `Experience.captureFrame` 并回传 `capture-frame` 事件（PNG data URL、实际宽高；未就绪/尺寸无效/失败返回 `error`）；viewer E2E 新增 iframe 宿主用例通过（640×360 PNG 与无效尺寸报错）。
 - M10 迁移（工作台视口帧捕获）：工作台协议新增 `ViewerCaptureResult`，store 新增 `captureViewerFrame(width?, height?)`，以 `requestId` 向嵌入 viewer 发送 `capture-frame` 并关联回传 PNG/宽高，超时（15s）、错误帧、演示视口及注销/释放时安全返回 `null` 并记录日志；workbench 测试 90/90（含往返、错误、注销取消用例），`vue-tsc --noEmit` 通过。
+- M10 迁移（工作台双后端 Drift 检测）：工作台协议新增 `drift.check` capability、`WorkbenchDriftRequest`/`WorkbenchDriftResultDto`，`WorkbenchBridge` 校验 PNG Base64/尺寸（16–4096）/阈值（0–100）并经同步回调执行；`DriftAnalyzer` 复用生成 `artifacts/m10/drift/drift-report.json` 与双端 PNG（`WorkbenchDriftRunner`），工作台 store 新增 `runDriftCheck`（先捕获保真帧再请求宿主，演示宿主镜像并支持阈值参数，60s 请求超时），工具栏/场景菜单/命令面板增加入口并显示结果 chip 与告警横幅；测试：Editor 60/60、Desktop 16/16（新增隐藏窗口捕获与报告断言）、workbench 94/94、`vue-tsc --noEmit` 与 workbench build 通过。
 
 ### Fixed
 
