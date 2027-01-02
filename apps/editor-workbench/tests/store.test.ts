@@ -295,6 +295,25 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("opens the native draft preview through the host bridge", async () => {
+    const inner = createDemoTransport();
+    const sent: Array<Record<string, unknown>> = [];
+    const transport: HostTransport = {
+      kind: "webview2",
+      send: (message) => {
+        sent.push(message as Record<string, unknown>);
+        inner.send(message);
+      },
+      subscribe: (handler) => inner.subscribe(handler),
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    await expect(store.openNativeDraft()).resolves.toBe(true);
+    expect(sent.some((message) => message.type === "native.open")).toBe(true);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("原生草稿视口"))).toBe(true);
+    store.dispose();
+  });
+
   it("logs viewer errors and command failures without crashing", async () => {
     const store = await connectedStore();
     store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-error", code: "GLR3001", message: "WebGPU unavailable" });

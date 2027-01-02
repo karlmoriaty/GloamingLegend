@@ -110,6 +110,15 @@ function onSnapStepChange(event: Event): void {
       <button
         type="button"
         class="tool-button"
+        data-testid="tool-native-draft"
+        title="原生草稿视口（Silk.NET）"
+        @click="void store.openNativeDraft()"
+      >
+        原生草稿
+      </button>
+      <button
+        type="button"
+        class="tool-button"
         data-testid="tool-drift-check"
         :disabled="ui.driftRunning"
         title="双后端漂移检测（WebView2 保真 vs Silk.NET）"

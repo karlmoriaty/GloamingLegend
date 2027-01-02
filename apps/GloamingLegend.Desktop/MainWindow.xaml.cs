@@ -63,6 +63,7 @@ public partial class MainWindow : Window
     private double _nativeSwitchMs;
     private NativeViewportHost? _nativeHost;
     private string? _servedGlbPath;
+    private NativeDraftWindow? _nativeDraftWindow;
     private bool _driftRunning;
     private bool _driftCompleted;
     private DriftResult? _lastDrift;
@@ -272,6 +273,7 @@ public partial class MainWindow : Window
                 }
                 _servedGlbPath = served;
                 _nativeHost?.SetScene(served);
+                _nativeDraftWindow?.UpdateScene(served);
             }
             catch (Exception exception)
             {
@@ -406,7 +408,8 @@ public partial class MainWindow : Window
             RestoreWorkbenchSnapshot,
             ListWorkbenchAudit,
             ReloadWorkbenchScene,
-            RunWorkbenchDriftCheck);
+            RunWorkbenchDriftCheck,
+            OpenNativeDraftPreview);
         var viewerUrl = Uri.EscapeDataString($"https://{WorkbenchViewerHost}/index.html?embed=1");
         core.Navigate($"https://{WorkbenchHost}/index.html?viewer={viewerUrl}");
     }
@@ -462,6 +465,24 @@ public partial class MainWindow : Window
         if (!File.Exists(_options.ModelOutputPath)) return false;
         LoadModel();
         return _modelLoaded;
+    }
+
+    private bool OpenNativeDraftPreview()
+    {
+        var glbPath = _servedGlbPath ?? Path.Combine(_options.WebRootPath, "scenes", "interior", "interior.glb");
+        if (!File.Exists(glbPath)) return false;
+        if (_nativeDraftWindow is { IsLoaded: true } open)
+        {
+            open.UpdateScene(glbPath);
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return true;
+        }
+        var window = new NativeDraftWindow(glbPath) { Owner = this };
+        window.Closed += (_, _) => _nativeDraftWindow = null;
+        _nativeDraftWindow = window;
+        window.Show();
+        return true;
     }
 
     private WorkbenchDriftResultDto RunWorkbenchDriftCheck(WorkbenchDriftRequest request)

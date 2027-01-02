@@ -21,6 +21,7 @@ public sealed class WorkbenchBridge
     private readonly Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? _auditList;
     private readonly Func<bool>? _reloadHandler;
     private readonly Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? _driftHandler;
+    private readonly Func<bool>? _nativeDraftHandler;
     private string? _selectedNodeId;
     private string? _savedJson;
 
@@ -33,7 +34,8 @@ public sealed class WorkbenchBridge
         Func<string, WorkbenchSnapshotRestoreDto>? snapshotRestore = null,
         Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null,
         Func<bool>? reloadHandler = null,
-        Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? driftHandler = null)
+        Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? driftHandler = null,
+        Func<bool>? nativeDraftHandler = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _bus = bus ?? new EditorCommandBus(store);
@@ -44,6 +46,7 @@ public sealed class WorkbenchBridge
         _auditList = auditList;
         _reloadHandler = reloadHandler;
         _driftHandler = driftHandler;
+        _nativeDraftHandler = nativeDraftHandler;
         _savedJson = ComputeDocumentJson();
     }
 
@@ -165,6 +168,8 @@ public sealed class WorkbenchBridge
                 return HandleAuditList(root);
             case "drift.check":
                 return HandleDriftCheck(root);
+            case "native.open":
+                return HandleNativeOpen();
             default:
                 throw new WorkbenchBridgeException(WorkbenchErrorCodes.UnknownRequest, $"未知请求类型 '{type}'。");
         }
@@ -372,6 +377,19 @@ public sealed class WorkbenchBridge
             }
         }
         return _driftHandler(new WorkbenchDriftRequest(faithfulPng, width, height, threshold));
+    }
+
+    private object HandleNativeOpen()
+    {
+        if (_nativeDraftHandler is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入原生草稿视口。");
+        }
+        if (!_nativeDraftHandler())
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CommandFailed, "无法打开原生草稿视口：当前没有可用的已构建模型。");
+        }
+        return new WorkbenchNativeDraftDto(true);
     }
 
     private WorkbenchSnapshotDto BuildSnapshot()

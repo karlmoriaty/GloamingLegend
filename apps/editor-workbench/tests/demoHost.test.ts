@@ -41,6 +41,7 @@ describe("DemoHost", () => {
     expect(hello.host).toBe("gloaming-demo-host");
     expect(hello.capabilities).toContain("scene.authoring");
     expect(hello.capabilities).toContain("drift.check");
+    expect(hello.capabilities).toContain("native.draft");
   });
 
   it("simulates the dual-backend drift check and validates its threshold", () => {
@@ -73,6 +74,13 @@ describe("DemoHost", () => {
     const invalid = host.handle({ id: 5, type: "drift.check", thresholdPercent: 120 });
     expect(invalid.ok).toBe(false);
     expect(invalid.error?.code).toBe(ErrorCodes.invalidArguments);
+  });
+
+  it("opens the native draft preview through the demo host", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 6, type: "native.open" });
+    expect(response.ok).toBe(true);
+    expect(response.result).toEqual({ opened: true });
   });
 
   it("rejects mismatched protocol versions", () => {

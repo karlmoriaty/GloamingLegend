@@ -12,6 +12,7 @@ import {
   type GizmoMode,
   type GizmoSpace,
   type HelloResult,
+  type NativeDraftResultDto,
   type SceneSnapshotInfoDto,
   type SceneSnapshotListDto,
   type SceneSnapshotRestoreDto,
@@ -102,6 +103,7 @@ export interface WorkbenchStore {
   focusSelection(): void;
   captureViewerFrame(width?: number, height?: number): Promise<ViewerCaptureResult | null>;
   runDriftCheck(thresholdPercent?: number): Promise<DriftCheckResultDto | null>;
+  openNativeDraft(): Promise<boolean>;
   toggleVisibility(nodeId: string): void;
   toggleLock(nodeId: string): void;
   isHidden(nodeId: string): boolean;
@@ -581,6 +583,22 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     }
   }
 
+  async function openNativeDraft(): Promise<boolean> {
+    try {
+      const result = await client.request<NativeDraftResultDto>({ type: "native.open" });
+      if (!result.opened) {
+        log("error", "原生草稿视口未打开");
+        return false;
+      }
+      state.ui.banner = null;
+      log("info", "已打开原生草稿视口（Silk.NET）");
+      return true;
+    } catch (error) {
+      handleError(error, "打开原生草稿视口失败");
+      return false;
+    }
+  }
+
   function toggleVisibility(nodeId: string): void {
     const hidden = state.ui.hiddenNodeIds.includes(nodeId);
     if (hidden) {
@@ -840,6 +858,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     focusSelection,
     captureViewerFrame,
     runDriftCheck,
+    openNativeDraft,
     toggleVisibility,
     toggleLock,
     isHidden,

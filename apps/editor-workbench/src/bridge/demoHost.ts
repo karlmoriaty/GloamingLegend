@@ -17,6 +17,7 @@ import {
   type LightDto,
   type LightKind,
   type MaterialDto,
+  type NativeDraftResultDto,
   type NodeKind,
   type PhysicsAxisLimitDto,
   type PhysicsBodyDto,
@@ -818,7 +819,17 @@ export class DemoHost {
       const hello: HelloResult = {
         protocolVersion: WORKBENCH_PROTOCOL_VERSION,
         host: "gloaming-demo-host",
-        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot", "snapshot.center", "audit", "drift.check"],
+        capabilities: [
+          "scene.authoring",
+          "selection",
+          "inspector",
+          "undo-redo",
+          "snapshot",
+          "snapshot.center",
+          "audit",
+          "drift.check",
+          "native.draft",
+        ],
       };
       return hello;
     }
@@ -935,6 +946,9 @@ export class DemoHost {
         nativePng: "demo://drift-native.png",
         reportPath: "demo://drift-report.json",
       } satisfies DriftCheckResultDto;
+    }
+    if (type === "native.open") {
+      return { opened: true } satisfies NativeDraftResultDto;
     }
     throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
   }
