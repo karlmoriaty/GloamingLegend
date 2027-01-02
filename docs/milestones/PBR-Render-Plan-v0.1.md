@@ -33,6 +33,7 @@
   - 启动时并行加载 18 套材质、**每套仅 3 张贴图**（`albedo.png` / `normal.png` / `orm.png`，`TextureLoader`，`RepeatWrapping`，albedo sRGB、normal/orm 线性空间），同一张 `orm.png` 同时担当 `roughnessMap`（G）/`metalnessMap`（B）/`aoMap`（R），失败自动回退到纯色 `MeshStandardMaterial`。
   - 应用：树干 `oak`、三层树冠 `pine`、树顶与两只黄铜铃 `brass`、糖果碗 `marble`、树下丝绒地毯 `xmas-velvet-rug` `velvet`、12 个礼盒按红/绿两款礼品纸贴图（`gift-red`/`gift-green`）、石材壁炉地台 `xmas-stone-hearth` `stone`、陶土花盆 `xmas-terracotta-pot` `terracotta`、亚麻礼盒垫 `xmas-linen-mat` `linen`、两支灰泥蜡烛 `xmas-plaster-candle-*` `plaster`，以及新增胡桃木柴 `xmas-walnut-log-*` `walnut`、两本皮革颂歌书 `xmas-leather-book-*` `leather`、靛蓝陶瓷马克杯与把手 `xmas-ceramic-mug`/`xmas-ceramic-mug-handle` `ceramic`、两条折叠针织毯 `xmas-knit-throw-*` `knit`，以及新增砖砌壁炉 `xmas-brick-fireplace` `brick`、气闸旁两处积雪堆 `xmas-snow-drift-*` `snow`、床头冰霜窗 `xmas-frost-window` `frost`；为 `aoMap` 补齐 `uv1`。
   - `ChristmasDemoSnapshot.materials` 暴露已加载材质 ID；HUD 显示 `PBR 18`；`dispose()` 统一释放几何、材质与贴图。
+  - 混合场景验证：Playwright E2E `renders a mixed PBR Christmas diorama with a 3DGS splat layer` 同时启用 `?demo=christmas&backend=webgl2&splatAsset=sample-lobby`，断言 18 套 PBR 材质与 48 高斯 splat 层共存、场景根/砖砌壁炉贴图正常且无 console 错误（15.9s 通过）。
 
 ## 2. 自研线二：clean-room 电影化渲染后期
 
@@ -68,5 +69,5 @@
 ## 3. 未完成与后续切片
 
 - 渲染：PCSS/接触硬化软阴影与阴影质量分级；体积云/天空散射层；带深度视差的物体运动模糊；WebGPU（TSL）后端 post 管线；每项配 WebGL2/WebGPU 截图基线与 60 FPS 预算。
-- PBR 素材：KTX2/WebP 压缩编码接入；更多室内材质继续扩充（已加入 `brick`/`snow`/`frost`）；splat 与 PBR 材质混合场景。
+- PBR 素材：KTX2 压缩编码接入（当前 `--ktx2` 在缺少 KTX2 编码器时降级告警；WebP 已通过 `@gltf-transform/functions` + sharp 支持）；更多室内材质继续扩充（已加入 `brick`/`snow`/`frost`）；splat 与 PBR 材质混合场景已完成基础共存与 E2E 验证。
 - 持续遵守：不引入任何第三方仓库/贴图/着色器源码；如需直接引入必须单独评审许可证与署名义务。
