@@ -1499,6 +1499,124 @@ test("scales camera move playback speed from the Director controls", async ({ pa
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("undoes and redoes Director timeline edits with coalesced drags", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const track = page.getByTestId("timeline-track");
+  const undoButton = page.getByTestId("timeline-undo");
+  const redoButton = page.getByTestId("timeline-redo");
+  const history = page.getByTestId("timeline-history");
+  const keyCount = page.getByTestId("timeline-key-count");
+  const note = page.getByTestId("timeline-note");
+  await expect(history).toHaveText("0U · 0R");
+  await expect(undoButton).toBeDisabled();
+  await expect(redoButton).toBeDisabled();
+
+  // A full key drag records a single undo entry, not one per pointer move.
+  await track.scrollIntoViewIfNeeded();
+  const middleKey = page.getByTestId("timeline-key-1");
+  await expect(middleKey).toHaveAttribute("data-time", "3.00");
+  const trackBox = await track.boundingBox();
+  const keyBox = await middleKey.boundingBox();
+  if (!trackBox || !keyBox) throw new Error("timeline track or key is not visible");
+  const y = keyBox.y + keyBox.height / 2;
+  await page.mouse.move(keyBox.x + keyBox.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + trackBox.width * 0.75, y, { steps: 10 });
+  await page.mouse.up();
+  await expect(middleKey).toHaveAttribute("data-time", "4.50");
+  await expect(history).toHaveText("1U · 0R");
+  await expect(undoButton).toBeEnabled();
+
+  await undoButton.click();
+  await expect(middleKey).toHaveAttribute("data-time", "3.00");
+  await expect(note).toHaveText("UNDO");
+  await expect(history).toHaveText("0U · 1R");
+  await expect(undoButton).toBeDisabled();
+  await expect(redoButton).toBeEnabled();
+
+  await redoButton.click();
+  await expect(middleKey).toHaveAttribute("data-time", "4.50");
+  await expect(note).toHaveText("REDO");
+  await expect(history).toHaveText("1U · 0R");
+
+  await undoButton.click();
+  await expect(middleKey).toHaveAttribute("data-time", "3.00");
+  await expect(history).toHaveText("0U · 1R");
+
+  // Adding a key and changing its easing each record one undo step.
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 1.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await page.getByTestId("timeline-add-key").click();
+  await expect(keyCount).toHaveText("4");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "1.50");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "ease-in-out");
+  await expect(note).toHaveText("KEY ease-in-out · 1.50s");
+  await expect(history).toHaveText("1U · 0R");
+  await expect(redoButton).toBeDisabled();
+
+  await page.getByTestId("timeline-easing").selectOption("hold");
+  await page.getByTestId("timeline-apply-easing").click();
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "hold");
+  await expect(note).toHaveText("EASE hold · 1.50s");
+  await expect(history).toHaveText("2U · 0R");
+
+  await undoButton.click();
+  await expect(keyCount).toHaveText("4");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "ease-in-out");
+  await expect(note).toHaveText("UNDO");
+  await expect(history).toHaveText("1U · 1R");
+
+  await redoButton.click();
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "hold");
+  await expect(note).toHaveText("REDO");
+  await expect(history).toHaveText("2U · 0R");
+
+  await undoButton.click();
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "ease-in-out");
+  await undoButton.click();
+  await expect(keyCount).toHaveText("3");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "3.00");
+  await expect(history).toHaveText("0U · 2R");
+  await expect(undoButton).toBeDisabled();
+
+  await redoButton.click();
+  await expect(keyCount).toHaveText("4");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-time", "1.50");
+  await expect(history).toHaveText("1U · 1R");
+
+  // A new edit clears the redo stack.
+  await page.getByTestId("timeline-seek").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, 4.5);
+  await page.getByTestId("timeline-add-key").click();
+  await expect(keyCount).toHaveText("5");
+  await expect(history).toHaveText("2U · 0R");
+  await expect(redoButton).toBeDisabled();
+
+  // Switching presets resets history.
+  await page.getByTestId("timeline-preset").selectOption("dolly-in");
+  await expect(keyCount).toHaveText("2");
+  await expect(history).toHaveText("0U · 0R");
+  await expect(undoButton).toBeDisabled();
+  await expect(redoButton).toBeDisabled();
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("toggles edit-mode collider preview from scene physics metadata", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {
