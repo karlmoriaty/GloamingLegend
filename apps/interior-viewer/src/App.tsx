@@ -79,9 +79,9 @@ import { attachChristmasDemo, type ChristmasDemoHandle } from "./christmasDemo";
 import { XMAS_PLAYER_RADIUS, XMAS_WALK_BOUNDS, XMAS_WALK_COLLIDERS } from "./xmasWalkColliders";
 
 const QUALITY_OPTIONS: Array<{ value: QualityTier; label: string; note: string }> = [
-  { value: "high", label: "High", note: "DPR 2 · Shadows" },
-  { value: "medium", label: "Balanced", note: "DPR 1.5 · No shadows" },
-  { value: "low", label: "Draft", note: "DPR 1 · Fast" },
+  { value: "high", label: "High", note: "DPR 2 · 2048 soft shadows" },
+  { value: "medium", label: "Balanced", note: "DPR 1.5 · 1024 PCF shadows" },
+  { value: "low", label: "Draft", note: "DPR 1 · No shadows" },
 ];
 
 const CAMERA_OPTIONS = [

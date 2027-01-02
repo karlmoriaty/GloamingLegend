@@ -44,7 +44,7 @@ export interface ExperienceRenderer {
     readonly render: { calls: number; triangles: number };
     readonly memory: { geometries: number; textures: number };
   };
-  readonly shadowMap?: { enabled: boolean; type?: THREE.ShadowMapType };
+  readonly shadowMap?: { enabled: boolean; type?: THREE.ShadowMapType; needsUpdate?: boolean };
   localClippingEnabled?: boolean;
   toneMapping: THREE.ToneMapping;
   toneMappingExposure: number;
@@ -1194,16 +1194,20 @@ export interface ResolvedQualitySettings {
   maxDpr: number;
   antialias: boolean;
   shadows: boolean;
+  /** Shadow map edge length in pixels used by shadow-casting directional/spot lights. */
+  shadowMapSize: number;
+  /** Shadow filtering mode applied to the renderer when shadows are enabled. */
+  shadowType: THREE.ShadowMapType;
 }
 
 export function qualitySettings(quality: QualityTier): ResolvedQualitySettings {
   switch (quality) {
     case "high":
-      return { maxDpr: 2, antialias: true, shadows: true };
+      return { maxDpr: 2, antialias: true, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap };
     case "medium":
-      return { maxDpr: 1.5, antialias: true, shadows: false };
+      return { maxDpr: 1.5, antialias: true, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap };
     case "low":
-      return { maxDpr: 1, antialias: false, shadows: false };
+      return { maxDpr: 1, antialias: false, shadows: false, shadowMapSize: 512, shadowType: THREE.BasicShadowMap };
     default:
       throw new RuntimeError("GLR1005", `Unknown quality tier '${String(quality)}'.`);
   }
@@ -3713,7 +3717,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   if (renderer.shadowMap) {
     renderer.shadowMap.enabled = settings.shadows;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = settings.shadowType;
   }
   renderer.setPixelRatio(dpr());
   renderer.setSize(options.container.clientWidth || 1, options.container.clientHeight || 1, false);
@@ -3769,7 +3773,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
     });
     camera = prepareCamera(gltf.scene, options.cameraNodeId);
     scene.add(camera);
-    applyShadows(scene, settings.shadows);
+    applyShadows(scene, settings);
     const textureBytes = estimateTextureBytes(scene);
     let firstFrameMs = 0;
 
@@ -4346,8 +4350,20 @@ export async function createExperience(options: CreateExperienceOptions): Promis
         currentQuality = next;
         const nextSettings = qualitySettings(next);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, nextSettings.maxDpr));
-        if (renderer.shadowMap) renderer.shadowMap.enabled = nextSettings.shadows;
-        applyShadows(scene, nextSettings.shadows);
+        if (renderer.shadowMap) {
+          const typeChanged = renderer.shadowMap.type !== nextSettings.shadowType;
+          renderer.shadowMap.enabled = nextSettings.shadows;
+          renderer.shadowMap.type = nextSettings.shadowType;
+          if (typeChanged) {
+            renderer.shadowMap.needsUpdate = true;
+            scene.traverse((object) => {
+              if (!(object instanceof THREE.Mesh)) return;
+              const materials = Array.isArray(object.material) ? object.material : [object.material];
+              for (const material of materials) material.needsUpdate = true;
+            });
+          }
+        }
+        applyShadows(scene, nextSettings);
         rebuildPostPipeline();
         resize();
       },
@@ -4492,11 +4508,25 @@ function prepareCamera(root: THREE.Object3D, requestedId?: string): THREE.Camera
   return source;
 }
 
-function applyShadows(root: THREE.Object3D, enabled: boolean): void {
+/** Applies shadow casting/receiving and quality-tier map size to a runtime scene graph. */
+export function applyShadows(root: THREE.Object3D, settings: Pick<ResolvedQualitySettings, "shadows" | "shadowMapSize">): void {
+  const enabled = settings.shadows;
   root.traverse((object) => {
     if (object instanceof THREE.Light) {
       object.castShadow = enabled && (object instanceof THREE.DirectionalLight || object instanceof THREE.SpotLight);
-      if (object.shadow && object.castShadow) object.shadow.mapSize.set(1024, 1024);
+      if (object.shadow) {
+        if (object.castShadow) {
+          const changed = object.shadow.mapSize.x !== settings.shadowMapSize || object.shadow.mapSize.y !== settings.shadowMapSize;
+          object.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+          if (changed && object.shadow.map) {
+            object.shadow.map.dispose();
+            object.shadow.map = null;
+          }
+        } else {
+          object.shadow.map?.dispose();
+          object.shadow.map = null;
+        }
+      }
     } else if (object instanceof THREE.Mesh) {
       object.castShadow = enabled;
       object.receiveShadow = enabled;
