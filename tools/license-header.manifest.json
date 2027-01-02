@@ -19,122 +19,457 @@
     ]
   },
   "files": [
-    { "path": "src/GloamingLegend.Cli/Program.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.SceneModel/SceneDocument.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Gltf/GltfExporter.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Gltf/ExternalGeometry.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Safety/SnapshotStore.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Safety/CommandLog.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Safety/AuditLog.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Safety/ArtifactGuard.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/SafetyCli.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.NativePreview/NativeScene.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.NativePreview/GlbSceneLoader.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.NativePreview/NativePreviewRenderer.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.NativePreview/NativeBenchmark.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.NativePreview/PngWriter.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.NativePreview.Smoke/Program.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/NativeViewportHost.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/DriftAnalyzer.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Assets/AssetLibrary.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Assets/AssetOptimizer.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Assets/AssetTextureInspector.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Blender/BlenderLocator.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Blender/BlenderProcessRunner.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Blender/BlenderRunner.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Blender/BlenderJobOrchestrator.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.SceneModel/LightingPresets.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.SceneModel/SceneMigrations.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/ApplyLightingPresetCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsSolverCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCollisionMatrixCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetPhysicsJointsCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetNodePhysicsBodyCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetAnimationClipRangeCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/MoveAnimationKeyframeCommand.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/MainWindow.Timeline.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/MainWindow.Template.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/AssetsCli.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/BlenderCli.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/TemplateCli.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/LintRules.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Cli/MigrateCli.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/AssetBrowserWindow.xaml.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Designer/DesignerWriteException.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Designer/DesignerWriter.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Designer/DesignerFileInspector.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/SceneDocumentStore.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/EditorCommandBus.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/SceneTreeBuilder.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/EditorLayoutSettings.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/CommandRegistry.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/InspectorModel.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/RenameNodeCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetNodeTransformCommand.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Commands/SetMaterialPropertyCommand.cs", "kind": "csharp" },
-    { "path": "packages/runtime/src/index.ts", "kind": "typescript" },
-    { "path": "packages/scene-types/src/index.ts", "kind": "typescript" },
-    { "path": "apps/GloamingLegend.Desktop/DesktopOptions.cs", "kind": "csharp" },
-    { "path": "apps/GloamingLegend.Desktop/HotReloadController.cs", "kind": "csharp" },
-    { "path": "apps/interior-viewer/src/App.tsx", "kind": "typescript" },
-    { "path": "tools/asset-optimize.mjs", "kind": "typescript" },
-    { "path": "tools/asset-textures.mjs", "kind": "typescript" },
-    { "path": "tools/blender-worker.py", "kind": "python" },
-    { "path": "tools/blender-golden-check.mjs", "kind": "typescript" },
-    { "path": "tools/blender-batch-check.mjs", "kind": "typescript" },
-    { "path": "tests/blender-fixtures/generate.py", "kind": "python" },
-    { "path": "tools/asset-visual-check.mjs", "kind": "typescript" },
-    { "path": "tools/visual-regression.mjs", "kind": "typescript" },
-    { "path": "tools/lib/png-compare.mjs", "kind": "typescript" },
-    { "path": "tools/lib/preview.mjs", "kind": "typescript" },
-    { "path": "src/GloamingLegend.Cli/EditCli.cs", "kind": "csharp" },
-    { "path": "tests/GloamingLegend.Cli.Tests/EditCliTests.cs", "kind": "csharp" },
-    { "path": "tools/lib/capture.mjs", "kind": "typescript" },
-    { "path": "tools/lib/mcp-tools.mjs", "kind": "typescript" },
-    { "path": "tools/mcp-server.mjs", "kind": "typescript" },
-    { "path": "tests/mcp/mcp-server.test.mjs", "kind": "typescript" },
-    { "path": "packages/runtime/src/viewport.ts", "kind": "typescript" },
-    { "path": "apps/interior-viewer/src/ViewportTools.tsx", "kind": "typescript" },
-    { "path": "apps/interior-viewer/src/xmasPhysicsScene.ts", "kind": "typescript" },
-    { "path": "tests/runtime/xmas-physics.test.ts", "kind": "typescript" },
-    { "path": "tests/runtime/viewport.test.ts", "kind": "typescript" },
-    { "path": "tests/e2e/viewport.spec.ts", "kind": "typescript" },
-    { "path": "apps/GloamingLegend.Desktop/ViewportStateStore.cs", "kind": "csharp" },
-    { "path": "tools/check-docs.mjs", "kind": "typescript" },
-    { "path": "tools/package-release.mjs", "kind": "typescript" },
-    { "path": "tools/validate-release.mjs", "kind": "typescript" },
-    { "path": "src/GloamingLegend.Editor/Workbench/WorkbenchProtocol.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Workbench/WorkbenchCommandFactory.cs", "kind": "csharp" },
-    { "path": "src/GloamingLegend.Editor/Workbench/WorkbenchBridge.cs", "kind": "csharp" },
-    { "path": "tests/GloamingLegend.Editor.Tests/WorkbenchBridgeTests.cs", "kind": "csharp" },
-    { "path": "apps/editor-workbench/src/main.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/App.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/bridge/protocol.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/bridge/bridgeClient.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/bridge/demoHost.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/state/shortcuts.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/state/placement.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/state/outliner.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/state/workbench.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/state/injection.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/MenuBar.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/MainToolbar.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/OutlinerNode.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/WorldOutliner.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/PlaceActors.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/ViewportHost.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/DetailsPanel.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/BottomPanel.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/StatusBar.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/src/components/CommandPalette.vue", "kind": "typescript" },
-    { "path": "apps/editor-workbench/tests/protocol.test.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/tests/shortcuts.test.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/tests/demoHost.test.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/tests/store.test.ts", "kind": "typescript" },
-    { "path": "apps/editor-workbench/tests/app.test.ts", "kind": "typescript" },
-    { "path": "README.md", "kind": "markdown" }
+    {
+      "path": "src/GloamingLegend.Cli/Program.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.SceneModel/SceneDocument.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Gltf/GltfExporter.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Gltf/ExternalGeometry.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Budget/GlbBudgetAnalyzer.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Safety/SnapshotStore.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Safety/CommandLog.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Safety/AuditLog.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Safety/ArtifactGuard.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/SafetyCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.NativePreview/NativeScene.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.NativePreview/GlbSceneLoader.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.NativePreview/NativePreviewRenderer.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.NativePreview/NativeBenchmark.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.NativePreview/PngWriter.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/GloamingLegend.NativePreview.Smoke/Program.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/GloamingLegend.Desktop/NativeViewportHost.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/GloamingLegend.Desktop/DriftAnalyzer.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Assets/AssetLibrary.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Assets/AssetOptimizer.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Assets/AssetTextureInspector.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Blender/BlenderLocator.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Blender/BlenderProcessRunner.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Blender/BlenderRunner.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Blender/BlenderJobOrchestrator.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.SceneModel/LightingPresets.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.SceneModel/SceneMigrations.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/ApplyLightingPresetCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetPhysicsSolverCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetPhysicsCollisionMatrixCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetPhysicsJointsCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetNodePhysicsBodyCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetAnimationClipRangeCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/MoveAnimationKeyframeCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/AssetsCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/BlenderCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/TemplateCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/LintRules.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/MigrateCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Designer/DesignerWriteException.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Designer/DesignerCodeGenerator.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Designer/DesignerWriter.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Designer/DesignerFileInspector.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/SceneDocumentStore.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/EditorCommandBus.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/SceneTreeBuilder.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/EditorLayoutSettings.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/CommandRegistry.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/InspectorModel.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/RenameNodeCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetNodeTransformCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Commands/SetMaterialPropertyCommand.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "packages/runtime/src/index.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "packages/scene-types/src/index.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/GloamingLegend.Desktop/DesktopOptions.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/GloamingLegend.Desktop/HotReloadController.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/interior-viewer/src/App.tsx",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/asset-optimize.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/asset-textures.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/blender-worker.py",
+      "kind": "python"
+    },
+    {
+      "path": "tools/blender-golden-check.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/blender-batch-check.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tests/blender-fixtures/generate.py",
+      "kind": "python"
+    },
+    {
+      "path": "tools/asset-visual-check.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/visual-regression.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/lib/png-compare.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/lib/preview.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "src/GloamingLegend.Cli/EditCli.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "tests/GloamingLegend.Cli.Tests/EditCliTests.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "tools/lib/capture.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/lib/mcp-tools.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/mcp-server.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tests/mcp/mcp-server.test.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "packages/runtime/src/viewport.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/interior-viewer/src/ViewportTools.tsx",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/interior-viewer/src/xmasPhysicsScene.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "tests/runtime/xmas-physics.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "tests/runtime/viewport.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "tests/e2e/viewport.spec.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/check-docs.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/package-release.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "tools/validate-release.mjs",
+      "kind": "typescript"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Workbench/WorkbenchProtocol.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Workbench/WorkbenchCommandFactory.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "src/GloamingLegend.Editor/Workbench/WorkbenchBridge.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "tests/GloamingLegend.Editor.Tests/WorkbenchBridgeTests.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "apps/editor-workbench/src/main.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/App.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/bridge/protocol.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/bridge/bridgeClient.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/bridge/demoHost.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/state/shortcuts.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/state/placement.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/state/outliner.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/state/workbench.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/state/injection.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/MenuBar.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/MainToolbar.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/OutlinerNode.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/WorldOutliner.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/PlaceActors.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/ViewportHost.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/DetailsPanel.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/BottomPanel.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/StatusBar.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/src/components/CommandPalette.vue",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/tests/protocol.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/tests/shortcuts.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/tests/demoHost.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/tests/store.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "apps/editor-workbench/tests/app.test.ts",
+      "kind": "typescript"
+    },
+    {
+      "path": "README.md",
+      "kind": "markdown"
+    }
   ]
 }

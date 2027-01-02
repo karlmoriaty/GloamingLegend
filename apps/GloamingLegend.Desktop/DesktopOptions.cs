@@ -13,15 +13,8 @@ public sealed record DesktopOptions
     public required string ViewerSourcePath { get; init; }
     public required string WebRootPath { get; init; }
     public required string WorkbenchSourcePath { get; init; }
-    public bool WorkbenchMode { get; init; }
     public bool WorkbenchSmoke { get; init; }
     public bool WorkbenchSaveSmoke { get; init; }
-    public bool LegacyShell { get; init; }
-    public bool SmokeTest { get; init; }
-    public bool EditorSmokeTest { get; init; }
-    public bool NativeHostSmoke { get; init; }
-    public bool DriftSmoke { get; init; }
-    public bool TimelineSmoke { get; init; }
     public string? SmokeLogPath { get; init; }
 
     public static DesktopOptions Parse(string[] args)
@@ -33,15 +26,8 @@ public sealed record DesktopOptions
         string? viewer = null;
         string? workbenchDir = null;
         string? smokeLog = null;
-        var smoke = false;
-        var editorSmoke = false;
-        var nativeHostSmoke = false;
-        var driftSmoke = false;
-        var timelineSmoke = false;
-        var workbenchMode = false;
         var workbenchSmoke = false;
         var workbenchSaveSmoke = false;
-        var legacyShell = false;
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -61,35 +47,14 @@ public sealed record DesktopOptions
                 case "--viewer":
                     viewer = Next(args, ref index, "--viewer");
                     break;
-                case "--smoke":
-                    smoke = true;
-                    break;
-                case "--editor-smoke":
-                    editorSmoke = true;
-                    break;
-                case "--native-host-smoke":
-                    nativeHostSmoke = true;
-                    break;
-                case "--drift-smoke":
-                    driftSmoke = true;
-                    break;
-                case "--timeline-smoke":
-                    timelineSmoke = true;
-                    break;
                 case "--workbench":
-                    workbenchMode = true;
                     break;
                 case "--workbench-smoke":
                     workbenchSmoke = true;
-                    workbenchMode = true;
                     break;
                 case "--workbench-save-smoke":
                     workbenchSaveSmoke = true;
                     workbenchSmoke = true;
-                    workbenchMode = true;
-                    break;
-                case "--legacy-shell":
-                    legacyShell = true;
                     break;
                 case "--workbench-dir":
                     workbenchDir = Next(args, ref index, "--workbench-dir");
@@ -100,11 +65,6 @@ public sealed record DesktopOptions
                 default:
                     throw new ArgumentException($"Unknown option '{args[index]}'.");
             }
-        }
-
-        if (!workbenchMode && !legacyShell && !smoke && !editorSmoke && !nativeHostSmoke && !driftSmoke && !timelineSmoke)
-        {
-            workbenchMode = true;
         }
 
         var baseDirectory = AppContext.BaseDirectory;
@@ -125,7 +85,7 @@ public sealed record DesktopOptions
         if (!File.Exists(scene)) throw new FileNotFoundException("Scene source was not found.", scene);
         if (!File.Exists(cli)) throw new FileNotFoundException("CLI was not found.", cli);
         if (!Directory.Exists(viewer)) throw new DirectoryNotFoundException($"Viewer assets were not found at '{viewer}'.");
-        if ((workbenchMode || workbenchDir is not null) && !File.Exists(Path.Combine(workbench, "index.html")))
+        if (!File.Exists(Path.Combine(workbench, "index.html")))
         {
             throw new FileNotFoundException("Workbench assets were not found.", Path.Combine(workbench, "index.html"));
         }
@@ -147,15 +107,8 @@ public sealed record DesktopOptions
             ViewerSourcePath = viewer,
             WebRootPath = webRoot,
             WorkbenchSourcePath = workbench,
-            WorkbenchMode = workbenchMode,
             WorkbenchSmoke = workbenchSmoke,
             WorkbenchSaveSmoke = workbenchSaveSmoke,
-            LegacyShell = legacyShell,
-            SmokeTest = smoke,
-            EditorSmokeTest = editorSmoke,
-            NativeHostSmoke = nativeHostSmoke,
-            DriftSmoke = driftSmoke,
-            TimelineSmoke = timelineSmoke,
             SmokeLogPath = smokeLog is null ? null : Path.GetFullPath(smokeLog),
         };
     }
