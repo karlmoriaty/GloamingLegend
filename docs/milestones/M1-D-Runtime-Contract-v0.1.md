@@ -65,13 +65,14 @@ export function createExperience(options: CreateExperienceOptions): Promise<Expe
 
 ## 5. 质量与生命周期
 
-| 档位 | DPR 上限 | 抗锯齿 | 阴影 |
-| --- | ---: | --- | --- |
-| high | 2 | 是 | 是 |
-| medium | 1.5 | 是 | 否 |
-| low | 1 | 否 | 否 |
+| 档位 | DPR 上限 | 抗锯齿 | 阴影 | 阴影贴图 | 阴影过滤 |
+| --- | ---: | --- | --- | ---: | --- |
+| high | 2 | 是 | 是 | 2048² | PCFSoftShadowMap |
+| medium | 1.5 | 是 | 是 | 1024² | PCFShadowMap |
+| low | 1 | 否 | 否 | 512² | BasicShadowMap |
 
-- `high` 为默认；`setQuality` 可切换 DPR/阴影，antialias 只能在初始 renderer 创建时确定。
+- `high` 为默认；`setQuality` 可切换 DPR/阴影/阴影贴图尺寸与过滤类型，antialias 只能在初始 renderer 创建时确定。
+- 2026-12-30 修订：medium 档启用 1024² PCF 阴影实现阴影质量分级（原为无阴影）；`setQuality` 切换过滤类型时标记渲染器 `shadowMap.needsUpdate` 与场景材质 `needsUpdate`，光照阴影贴图尺寸变化时释放旧 `shadow.map` 以便按新尺寸重建。
 - renderer：`LinearToneMapping`、`SRGBColorSpace`、`antialias`、`powerPreference: "high-performance"`。
   - 2026-12-09 由 M2-C/ADR-024 修订：原 `ACESFilmicToneMapping` 改为 `LinearToneMapping`，以保证 WebGPU 与 WebGL2 两后端像素一致（W07 实测 diff 0.455%）；观感变化经作者确认。
 - 使用 ResizeObserver + DPR 钳制；容器尺寸变化同步 camera aspect。
