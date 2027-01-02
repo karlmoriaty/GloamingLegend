@@ -314,6 +314,67 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("hydrates viewport state on viewer-ready and only persists changes after hydration", async () => {
+    const inner = createDemoTransport();
+    const sent: Array<Record<string, unknown>> = [];
+    const transport: HostTransport = {
+      kind: "webview2",
+      send: (message) => {
+        sent.push(message as Record<string, unknown>);
+        inner.send(message);
+      },
+      subscribe: (handler) => inner.subscribe(handler),
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    const posted: Array<Record<string, unknown>> = [];
+    store.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+
+    const initial = { version: 1, bookmarks: [{ slot: 1 }], section: { enabled: false } };
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewport-state", state: initial });
+    expect(sent.some((message) => message.type === "viewport.state.save")).toBe(false);
+
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgl2" });
+    await settle();
+    expect(sent.some((message) => message.type === "viewport.state.load")).toBe(true);
+    expect(posted.some((command) => command.command === "load-state")).toBe(false);
+    expect(sent.some((message) => message.type === "viewport.state.save" && JSON.stringify(message.state) === JSON.stringify(initial))).toBe(true);
+
+    const updated = { version: 1, bookmarks: [], section: { enabled: true } };
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewport-state", state: updated });
+    await settle();
+    const saves = sent.filter((message) => message.type === "viewport.state.save");
+    expect(saves.at(-1)?.state).toEqual(updated);
+    store.dispose();
+  });
+
+  it("loads stored viewport state into the viewer after ready", async () => {
+    const inner = createDemoTransport();
+    const wrap = (): HostTransport => ({
+      kind: "webview2",
+      send: (message) => inner.send(message),
+      subscribe: (handler) => inner.subscribe(handler),
+    });
+    const stored = { version: 1, bookmarks: [{ slot: 3 }], section: { enabled: true } };
+    const first = createWorkbenchStore(wrap());
+    await first.connect();
+    first.registerViewer(() => undefined);
+    first.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgl2" });
+    await settle();
+    first.handleViewerMessage({ source: "gloaming-viewer", type: "viewport-state", state: stored });
+    await settle();
+    first.dispose();
+
+    const second = createWorkbenchStore(wrap());
+    await second.connect();
+    const posted: Array<Record<string, unknown>> = [];
+    second.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+    second.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgl2" });
+    await settle();
+    expect(posted.find((command) => command.command === "load-state")?.state).toEqual(stored);
+    second.dispose();
+  });
+
   it("logs viewer errors and command failures without crashing", async () => {
     const store = await connectedStore();
     store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-error", code: "GLR3001", message: "WebGPU unavailable" });

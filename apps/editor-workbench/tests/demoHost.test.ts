@@ -42,6 +42,7 @@ describe("DemoHost", () => {
     expect(hello.capabilities).toContain("scene.authoring");
     expect(hello.capabilities).toContain("drift.check");
     expect(hello.capabilities).toContain("native.draft");
+    expect(hello.capabilities).toContain("viewport.state");
   });
 
   it("simulates the dual-backend drift check and validates its threshold", () => {
@@ -81,6 +82,24 @@ describe("DemoHost", () => {
     const response = host.handle({ id: 6, type: "native.open" });
     expect(response.ok).toBe(true);
     expect(response.result).toEqual({ opened: true });
+  });
+
+  it("stores and returns viewport state through the demo host", () => {
+    const host = new DemoHost();
+    const empty = host.handle({ id: 7, type: "viewport.state.load" });
+    expect(empty.ok).toBe(true);
+    expect(empty.result).toEqual({ state: null });
+
+    const state = { version: 1, bookmarks: [{ slot: 2 }], section: { enabled: true } };
+    const saved = host.handle({ id: 8, type: "viewport.state.save", state });
+    expect(saved.ok).toBe(true);
+    expect(saved.result).toEqual({ saved: true });
+    const loaded = host.handle({ id: 9, type: "viewport.state.load" });
+    expect(loaded.result).toEqual({ state });
+
+    const invalid = host.handle({ id: 10, type: "viewport.state.save", state: [1] });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.error?.code).toBe(ErrorCodes.invalidArguments);
   });
 
   it("rejects mismatched protocol versions", () => {

@@ -23,6 +23,7 @@ public sealed class WorkbenchBridgeTests
         Assert.Contains("scene.authoring", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
         Assert.Contains("drift.check", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
         Assert.Contains("native.draft", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains("viewport.state", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
     }
 
     [Fact]
@@ -47,6 +48,53 @@ public sealed class WorkbenchBridgeTests
         var failing = new WorkbenchBridge(store, nativeDraftHandler: () => false);
         var error = Error(failing, """{"id":5,"type":"native.open"}""");
         Assert.Equal("GLW2001", error.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void ViewportStateIsUnavailableWithoutHandlers()
+    {
+        var (_, _, bridge) = Create();
+        Assert.Equal("GLW7002", Error(bridge, """{"id":3,"type":"viewport.state.load"}""").GetProperty("code").GetString());
+        Assert.Equal("GLW7002", Error(bridge, """{"id":4,"type":"viewport.state.save","state":{"version":1}}""").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void ViewportStateLoadIgnoresMissingCorruptOrNonObjectSidecars()
+    {
+        var store = new SceneDocumentStore();
+        store.Load(CreateScene());
+        Assert.Equal(JsonValueKind.Null, Ok(new WorkbenchBridge(store, viewportStateLoad: () => null), """{"id":3,"type":"viewport.state.load"}""").GetProperty("state").ValueKind);
+        Assert.Equal(JsonValueKind.Null, Ok(new WorkbenchBridge(store, viewportStateLoad: () => "{not json"), """{"id":4,"type":"viewport.state.load"}""").GetProperty("state").ValueKind);
+        Assert.Equal(JsonValueKind.Null, Ok(new WorkbenchBridge(store, viewportStateLoad: () => "[1,2]"), """{"id":5,"type":"viewport.state.load"}""").GetProperty("state").ValueKind);
+
+        var loaded = Ok(new WorkbenchBridge(store, viewportStateLoad: () => """{"version":1,"bookmarks":[{"slot":1}],"section":{"enabled":true}}"""),
+            """{"id":6,"type":"viewport.state.load"}""");
+        var state = loaded.GetProperty("state");
+        Assert.Equal(1, state.GetProperty("version").GetInt32());
+        Assert.Equal(1, state.GetProperty("bookmarks")[0].GetProperty("slot").GetInt32());
+        Assert.True(state.GetProperty("section").GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public void ViewportStateSaveValidatesStateAndReportsFailure()
+    {
+        var store = new SceneDocumentStore();
+        store.Load(CreateScene());
+        string? saved = null;
+        var bridge = new WorkbenchBridge(store, viewportStateSave: json => { saved = json; return true; });
+        var result = Ok(bridge, """{"id":3,"type":"viewport.state.save","state":{"version":1,"bookmarks":[],"section":{"enabled":false}}}""");
+        Assert.True(result.GetProperty("saved").GetBoolean());
+        Assert.NotNull(saved);
+        using (var document = JsonDocument.Parse(saved!))
+        {
+            Assert.Equal(1, document.RootElement.GetProperty("version").GetInt32());
+            Assert.False(document.RootElement.GetProperty("section").GetProperty("enabled").GetBoolean());
+        }
+        Assert.Equal("GLW1004", Error(bridge, """{"id":4,"type":"viewport.state.save","state":[1]}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, """{"id":5,"type":"viewport.state.save"}""").GetProperty("code").GetString());
+
+        var failing = new WorkbenchBridge(store, viewportStateSave: _ => false);
+        Assert.Equal("GLW2001", Error(failing, """{"id":6,"type":"viewport.state.save","state":{"version":1}}""").GetProperty("code").GetString());
     }
 
     [Fact]
