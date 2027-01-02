@@ -762,6 +762,31 @@ describe("CameraTimeline playback", () => {
     expect(timeline.isPlaying).toBe(false);
   });
 
+  it("scales playback with playbackRate and updates it at runtime", () => {
+    const timeline = new CameraTimeline(baseFrames, { playbackRate: 2 });
+    expect(timeline.playbackRate).toBe(2);
+    timeline.play();
+    let sample = timeline.advance(1);
+    expect(timeline.time).toBeCloseTo(2, 6);
+    expect(sample.time).toBeCloseTo(2, 6);
+    timeline.setPlaybackRate(0.25);
+    expect(timeline.playbackRate).toBe(0.25);
+    sample = timeline.advance(2);
+    expect(timeline.time).toBeCloseTo(2.5, 6);
+    expect(sample.position[0]).toBeCloseTo(6.25, 6);
+    timeline.setPlaybackRate(4);
+    timeline.advance(1);
+    expect(timeline.time).toBe(4);
+    expect(timeline.isPlaying).toBe(false);
+    const defaultRate = new CameraTimeline(baseFrames);
+    expect(defaultRate.playbackRate).toBe(1);
+    for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new CameraTimeline(baseFrames, { playbackRate: invalid })).toThrow(/playback rate must be a finite number > 0/);
+    }
+    expect(() => timeline.setPlaybackRate(0)).toThrow(/playback rate must be a finite number > 0/);
+    expect(timeline.playbackRate).toBe(4);
+  });
+
   it("handles a single-keyframe zero-duration timeline and invalid deltas", () => {
     const single = new CameraTimeline([{ time: 0, position: [1, 2, 3], target: [0, 0, 0] }]);
     single.play();

@@ -39,6 +39,8 @@ export interface CameraTimelineSample {
 
 export interface CameraTimelineOptions {
   loop?: boolean;
+  /** Playback speed multiplier (default 1, must be finite and > 0). */
+  playbackRate?: number;
 }
 
 export interface OrbitCameraTimelineOptions {
@@ -53,6 +55,13 @@ export interface OrbitCameraTimelineOptions {
 const PRESET_EASINGS = new Set<CameraEasing>(["linear", "ease-in-out", "ease-out", "hold"]);
 const EASINGS = new Set<CameraEasing>(["linear", "ease-in-out", "ease-out", "hold", "bezier"]);
 const MIN_DISTANCE = 1e-6;
+
+function normalizePlaybackRate(rate: number): number {
+  if (!isFiniteNumber(rate) || rate <= 0) {
+    throw new Error("Camera timeline playback rate must be a finite number > 0.");
+  }
+  return rate;
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -907,10 +916,12 @@ export class CameraTimeline {
   private cursor = 0;
   private playing = false;
   private looping: boolean;
+  private playbackRateValue: number;
 
   constructor(keyframes: readonly CameraKeyframe[], options: CameraTimelineOptions = {}) {
     this.frames = normalizeKeyframes(keyframes);
     this.looping = options.loop === true;
+    this.playbackRateValue = normalizePlaybackRate(options.playbackRate ?? 1);
   }
 
   get keyframes(): readonly CameraKeyframe[] {
@@ -933,8 +944,16 @@ export class CameraTimeline {
     return this.looping;
   }
 
+  get playbackRate(): number {
+    return this.playbackRateValue;
+  }
+
   setLoop(next: boolean): void {
     this.looping = next === true;
+  }
+
+  setPlaybackRate(next: number): void {
+    this.playbackRateValue = normalizePlaybackRate(next);
   }
 
   sample(): CameraTimelineSample {
@@ -970,7 +989,7 @@ export class CameraTimeline {
       throw new Error("Camera timeline advance delta must be a finite number >= 0.");
     }
     if (this.playing) {
-      const next = this.cursor + deltaSeconds;
+      const next = this.cursor + deltaSeconds * this.playbackRateValue;
       if (next >= this.duration) {
         if (this.looping && this.duration > 0) {
           this.cursor = next % this.duration;
