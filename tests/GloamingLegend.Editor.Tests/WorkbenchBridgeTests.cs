@@ -21,7 +21,65 @@ public sealed class WorkbenchBridgeTests
         Assert.Equal(1, result.GetProperty("protocolVersion").GetInt32());
         Assert.Equal("gloaming-workbench-bridge", result.GetProperty("host").GetString());
         Assert.Contains("scene.authoring", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains("drift.check", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
     }
+
+    [Fact]
+    public void DriftCheckIsUnavailableWithoutHandler()
+    {
+        var (_, _, bridge) = Create();
+        var request = $$"""{"id":3,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":640,"height":360}""";
+        var error = Error(bridge, request);
+        Assert.Equal("GLW7002", error.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void DriftCheckValidatesArgumentsAndForwardsRequest()
+    {
+        var store = new SceneDocumentStore();
+        store.Load(CreateScene());
+        WorkbenchDriftRequest? captured = null;
+        var bridge = new WorkbenchBridge(
+            store,
+            driftHandler: request =>
+            {
+                captured = request;
+                return new WorkbenchDriftResultDto(640, 360, 1.25, 0.05, request.ThresholdPercent, false, null,
+                    "faithful.png", "native.png", "report.json");
+            });
+
+        var result = Ok(bridge, $$"""{"id":4,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":640,"height":360}""");
+        Assert.NotNull(captured);
+        Assert.Equal(640, captured!.Width);
+        Assert.Equal(360, captured.Height);
+        Assert.Equal(5, captured.ThresholdPercent);
+        Assert.Equal(Convert.FromBase64String(PngSignatureBase64), captured.FaithfulPng);
+        Assert.Equal(640, result.GetProperty("width").GetInt32());
+        Assert.Equal(360, result.GetProperty("height").GetInt32());
+        Assert.Equal(1.25, result.GetProperty("meanDiffPercent").GetDouble());
+        Assert.Equal(0.05, result.GetProperty("changedPixelRatio").GetDouble());
+        Assert.Equal(5, result.GetProperty("thresholdPercent").GetDouble());
+        Assert.False(result.GetProperty("warning").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("error").ValueKind);
+        Assert.Equal("faithful.png", result.GetProperty("faithfulPng").GetString());
+        Assert.Equal("native.png", result.GetProperty("nativePng").GetString());
+        Assert.Equal("report.json", result.GetProperty("reportPath").GetString());
+
+        Ok(bridge, $$"""{"id":5,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":1280,"height":720,"thresholdPercent":2.5}""");
+        Assert.Equal(1280, captured!.Width);
+        Assert.Equal(720, captured.Height);
+        Assert.Equal(2.5, captured.ThresholdPercent);
+
+        Assert.Equal("GLW1004", Error(bridge, """{"id":6,"type":"drift.check","width":640,"height":360}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, """{"id":7,"type":"drift.check","faithfulPngBase64":"@@@","width":640,"height":360}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, """{"id":8,"type":"drift.check","faithfulPngBase64":"QUJD","width":640,"height":360}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, $$"""{"id":9,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":8,"height":360}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, $$"""{"id":10,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":640,"height":5000}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, $$"""{"id":11,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":640,"height":360,"thresholdPercent":-1}""").GetProperty("code").GetString());
+        Assert.Equal("GLW1004", Error(bridge, $$"""{"id":12,"type":"drift.check","faithfulPngBase64":"{{PngSignatureBase64}}","width":640,"height":360,"thresholdPercent":101}""").GetProperty("code").GetString());
+    }
+
+    private const string PngSignatureBase64 = "iVBORw0KGgo=";
 
     [Fact]
     public void HelloRejectsMismatchedProtocolVersion()

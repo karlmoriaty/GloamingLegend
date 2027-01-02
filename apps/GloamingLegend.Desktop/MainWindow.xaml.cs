@@ -405,7 +405,8 @@ public partial class MainWindow : Window
             CreateWorkbenchSnapshot,
             RestoreWorkbenchSnapshot,
             ListWorkbenchAudit,
-            ReloadWorkbenchScene);
+            ReloadWorkbenchScene,
+            RunWorkbenchDriftCheck);
         var viewerUrl = Uri.EscapeDataString($"https://{WorkbenchViewerHost}/index.html?embed=1");
         core.Navigate($"https://{WorkbenchHost}/index.html?viewer={viewerUrl}");
     }
@@ -461,6 +462,13 @@ public partial class MainWindow : Window
         if (!File.Exists(_options.ModelOutputPath)) return false;
         LoadModel();
         return _modelLoaded;
+    }
+
+    private WorkbenchDriftResultDto RunWorkbenchDriftCheck(WorkbenchDriftRequest request)
+    {
+        var outputDirectory = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "artifacts", "m10", "drift"));
+        var glbPath = _servedGlbPath ?? Path.Combine(_options.WebRootPath, "scenes", "interior", "interior.glb");
+        return WorkbenchDriftRunner.Run(glbPath, _options.ScenePath, request, outputDirectory);
     }
 
     private IReadOnlyList<WorkbenchSnapshotInfoDto> ListWorkbenchSnapshots()

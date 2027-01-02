@@ -233,6 +233,68 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("runs the demo drift check and surfaces warnings and validation", async () => {
+    const store = await connectedStore();
+    const result = await store.runDriftCheck();
+    expect(result).toMatchObject({ width: 1280, height: 720, thresholdPercent: 5, warning: false, error: null });
+    expect(store.state.ui.driftResult).toEqual(result);
+    expect(store.state.ui.logs.some((entry) => entry.text.includes("双后端漂移"))).toBe(true);
+
+    const warned = await store.runDriftCheck(0.1);
+    expect(warned?.warning).toBe(true);
+    expect(store.state.ui.banner).toContain("双后端漂移告警");
+    expect(store.state.ui.logs.some((entry) => entry.level === "warn" && entry.text.includes("告警"))).toBe(true);
+    store.dismissBanner();
+
+    await expect(store.runDriftCheck(-1)).resolves.toBeNull();
+    expect(store.state.ui.logs.some((entry) => entry.level === "warn" && entry.text.includes("漂移阈值"))).toBe(true);
+    store.dispose();
+  });
+
+  it("captures the faithful frame and forwards it to the host drift check", async () => {
+    const inner = createDemoTransport();
+    const sent: Array<Record<string, unknown>> = [];
+    const transport: HostTransport = {
+      kind: "webview2",
+      send: (message) => {
+        sent.push(message as Record<string, unknown>);
+        inner.send(message);
+      },
+      subscribe: (handler) => inner.subscribe(handler),
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    const posted: Array<Record<string, unknown>> = [];
+    store.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+
+    await expect(store.runDriftCheck()).resolves.toBeNull();
+    expect(store.state.ui.banner).toContain("无法捕获保真视口帧");
+    store.dismissBanner();
+
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgl2" });
+    const pending = store.runDriftCheck(2.5);
+    const capture = posted.find((command) => command.command === "capture-frame");
+    expect(capture).toBeDefined();
+    store.handleViewerMessage({
+      source: "gloaming-viewer",
+      type: "capture-frame",
+      requestId: capture!.requestId,
+      dataUrl: "data:image/png;base64,QUJD",
+      width: 640,
+      height: 360,
+    });
+    await expect(pending).resolves.toMatchObject({ thresholdPercent: 2.5, error: null });
+    const request = sent.find((message) => message.type === "drift.check");
+    expect(request).toMatchObject({
+      faithfulPngBase64: "QUJD",
+      width: 640,
+      height: 360,
+      thresholdPercent: 2.5,
+    });
+    expect(store.state.ui.driftRunning).toBe(false);
+    store.dispose();
+  });
+
   it("logs viewer errors and command failures without crashing", async () => {
     const store = await connectedStore();
     store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-error", code: "GLR3001", message: "WebGPU unavailable" });

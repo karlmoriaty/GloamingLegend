@@ -309,6 +309,19 @@ export interface AuditListDto {
   entries: AuditEntryDto[];
 }
 
+export interface DriftCheckResultDto {
+  width: number;
+  height: number;
+  meanDiffPercent: number;
+  changedPixelRatio: number;
+  thresholdPercent: number;
+  warning: boolean;
+  error: string | null;
+  faithfulPng: string;
+  nativePng: string;
+  reportPath: string;
+}
+
 export interface WorkbenchSnapshot {
   protocolVersion: number;
   scene: SceneSummaryDto;
@@ -354,7 +367,14 @@ export type WorkbenchRequestPayload =
   | { type: "snapshot.list" }
   | { type: "snapshot.create" }
   | { type: "snapshot.restore"; snapshotId: string }
-  | { type: "audit.list"; limit?: number };
+  | { type: "audit.list"; limit?: number }
+  | {
+      type: "drift.check";
+      faithfulPngBase64?: string;
+      width?: number;
+      height?: number;
+      thresholdPercent?: number;
+    };
 
 export interface WorkbenchResponse<T = unknown> {
   id: number;

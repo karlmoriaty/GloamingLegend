@@ -72,6 +72,7 @@ const menus: MenuGroup[] = [
       { id: "pause", label: "暂停 / 继续", run: () => store.togglePause() },
       { id: "focus", label: "聚焦选中对象", shortcut: "F", run: () => store.focusSelection() },
       { id: "deselect", label: "取消选择（World Settings）", run: () => void store.select(null) },
+      { id: "drift-check", label: "双后端漂移检测", run: () => void store.runDriftCheck() },
     ],
   },
   {

@@ -107,6 +107,16 @@ function onSnapStepChange(event: Event): void {
     </div>
     <span class="toolbar-spacer"></span>
     <div class="tool-group">
+      <button
+        type="button"
+        class="tool-button"
+        data-testid="tool-drift-check"
+        :disabled="ui.driftRunning"
+        title="双后端漂移检测（WebView2 保真 vs Silk.NET）"
+        @click="void store.runDriftCheck()"
+      >
+        {{ ui.driftRunning ? "漂移检测中" : "漂移检测" }}
+      </button>
       <button type="button" class="tool-button" data-testid="tool-focus" :disabled="!hasSelection" title="聚焦选中 (F)" @click="store.focusSelection()">
         聚焦
       </button>

@@ -20,6 +20,7 @@ public sealed class WorkbenchBridge
     private readonly Func<string, WorkbenchSnapshotRestoreDto>? _snapshotRestore;
     private readonly Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? _auditList;
     private readonly Func<bool>? _reloadHandler;
+    private readonly Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? _driftHandler;
     private string? _selectedNodeId;
     private string? _savedJson;
 
@@ -31,7 +32,8 @@ public sealed class WorkbenchBridge
         Func<IReadOnlyList<WorkbenchSnapshotInfoDto>>? snapshotCreate = null,
         Func<string, WorkbenchSnapshotRestoreDto>? snapshotRestore = null,
         Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null,
-        Func<bool>? reloadHandler = null)
+        Func<bool>? reloadHandler = null,
+        Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? driftHandler = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _bus = bus ?? new EditorCommandBus(store);
@@ -41,6 +43,7 @@ public sealed class WorkbenchBridge
         _snapshotRestore = snapshotRestore;
         _auditList = auditList;
         _reloadHandler = reloadHandler;
+        _driftHandler = driftHandler;
         _savedJson = ComputeDocumentJson();
     }
 
@@ -160,6 +163,8 @@ public sealed class WorkbenchBridge
                 return HandleSnapshotRestore(root);
             case "audit.list":
                 return HandleAuditList(root);
+            case "drift.check":
+                return HandleDriftCheck(root);
             default:
                 throw new WorkbenchBridgeException(WorkbenchErrorCodes.UnknownRequest, $"未知请求类型 '{type}'。");
         }
@@ -310,6 +315,63 @@ public sealed class WorkbenchBridge
             throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "limit 必须是 1–500 的整数。");
         }
         return new WorkbenchAuditListDto(_auditList(limit));
+    }
+
+    private object HandleDriftCheck(JsonElement root)
+    {
+        if (_driftHandler is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入双后端漂移检测。");
+        }
+        if (!root.TryGetProperty("faithfulPngBase64", out var imageElement)
+            || imageElement.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(imageElement.GetString()))
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "缺少非空字符串字段 'faithfulPngBase64'。");
+        }
+        byte[] faithfulPng;
+        try
+        {
+            faithfulPng = Convert.FromBase64String(imageElement.GetString()!);
+        }
+        catch (FormatException)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "faithfulPngBase64 必须是有效的 Base64。");
+        }
+        if (faithfulPng.Length < 8
+            || faithfulPng[0] != 0x89 || faithfulPng[1] != 0x50 || faithfulPng[2] != 0x4E || faithfulPng[3] != 0x47
+            || faithfulPng[4] != 0x0D || faithfulPng[5] != 0x0A || faithfulPng[6] != 0x1A || faithfulPng[7] != 0x0A)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "faithfulPngBase64 不是有效的 PNG。");
+        }
+        if (!root.TryGetProperty("width", out var widthElement)
+            || widthElement.ValueKind != JsonValueKind.Number
+            || !widthElement.TryGetInt32(out var width)
+            || width is < 16 or > 4096)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "width 必须是 16–4096 的整数。");
+        }
+        if (!root.TryGetProperty("height", out var heightElement)
+            || heightElement.ValueKind != JsonValueKind.Number
+            || !heightElement.TryGetInt32(out var height)
+            || height is < 16 or > 4096)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "height 必须是 16–4096 的整数。");
+        }
+        var threshold = 5.0;
+        if (root.TryGetProperty("thresholdPercent", out var thresholdElement))
+        {
+            if (thresholdElement.ValueKind != JsonValueKind.Number
+                || !thresholdElement.TryGetDouble(out threshold)
+                || double.IsNaN(threshold)
+                || double.IsInfinity(threshold)
+                || threshold < 0
+                || threshold > 100)
+            {
+                throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "thresholdPercent 必须是 0–100 的数字。");
+            }
+        }
+        return _driftHandler(new WorkbenchDriftRequest(faithfulPng, width, height, threshold));
     }
 
     private WorkbenchSnapshotDto BuildSnapshot()
