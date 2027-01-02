@@ -104,6 +104,8 @@ W01–W09 选择 A。环境选择 A（提供/使用可运行 WebGPU 的执行环
 
 剩余手工项（W07 后半）：真实 GPU 基准机上 1080p 60fps。固定相机 WebGPU vs WebGL2 截图 diff 已在 SwiftShader 上由 `test:webgl` 自动断言 **0.453% ≤2%**（统一 `LinearToneMapping` 后），真实 GPU 复测保留。软件渲染（SwiftShader）draw call/triangle 计数与真实 GPU 语义可能不同，不作为性能结论。
 
+静默回退修正（2027-01-02）：本机硬件 Chromium（Intel UHD Graphics）`requestAdapter()` 返回硬件适配器但 `requestDevice()` 报 `dxcompiler.dll Windows Error: 87`；three.js `WebGPURenderer` 此时静默改用 `WebGLBackend` 而 `init()` 正常返回。runtime 现于 `init()` 后校验 `backend.isWebGPUBackend === true`（导出 `isWebGPUBackendActive`），否则释放并抛错：`auto` 正确解析 `backend=webgl2`、`fallbackReason="WebGPU initialization failed."`，显式 `webgpu` 报 `GLR3002`。真实 SwiftShader WebGPU 路径不受影响，`test:webgl` 实测 W07 diff **0.457% ≤2%**、`test:webgpu` 通过；真实 GPU WebGPU 性能仍需基准机复测。
+
 ### 已确认回答
 
 ```text

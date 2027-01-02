@@ -1454,6 +1454,10 @@ export async function selectRenderer(
   }
 }
 
+export function isWebGPUBackendActive(renderer: unknown): boolean {
+  return (renderer as { backend?: { isWebGPUBackend?: unknown } } | null | undefined)?.backend?.isWebGPUBackend === true;
+}
+
 export function createDefaultBackendFactories(): BackendFactories {
   return {
     hasWebGPU: () =>
@@ -1462,6 +1466,10 @@ export function createDefaultBackendFactories(): BackendFactories {
       const module = await import("three/webgpu");
       const renderer = new module.WebGPURenderer({ antialias: settings.antialias, alpha: false });
       await renderer.init();
+      if (!isWebGPUBackendActive(renderer)) {
+        renderer.dispose();
+        throw new Error("WebGPU backend did not initialize; three.js fell back to WebGL2.");
+      }
       return renderer as unknown as ExperienceRenderer;
     },
     createWebGL2: (settings) => {

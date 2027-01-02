@@ -6,6 +6,7 @@ import {
   applyMaterialExtensions,
   applyShadows,
   chooseCamera,
+  isWebGPUBackendActive,
   normalizeBackendPreference,
   qualitySettings,
   readEnvironment,
@@ -351,6 +352,17 @@ describe("normalizeBackendPreference", () => {
     expect(normalizeBackendPreference("webgl2")).toBe("webgl2");
     expect(normalizeBackendPreference("metal")).toBe("auto");
     expect(normalizeBackendPreference(undefined)).toBe("auto");
+  });
+});
+
+describe("isWebGPUBackendActive", () => {
+  it("accepts only renderers backed by WebGPUBackend", () => {
+    expect(isWebGPUBackendActive({ backend: { isWebGPUBackend: true } })).toBe(true);
+    expect(isWebGPUBackendActive({ backend: { isWebGPUBackend: false, isWebGLBackend: true } })).toBe(false);
+    expect(isWebGPUBackendActive({ backend: {} })).toBe(false);
+    expect(isWebGPUBackendActive({})).toBe(false);
+    expect(isWebGPUBackendActive(null)).toBe(false);
+    expect(isWebGPUBackendActive(undefined)).toBe(false);
   });
 });
 

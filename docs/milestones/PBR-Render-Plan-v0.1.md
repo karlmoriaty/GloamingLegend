@@ -76,6 +76,6 @@
 
 ## 3. 未完成与后续切片
 
-- 渲染：渲染特效逐项 WebGL2/WebGPU 截图基线（当前 smoke 验证差异阈值，逐特效基线图尚未固化）与 60 FPS 性能预算实测（`npm run perf:1080p` 已覆盖 WebGL2 基础场景与 14 个后期预设的 1080p 短窗口硬件预算；真实 GPU WebGPU 性能预算仍待基准机复测，SwiftShader 运行仅作功能验证，不作为性能结论）。
+- 渲染：渲染特效逐项 WebGL2/WebGPU 截图基线（当前 smoke 验证差异阈值，逐特效基线图尚未固化）与 60 FPS 性能预算实测（`npm run perf:1080p` 已覆盖 WebGL2 基础场景与 14 个后期预设的 1080p 短窗口硬件预算；真实 GPU WebGPU 性能预算仍待基准机复测，本机硬件 WebGPU 设备失败时 runtime 已明确回退 WebGL2，SwiftShader 运行仅作功能验证，不作为性能结论）。
 - PBR 素材：KTX2 压缩编码接入（当前 `--ktx2` 在缺少 KTX2 编码器时降级告警；WebP 已通过 `@gltf-transform/functions` + sharp 支持）；更多室内材质继续扩充（已加入 `brick`/`snow`/`frost`）；splat 与 PBR 材质混合场景已完成基础共存与 E2E 验证。
 - 持续遵守：不引入任何第三方仓库/贴图/着色器源码；如需直接引入必须单独评审许可证与署名义务。

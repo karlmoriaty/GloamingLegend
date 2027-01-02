@@ -282,6 +282,7 @@
 
 ### Fixed
 
+- WebGPU 静默回退检测：`createDefaultBackendFactories().createWebGPU` 在 `await renderer.init()` 后校验 `renderer.backend.isWebGPUBackend`，若 three.js 已静默改用 `WebGLBackend` 则释放并抛错，使 `auto` 回退 `webgl2` 且 `fallbackReason="WebGPU initialization failed."`、显式 `webgpu` 抛 `GLR3002`；导出 `isWebGPUBackendActive` 并新增单测（runtime 209/209）；本机硬件 Chromium（Intel UHD）设备创建因 `dxcompiler.dll` Error 87 失败时现正确解析 `webgl2`，SwiftShader `test:webgl`（W07 diff 0.457%）与 `test:webgpu` 仍通过；同步更新 ADR-024、M2-C 与 M15 进展及 1080p 性能记录。
 - WebGL2 体积雾输入纹理绑定：`VolumetricFogShader.uniforms` 补充 `tDiffuse` 占位，使 `ShaderPass` 正确绑定 readBuffer，修复 `atmosphere`/`volumetric` 预设下体积雾画面呈纯粉色的问题。
 - M13-D（native 多刚体约束死锁修复）：`native/jolt/gloaming_jolt.cpp` 的 8 个约束创建导出（distance/distance spring/sixdof/point/hinge/limited hinge/slider/limited slider）改用 Jolt `BodyLockMultiWrite` 一次性锁定刚体对，避免两个 `BodyID` 哈希到同一 body mutex 槽位时顺序加锁自锁死；重建 `gloaming_jolt.wasm`；`tests/runtime/physics-wasm.test.ts` 新增 1 项（body 0/2 共享锁槽创建 point/distance 约束并移除），增至 17 项，runtime 188/188；同步更新 M13 契约与验收报告。
 - M13-D（场景物理回放事件队列上限）：`ScenePhysicsPlayback` 待读事件队列限制为最多 2048 条，超出时丢弃最旧事件并保留最新事件，防止消费者长期不调用 `drainEvents()` 时内存无限增长；`drainEvents()` 仍返回并清空保留事件，`dispose()` 清空队列；`tests/runtime/scene-physics.test.ts` 新增 1 项（27 项），runtime 184/184，`npm --prefix packages/runtime run build` 通过；同步更新 M13 契约与验收报告。
