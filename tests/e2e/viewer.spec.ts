@@ -3204,6 +3204,23 @@ test("records the camera move timeline as downloadable WebM clips", async ({ pag
 
   await page.goto("/");
   await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await page.getByTestId("sequence-resolution").selectOption("720p");
+  const expectedSize = await page.evaluate(() => {
+    const host = document.querySelector('[data-testid="scene-canvas"]');
+    const canvas = (host instanceof HTMLCanvasElement ? host : host?.querySelector("canvas")) as HTMLCanvasElement | null;
+    if (!canvas) throw new Error("scene canvas not found");
+    const aspect = canvas.width / canvas.height;
+    const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+    let width = aspect >= 1 ? even(720 * aspect) : 720;
+    let height = aspect >= 1 ? 720 : even(720 / aspect);
+    const longest = Math.max(width, height);
+    if (longest > 4096) {
+      const scale = 4096 / longest;
+      width = even(width * scale);
+      height = even(height * scale);
+    }
+    return `${width}x${height}`;
+  });
   const record = page.getByTestId("timeline-record");
   const note = page.getByTestId("timeline-record-note");
 
@@ -3211,6 +3228,7 @@ test("records the camera move timeline as downloadable WebM clips", async ({ pag
   const autoDownload = page.waitForEvent("download", { timeout: 30_000 });
   await record.click();
   await expect(note).toContainText("RECORDING");
+  await expect(note).toContainText(expectedSize);
   await expect(record).toContainText("STOP REC");
   const first = await autoDownload;
   expect(first.suggestedFilename()).toMatch(/^gloaming-move-.*\.webm$/);
@@ -3218,6 +3236,7 @@ test("records the camera move timeline as downloadable WebM clips", async ({ pag
   expect(firstBytes.length).toBeGreaterThan(1000);
   expect([...firstBytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
   await expect(note).toContainText("WEBM SAVED");
+  await expect(note).toContainText(expectedSize);
   await expect(record).toContainText("REC WEBM");
   await expect(page.getByTestId("timeline-toggle")).toContainText("PLAY MOVE");
 

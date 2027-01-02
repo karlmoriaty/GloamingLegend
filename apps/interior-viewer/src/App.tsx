@@ -259,6 +259,9 @@ interface WebmRecording {
   mimeType: string;
   discard: boolean;
   elapsed: number;
+  width: number;
+  height: number;
+  stopFrames?: () => void;
 }
 
 interface PieStatus {
@@ -1305,6 +1308,7 @@ export function App() {
     const active = recordingRef.current;
     if (!active) return;
     active.discard = true;
+    active.stopFrames?.();
     recordingRef.current = null;
     setWebmRecording(false);
     try {
@@ -1334,6 +1338,20 @@ export function App() {
       setWebmNote("WEBM UNSUPPORTED");
       return;
     }
+    const target = resolveSequenceSize(canvas.width, canvas.height, sequenceResolution);
+    let captureCanvas = canvas;
+    let captureContext: CanvasRenderingContext2D | null = null;
+    if (target && (target.width !== canvas.width || target.height !== canvas.height)) {
+      const offscreen = document.createElement("canvas");
+      offscreen.width = target.width;
+      offscreen.height = target.height;
+      captureContext = offscreen.getContext("2d");
+      if (!captureContext) {
+        setWebmNote("WEBM UNSUPPORTED");
+        return;
+      }
+      captureCanvas = offscreen;
+    }
     const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
       .find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
@@ -1342,7 +1360,7 @@ export function App() {
     }
     let stream: MediaStream;
     try {
-      stream = canvas.captureStream(30);
+      stream = captureCanvas.captureStream(30);
     } catch {
       setWebmNote("WEBM UNSUPPORTED");
       return;
@@ -1356,11 +1374,21 @@ export function App() {
       return;
     }
     const chunks: Blob[] = [];
-    const active: WebmRecording = { recorder, stream, chunks, mimeType, discard: false, elapsed: 0 };
+    const active: WebmRecording = {
+      recorder,
+      stream,
+      chunks,
+      mimeType,
+      discard: false,
+      elapsed: 0,
+      width: captureCanvas.width,
+      height: captureCanvas.height,
+    };
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) chunks.push(event.data);
     };
     recorder.onstop = () => {
+      active.stopFrames?.();
       active.stream.getTracks().forEach((track) => track.stop());
       if (recordingRef.current === active) recordingRef.current = null;
       setWebmRecording(false);
@@ -1379,15 +1407,40 @@ export function App() {
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       const codec = active.mimeType.includes("vp9") ? "VP9" : active.mimeType.includes("vp8") ? "VP8" : "WEBM";
-      setWebmNote(`WEBM SAVED · ${codec} · ${Math.max(1, Math.round(blob.size / 1024))} KB`);
+      setWebmNote(`WEBM SAVED · ${codec} · ${Math.max(1, Math.round(blob.size / 1024))} KB · ${active.width}x${active.height}`);
     };
     recordingRef.current = active;
     recorder.start(200);
     setWebmRecording(true);
     const codec = mimeType.includes("vp9") ? "VP9" : mimeType.includes("vp8") ? "VP8" : "WEBM";
-    setWebmNote(`RECORDING · ${codec} · 30 FPS`);
+    setWebmNote(`RECORDING · ${codec} · 30 FPS · ${active.width}x${active.height}`);
     stopTimeline();
     playTimeline();
+    if (captureContext) {
+      const context = captureContext;
+      const offscreen = captureCanvas;
+      let stopped = false;
+      active.stopFrames = () => {
+        stopped = true;
+      };
+      const drawFrame = async () => {
+        if (stopped || recordingRef.current !== active) return;
+        const dataUrl = instance.captureFrame({ width: active.width, height: active.height });
+        if (dataUrl) {
+          const image = new Image();
+          image.src = dataUrl;
+          try {
+            await image.decode();
+            if (!stopped && recordingRef.current === active) context.drawImage(image, 0, 0, offscreen.width, offscreen.height);
+          } catch {
+            // Skip a frame if the PNG snapshot cannot decode.
+          }
+        }
+        if (stopped || recordingRef.current !== active) return;
+        window.requestAnimationFrame(() => void drawFrame());
+      };
+      window.requestAnimationFrame(() => void drawFrame());
+    }
   };
   const seekTimeline = (time: number) => {
     const timeline = timelineRef.current;
@@ -3018,7 +3071,7 @@ export function App() {
               value={sequenceResolution}
               disabled={sequenceBusy}
               onChange={(event) => setSequenceResolution(event.target.value as SequenceResolutionId)}
-              aria-label="Sequence capture resolution"
+              aria-label="Sequence capture and WebM recording resolution"
             >
               {SEQUENCE_RESOLUTIONS.map((option) => (
                 <option key={option.id} value={option.id}>{option.label}</option>
