@@ -14,6 +14,7 @@ import {
   type SceneSnapshotInfoDto,
   type SceneSnapshotListDto,
   type SceneSnapshotRestoreDto,
+  type ViewerCaptureResult,
   type ViewerCommand,
   type ViewerStats,
   type WorkbenchCommandName,
@@ -95,6 +96,7 @@ export interface WorkbenchStore {
   setBottomTab(tab: BottomTabId): void;
   togglePalette(open?: boolean): void;
   focusSelection(): void;
+  captureViewerFrame(width?: number, height?: number): Promise<ViewerCaptureResult | null>;
   toggleVisibility(nodeId: string): void;
   toggleLock(nodeId: string): void;
   isHidden(nodeId: string): boolean;
@@ -168,6 +170,19 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
   let viewerPoster: ViewerPoster | null = null;
   let logCounter = 1;
   let lastSelectionPushed: string | null = null;
+  let captureRequestCounter = 1;
+  const pendingCaptures = new Map<
+    number,
+    { resolve: (result: ViewerCaptureResult | null) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+
+  function cancelPendingCaptures(): void {
+    for (const entry of pendingCaptures.values()) {
+      clearTimeout(entry.timer);
+      entry.resolve(null);
+    }
+    pendingCaptures.clear();
+  }
 
   client.onEvent((event) => {
     if (event.event === "scene.loaded") {
@@ -482,6 +497,30 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     log("info", `聚焦：${state.snapshot.selection.nodeId}`);
   }
 
+  function captureViewerFrame(width?: number, height?: number): Promise<ViewerCaptureResult | null> {
+    if (state.ui.demo) {
+      log("warn", "演示视口无法捕获帧");
+      return Promise.resolve(null);
+    }
+    if (!viewerPoster || !state.ui.viewerReady) {
+      log("warn", "视口尚未就绪，无法捕获帧");
+      return Promise.resolve(null);
+    }
+    const requestId = captureRequestCounter++;
+    return new Promise<ViewerCaptureResult | null>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingCaptures.delete(requestId);
+        log("error", "视口帧捕获超时");
+        resolve(null);
+      }, 15000);
+      pendingCaptures.set(requestId, { resolve, timer });
+      const payload: Record<string, unknown> = { requestId };
+      if (width !== undefined) payload.width = width;
+      if (height !== undefined) payload.height = height;
+      viewerPoster?.(viewerCommand("capture-frame", payload));
+    });
+  }
+
   function toggleVisibility(nodeId: string): void {
     const hidden = state.ui.hiddenNodeIds.includes(nodeId);
     if (hidden) {
@@ -568,6 +607,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
 
   function unregisterViewer(): void {
     viewerPoster = null;
+    cancelPendingCaptures();
   }
 
   function handleViewerMessage(message: unknown): void {
@@ -606,6 +646,25 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
           state.ui.physicsPreview = false;
           log("warn", "物理预览未启动：场景缺少物理元数据或尚未就绪");
         }
+        break;
+      }
+      case "capture-frame": {
+        const requestId = typeof message.requestId === "number" ? message.requestId : null;
+        if (requestId === null) break;
+        const pending = pendingCaptures.get(requestId);
+        if (!pending) break;
+        pendingCaptures.delete(requestId);
+        clearTimeout(pending.timer);
+        const dataUrl = typeof message.dataUrl === "string" ? message.dataUrl : "";
+        const width = typeof message.width === "number" ? message.width : 0;
+        const height = typeof message.height === "number" ? message.height : 0;
+        if (!dataUrl.startsWith("data:image/png;base64,") || width <= 0 || height <= 0) {
+          const error = typeof message.error === "string" ? message.error : "未返回有效 PNG 帧";
+          log("error", `视口帧捕获失败：${error}`);
+          pending.resolve(null);
+          break;
+        }
+        pending.resolve({ dataUrl, width, height });
         break;
       }
       case "transform-commit": {
@@ -690,6 +749,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
   function dispose(): void {
     client.dispose();
     viewerPoster = null;
+    cancelPendingCaptures();
   }
 
   return {
@@ -718,6 +778,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     setBottomTab,
     togglePalette,
     focusSelection,
+    captureViewerFrame,
     toggleVisibility,
     toggleLock,
     isHidden,

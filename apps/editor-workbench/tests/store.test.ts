@@ -192,6 +192,47 @@ describe("workbench store", () => {
     store.dispose();
   });
 
+  it("captures viewer frames through the embedded command round trip", async () => {
+    const inner = createDemoTransport();
+    const transport: HostTransport = {
+      kind: "webview2",
+      send: (message) => inner.send(message),
+      subscribe: (handler) => inner.subscribe(handler),
+    };
+    const store = createWorkbenchStore(transport);
+    await store.connect();
+    const posted: Array<Record<string, unknown>> = [];
+    store.registerViewer((command) => posted.push(command as unknown as Record<string, unknown>));
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-ready", backend: "webgl2" });
+
+    const pending = store.captureViewerFrame(640, 360);
+    const first = posted.find((command) => command.command === "capture-frame");
+    expect(first).toMatchObject({ requestId: 1, width: 640, height: 360 });
+    store.handleViewerMessage({
+      source: "gloaming-viewer",
+      type: "capture-frame",
+      requestId: 1,
+      dataUrl: "data:image/png;base64,AAAA",
+      width: 640,
+      height: 360,
+    });
+    await expect(pending).resolves.toEqual({ dataUrl: "data:image/png;base64,AAAA", width: 640, height: 360 });
+
+    const failed = store.captureViewerFrame();
+    const second = posted.filter((command) => command.command === "capture-frame")[1];
+    expect(second).toMatchObject({ requestId: 2 });
+    expect(second.width).toBeUndefined();
+    expect(second.height).toBeUndefined();
+    store.handleViewerMessage({ source: "gloaming-viewer", type: "capture-frame", requestId: 2, error: "帧捕获失败" });
+    await expect(failed).resolves.toBeNull();
+    expect(store.state.ui.logs.some((entry) => entry.level === "error" && entry.text.includes("帧捕获失败"))).toBe(true);
+
+    const early = store.captureViewerFrame();
+    store.unregisterViewer();
+    await expect(early).resolves.toBeNull();
+    store.dispose();
+  });
+
   it("logs viewer errors and command failures without crashing", async () => {
     const store = await connectedStore();
     store.handleViewerMessage({ source: "gloaming-viewer", type: "viewer-error", code: "GLR3001", message: "WebGPU unavailable" });
