@@ -21,6 +21,7 @@ M1-D 的 `@gloaminglegend/runtime` 只有 `THREE.WebGLRenderer`，`Experience.re
 8. WebGPU 路径不可见 `WebGLRenderer.capabilities`，故 `shadowMap` 按可选处理（`if (renderer.shadowMap)`），避免双路径分叉场景装配。
 9. 两后端统一 `LinearToneMapping`（2026-12-09 作者拍板 B）：three.js r180 的 WebGPU ACES TSL 与 WebGL GLSL 实现不一致，固定相机截图 diff 3.98%；统一 Linear 后实测 **0.453% ≤2%**，并由 `test:webgl` 强制断言。该决定修订 M1-D 契约中的 `ACESFilmicToneMapping`。
 10. 电影化后期（Cinematic FX）采用双后端同语义实现（2027-01-02）：WebGL2 走 GLSL `ShaderPass` 链，WebGPU 走 TSL/`PostProcessing` 链（`createWebGPUPostPipeline`），两者共享同一 `PostSettings` 解析/预设与 viewer 控件，`setPostSettings` 在两后端均重建管线。WebGPU 链使用单采样场景 pass（避免多重采样深度破坏 GTAO 法线重建）、`DepthOfFieldNode` 保留为图根、雾/天空射线按 TSL y 向下 uv 翻转以对齐 WebGL2 约定；SwiftShader 功能冒烟（`npm run test:webgpu`）断言无告警且各预设产生预期画面差异。
+11. WebGPU 初始化后校验真实后端（2027-01-02）：three.js `WebGPURenderer` 在适配器/设备创建失败时会静默切换到 `WebGLBackend` 而不是抛错。`createDefaultBackendFactories().createWebGPU` 在 `await renderer.init()` 后通过导出谓词 `isWebGPUBackendActive(renderer)` 检查 `renderer.backend.isWebGPUBackend === true`；不符时释放渲染器并抛错，使 `auto` 走既有回退路径得到 `backend: "webgl2"` 与稳定 `fallbackReason: "WebGPU initialization failed."`，显式 `webgpu` 得到 `GLR3002`。
 
 ## 后果
 
@@ -32,6 +33,7 @@ M1-D 的 `@gloaminglegend/runtime` 只有 `THREE.WebGLRenderer`，`Experience.re
 - WebGPU renderer 显式 `alpha: false`，与 WebGLRenderer 默认一致，避免透明帧缓冲差异。
 - 不引入 M3 编辑器、不改 M2-B 宿主结构；Desktop 自动兼容 runtime 的 backend 选择。
 - 后期链双后端实现（2027-01-02）：后期效果不再限定 WebGL2；`setPostSettings` 在 WebGPU 后端通过 TSL 管线重建，`test:webgpu` 覆盖真实 SwiftShader WebGPU 设备（需额外 `--enable-unsafe-webgpu`），功能正确性可自动验证，但软件 WebGPU 不作性能结论；真实 GPU 下开启各后期特效的 60fps 预算仍为基准机手工项。
+- 静默回退检测（2027-01-02）：本机硬件 Chromium（Intel UHD Graphics）`requestAdapter()` 成功但 `requestDevice()` 因 `dxcompiler.dll` Windows Error 87 失败，修复前运行时误报 `backend=webgpu` 而实际 three.js 使用 `WebGLBackend`；修复后 `auto` 正确解析为 `backend=webgl2` 并记录 `"WebGPU initialization failed."`，显式 `?backend=webgpu` 显示 FAULT。真实 SwiftShader WebGPU（`--enable-unsafe-webgpu`）下 `isWebGPUBackendActive` 为 true，`test:webgl`（W07 diff 0.457% ≤2%）与 `test:webgpu`（10 预设 + AO/DOF 3.343%）仍通过。
 
 ## 备选方案
 
