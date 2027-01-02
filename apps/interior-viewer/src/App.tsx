@@ -43,6 +43,7 @@ import {
   setCameraKeyframeEasings,
   setCameraKeyframeCurve,
   setCameraKeyframeCurves,
+  snapCameraTimelineTime,
   setCameraKeyframePose,
   setCameraKeyframePosition,
   upsertCameraKeyframe,
@@ -102,6 +103,7 @@ interface ClipInfo {
 
 const TIMELINE_DURATION_SECONDS = 6;
 const TIMELINE_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
+const TIMELINE_SNAP_STEPS = [0, 0.1, 0.25, 0.5, 1] as const;
 const TIMELINE_SWEEP_DEGREES = 60;
 const TIMELINE_KEYFRAMES = 3;
 const PIE_CAPTURE_STEPS_PER_FRAME = 6;
@@ -417,6 +419,7 @@ export function App() {
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineLoop, setTimelineLoop] = useState(true);
   const [timelineSpeed, setTimelineSpeed] = useState(1);
+  const [timelineSnap, setTimelineSnap] = useState(0);
   const [timelineDuration, setTimelineDuration] = useState(TIMELINE_DURATION_SECONDS);
   const [timelineDurationInput, setTimelineDurationInput] = useState(String(TIMELINE_DURATION_SECONDS));
   const [timelinePreset, setTimelinePreset] = useState<TimelinePresetValue>("orbit-cw");
@@ -532,6 +535,7 @@ export function App() {
     setTimelineTime(0);
     setTimelinePlaying(false);
     setTimelineSpeed(1);
+    setTimelineSnap(0);
     timelineUndoRef.current = [];
     timelineRedoRef.current = [];
     keyDragSnapshotRef.current = null;
@@ -1810,7 +1814,10 @@ export function App() {
     const timeline = timelineRef.current;
     if (!timeline) return null;
     const limit = Math.max(0, timeline.duration);
-    const target = Math.round(Math.max(0, Math.min(limit, rawTarget)) * 50) / 50;
+    const clamped = Math.max(0, Math.min(limit, rawTarget));
+    const target = timelineSnap > 0
+      ? snapCameraTimelineTime(clamped, timelineSnap, { min: 0, max: limit })
+      : Math.round(clamped * 50) / 50;
     if (Math.abs(target - fromTime) < 0.005) return fromTime;
     let frames;
     try {
@@ -3107,6 +3114,24 @@ export function App() {
             >
               {TIMELINE_SPEEDS.map((rate) => (
                 <option key={rate} value={String(rate)}>{rate}x</option>
+              ))}
+            </select>
+            <label className="mono" htmlFor="timeline-snap">SNAP</label>
+            <select
+              id="timeline-snap"
+              className="select"
+              data-testid="timeline-snap"
+              value={String(timelineSnap)}
+              disabled={!ready}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setTimelineSnap(next);
+                setTimelineNote(next > 0 ? `SNAP ${next}s` : "SNAP OFF");
+              }}
+              aria-label="Camera keyframe snap step"
+            >
+              {TIMELINE_SNAP_STEPS.map((step) => (
+                <option key={step} value={String(step)}>{step > 0 ? `${step}s` : "OFF"}</option>
               ))}
             </select>
             <span className="tool-readout" data-testid="timeline-time">{timelineTime.toFixed(2)}s</span>

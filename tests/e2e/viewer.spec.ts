@@ -3296,6 +3296,56 @@ test("drags and nudges camera keyframes on the editable timeline track", async (
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
 
+test("snaps dragged camera keyframes to the selected timeline grid", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const track = page.getByTestId("timeline-track");
+  const snap = page.getByTestId("timeline-snap");
+  const middleKey = page.getByTestId("timeline-key-1");
+  await expect(snap).toHaveValue("0");
+  await expect(snap.locator("option")).toHaveText(["OFF", "0.1s", "0.25s", "0.5s", "1s"]);
+  await track.scrollIntoViewIfNeeded();
+
+  const dragMiddleTo = async (ratio: number) => {
+    const trackBox = await track.boundingBox();
+    const keyBox = await middleKey.boundingBox();
+    if (!trackBox || !keyBox) throw new Error("timeline track or key is not visible");
+    const y = keyBox.y + keyBox.height / 2;
+    await page.mouse.move(keyBox.x + keyBox.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(trackBox.x + trackBox.width * ratio, y, { steps: 10 });
+    await page.mouse.up();
+  };
+
+  await snap.selectOption("1");
+  await expect(snap).toHaveValue("1");
+  await expect(page.getByTestId("timeline-note")).toHaveText("SNAP 1s");
+  await dragMiddleTo(0.7);
+  await expect(middleKey).toHaveAttribute("data-time", "4.00");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.00s");
+  await expect(page.getByTestId("timeline-new-time")).toHaveValue("4.00");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY DRAGGED → 4.00s");
+
+  await snap.selectOption("0.5");
+  await expect(page.getByTestId("timeline-note")).toHaveText("SNAP 0.5s");
+  await dragMiddleTo(0.72);
+  await expect(middleKey).toHaveAttribute("data-time", "4.50");
+  await expect(page.getByTestId("timeline-note")).toHaveText("KEY DRAGGED → 4.50s");
+
+  await snap.selectOption("0");
+  await expect(page.getByTestId("timeline-note")).toHaveText("SNAP OFF");
+  await dragMiddleTo(0.7);
+  await expect(middleKey).toHaveAttribute("data-time", "4.20");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
+
 test("batch selects, eases and removes camera keyframes", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
