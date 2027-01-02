@@ -19,7 +19,7 @@ export const MAP_CHANNELS = { albedo: 3, normal: 3, orm: 3, roughness: 1, metall
 export const RUNTIME_MAPS_PER_MATERIAL = 3;
 export const PBR_BUDGET_PROFILES = {
   mobile: { maxResolution: 128, maxMaterials: 8, maxFileBytes: 2_500_000, maxGpuBytes: 6_000_000 },
-  desktop: { maxResolution: 256, maxMaterials: 16, maxFileBytes: 6_000_000, maxGpuBytes: 16_000_000 },
+  desktop: { maxResolution: 256, maxMaterials: 20, maxFileBytes: 6_000_000, maxGpuBytes: 16_000_000 },
   cinematic: { maxResolution: 512, maxMaterials: 32, maxFileBytes: 16_000_000, maxGpuBytes: 64_000_000 },
 };
 export { MATERIAL_IDS, MATERIAL_SPECS };
