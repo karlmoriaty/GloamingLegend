@@ -1,8 +1,9 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
-// Measures sustained 1080p frame rate of the interactive Christmas demo on the host GPU (hardware ANGLE/D3D11).
+// Measures sustained 1080p frame rate of the interactive Christmas demo on the host GPU (hardware ANGLE/D3D11),
+// optionally with a render backend override and a selected Cinematic FX preset.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 import { startPreview } from "./lib/preview.mjs";
@@ -15,10 +16,31 @@ const argValue = (flag, fallback) => {
 const previewPort = Number(argValue("--port", "4173"));
 const durationMs = Number(argValue("--duration", "5000"));
 const warmupMs = Number(argValue("--warmup", "3000"));
-if (!Number.isInteger(previewPort) || previewPort <= 0 || !Number.isFinite(durationMs) || durationMs < 500 || !Number.isFinite(warmupMs) || warmupMs < 0) {
-  console.error("Perf 1080p failed: --port must be a positive integer and --duration/--warmup must be non-negative milliseconds.");
+const backendArg = argValue("--backend", "auto");
+const fxArg = argValue("--fx", "off");
+const reportArg = argValue("--report", null);
+if (
+  !Number.isInteger(previewPort) ||
+  previewPort <= 0 ||
+  !Number.isFinite(durationMs) ||
+  durationMs < 500 ||
+  !Number.isFinite(warmupMs) ||
+  warmupMs < 0 ||
+  !["auto", "webgpu", "webgl2"].includes(backendArg) ||
+  !/^[a-z0-9-]+$/.test(fxArg)
+) {
+  console.error(
+    "Perf 1080p failed: --port must be a positive integer, --duration/--warmup must be non-negative milliseconds, " +
+      "--backend must be auto|webgpu|webgl2, and --fx must be a Cinematic FX preset id (or off).",
+  );
   process.exit(1);
 }
+const reportRelative =
+  reportArg ??
+  (backendArg === "auto" && fxArg === "off"
+    ? "artifacts/m15/perf-1080p.json"
+    : `artifacts/m15/perf-1080p-${backendArg}-${fxArg}.json`);
+const reportPath = resolve(root, reportRelative);
 
 let preview;
 let browser;
@@ -36,8 +58,63 @@ try {
   });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
 
-  await page.goto(`${preview.url}/?demo=christmas`, { waitUntil: "domcontentloaded" });
+  const targetUrl = `${preview.url}/?demo=christmas${backendArg === "auto" ? "" : `&backend=${backendArg}`}`;
+  await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__gloamingXmas?.status === "running", null, { timeout: 60_000 });
+  await page.waitForFunction(
+    () => document.querySelector("[data-testid='fx-preset']")?.disabled === false,
+    null,
+    { timeout: 30_000 },
+  );
+  const availableFx = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-testid='fx-preset'] option")]
+      .map((option) => option.value)
+      .filter((value) => value !== "off" && value !== "custom"),
+  );
+  if (fxArg !== "off" && !availableFx.includes(fxArg)) {
+    throw new Error(`Unknown --fx '${fxArg}'. Available presets: ${availableFx.join(", ")}`);
+  }
+
+  const expectedStatus = fxArg === "off" ? "FX OFF" : `FX ${fxArg.toUpperCase()}`;
+  await page.getByTestId("fx-preset").selectOption(fxArg);
+  await page.waitForFunction(
+    (text) => document.querySelector("[data-testid='fx-status']")?.textContent === text,
+    expectedStatus,
+    { timeout: 30_000 },
+  );
+
+  const baseDetails = await page.evaluate(() => {
+    const canvas = document.querySelector("[data-testid='scene-canvas']");
+    const exp = window.__gloamingExperience;
+    const gl = document.createElement("canvas").getContext("webgl2") ?? document.createElement("canvas").getContext("webgl");
+    const debug = gl?.getExtension("WEBGL_debug_renderer_info");
+    const renderer = gl && debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : gl ? String(gl.getParameter(gl.RENDERER)) : "unavailable";
+    const ratio = window.innerWidth / Math.max(1, window.innerHeight);
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
+      canvasAspect: Math.round(ratio * 1000) / 1000,
+      backend: canvas?.getAttribute("data-backend") ?? null,
+      fallbackReason: canvas?.getAttribute("data-fallback-reason") ?? "",
+      webgpuBackendActive: exp?.renderer?.backend?.isWebGPUBackend === true,
+      postBackendLabel: document.querySelector("[data-testid='fx-post-backend']")?.textContent ?? "",
+      fxStatus: document.querySelector("[data-testid='fx-status']")?.textContent ?? "",
+      postSettingsActive: Boolean(exp?.getPostSettings()),
+      renderer,
+    };
+  });
+  if (backendArg !== "auto" && baseDetails.backend !== backendArg) {
+    throw new Error(`Requested backend '${backendArg}' but viewer resolved '${baseDetails.backend}'.`);
+  }
+  if (backendArg === "webgpu" && !baseDetails.webgpuBackendActive) {
+    throw new Error(`Requested WebGPU but renderer fell back: ${JSON.stringify(baseDetails)}`);
+  }
+  if (baseDetails.fxStatus !== expectedStatus) {
+    throw new Error(`Expected FX status '${expectedStatus}', got '${baseDetails.fxStatus}'.`);
+  }
+  if (baseDetails.postSettingsActive !== (fxArg !== "off")) {
+    throw new Error(`Unexpected post settings state for fx=${fxArg}: ${JSON.stringify(baseDetails)}`);
+  }
+  const software = /swiftshader|llvmpipe|basic render/i.test(baseDetails.renderer);
   await delay(warmupMs);
 
   const sample = await page.evaluate((sampleMs) => new Promise((resolveSample) => {
@@ -69,49 +146,38 @@ try {
     requestAnimationFrame(frame);
   }), durationMs);
 
-  const details = await page.evaluate(() => {
-    const canvas = document.querySelector("[data-testid='scene-canvas']");
-    const gl = document.createElement("canvas").getContext("webgl2") ?? document.createElement("canvas").getContext("webgl");
-    const debug = gl?.getExtension("WEBGL_debug_renderer_info");
-    const renderer = gl && debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : gl ? String(gl.getParameter(gl.RENDERER)) : "unavailable";
+  const runtimeStats = await page.evaluate(() => {
     const text = (id) => document.querySelector(`[data-testid='${id}']`)?.textContent ?? "";
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const ratio = window.innerWidth / Math.max(1, window.innerHeight);
     return {
-      viewport: { width, height, devicePixelRatio: window.devicePixelRatio },
-      canvasAspect: Math.round(ratio * 1000) / 1000,
-      backend: canvas?.getAttribute("data-backend") ?? null,
-      renderer,
-      runtimeStats: {
-        fps: Number(text("stat-fps")),
-        frameTimeMs: Number(text("stat-frame").replace(" ms", "")),
-        drawCalls: Number(text("stat-draw-calls")),
-        triangles: Number(text("stat-triangles").replaceAll(",", "")),
-      },
+      fps: Number(text("stat-fps")),
+      frameTimeMs: Number(text("stat-frame").replace(" ms", "")),
+      drawCalls: Number(text("stat-draw-calls")),
+      triangles: Number(text("stat-triangles").replaceAll(",", "")),
     };
   });
 
-  const software = /swiftshader|llvmpipe|basic render/i.test(details.renderer);
+  const pass60Fps = !software && sample.fps >= 60 && consoleErrors.length === 0;
   const report = {
     generatedBy: "tools/perf-1080p.mjs",
     capturedAt: new Date().toISOString(),
-    target: { url: `${preview.url}/?demo=christmas`, width: 1920, height: 1080, durationMs, warmupMs },
+    target: { url: targetUrl, width: 1920, height: 1080, durationMs, warmupMs, backend: backendArg, fx: fxArg },
     hardwareAccelerated: !software,
-    ...details,
+    ...baseDetails,
+    runtimeStats,
     sample,
     consoleErrors,
-    pass60Fps: !software && sample.fps >= 60 && consoleErrors.length === 0,
+    pass60Fps,
   };
-  mkdirSync(resolve(root, "artifacts/m15"), { recursive: true });
-  writeFileSync(resolve(root, "artifacts/m15/perf-1080p.json"), `${JSON.stringify(report, null, 2)}\n`);
+  mkdirSync(dirname(reportPath), { recursive: true });
+  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   console.log(
-    `Perf 1080p ${report.pass60Fps ? "passed" : "below target"}: ${sample.fps} fps ` +
+    `Perf 1080p ${pass60Fps ? "passed" : "below target"}: ${sample.fps} fps ` +
       `(p50 ${sample.p50Ms}ms, p95 ${sample.p95Ms}ms, ${sample.frames} frames) ` +
-      `on ${details.renderer} via ${details.backend ?? "unknown"} at ${details.viewport.width}x${details.viewport.height}` +
+      `on ${baseDetails.renderer} via ${baseDetails.backend ?? "unknown"} at ` +
+      `${baseDetails.viewport.width}x${baseDetails.viewport.height} fx=${fxArg}` +
       `${software ? " [software renderer]" : ""}.`,
   );
-  if (!report.pass60Fps) exitCode = 1;
+  if (!pass60Fps) exitCode = 1;
 } catch (error) {
   console.error(`Perf 1080p failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
   exitCode = 1;
