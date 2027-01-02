@@ -197,18 +197,19 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
           isDirectionalLight?: boolean;
           isSpotLight?: boolean;
           castShadow?: boolean;
-          shadow?: { mapSize: { x: number; y: number } };
+          shadow?: { mapSize: { x: number; y: number }; radius?: number };
         }) => void): void };
       };
     };
     const instance = host.__gloamingExperience;
-    const casters: Array<{ castShadow: boolean; width: number; height: number }> = [];
+    const casters: Array<{ castShadow: boolean; width: number; height: number; radius: number }> = [];
     instance?.scene.traverse((object) => {
       if (object.isDirectionalLight || object.isSpotLight) {
         casters.push({
           castShadow: Boolean(object.castShadow),
           width: object.shadow?.mapSize.x ?? 0,
           height: object.shadow?.mapSize.y ?? 0,
+          radius: object.shadow?.radius ?? -1,
         });
       }
     });
@@ -225,19 +226,19 @@ test("renders the deterministic interior GLB through WebGL2", async ({ page }) =
   await expect.poll(readShadowTier).toMatchObject({ enabled: false });
   const lowShadows = await readShadowTier();
   expect(lowShadows.casters.length).toBeGreaterThan(0);
-  expect(lowShadows.casters.every((caster) => !caster.castShadow)).toBe(true);
+  expect(lowShadows.casters.every((caster) => !caster.castShadow && caster.radius === 0)).toBe(true);
 
   await page.getByTestId("quality-medium").click();
   await expect(page.getByTestId("quality-medium")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(readShadowTier).toMatchObject({ enabled: true, type: 1 });
   const mediumShadows = await readShadowTier();
-  expect(mediumShadows.casters.every((caster) => caster.castShadow && caster.width === 1024 && caster.height === 1024)).toBe(true);
+  expect(mediumShadows.casters.every((caster) => caster.castShadow && caster.width === 1024 && caster.height === 1024 && caster.radius === 1)).toBe(true);
 
   await page.getByTestId("quality-high").click();
   await expect(page.getByTestId("quality-high")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(readShadowTier).toMatchObject({ enabled: true, type: 2 });
   const highShadows = await readShadowTier();
-  expect(highShadows.casters.every((caster) => caster.castShadow && caster.width === 2048 && caster.height === 2048)).toBe(true);
+  expect(highShadows.casters.every((caster) => caster.castShadow && caster.width === 2048 && caster.height === 2048 && caster.radius === 6)).toBe(true);
   await page.waitForFunction(() => Number(document.querySelector("[data-testid='stat-fps']")?.textContent) > 0);
   await page.waitForFunction(() => Number(document.querySelector("[data-testid='scene-canvas']")?.getAttribute("data-first-frame-ms")) > 0);
   const measurements = await page.evaluate(() => {

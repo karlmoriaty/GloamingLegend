@@ -29,6 +29,7 @@ describe("qualitySettings", () => {
       shadows: true,
       shadowMapSize: 2048,
       shadowType: THREE.PCFSoftShadowMap,
+      shadowRadius: 6,
     });
     expect(qualitySettings("medium")).toEqual({
       maxDpr: 1.5,
@@ -36,6 +37,7 @@ describe("qualitySettings", () => {
       shadows: true,
       shadowMapSize: 1024,
       shadowType: THREE.PCFShadowMap,
+      shadowRadius: 1,
     });
     expect(qualitySettings("low")).toEqual({
       maxDpr: 1,
@@ -43,6 +45,7 @@ describe("qualitySettings", () => {
       shadows: false,
       shadowMapSize: 512,
       shadowType: THREE.BasicShadowMap,
+      shadowRadius: 0,
     });
   });
 
@@ -60,22 +63,36 @@ describe("qualitySettings", () => {
     expect(point.castShadow).toBe(false);
     expect(sun.shadow.mapSize.toArray()).toEqual([2048, 2048]);
     expect(spot.shadow.mapSize.toArray()).toEqual([2048, 2048]);
+    expect(sun.shadow.radius).toBe(6);
+    expect(spot.shadow.radius).toBe(6);
+    expect(point.shadow.radius).toBe(0);
     expect(mesh.castShadow).toBe(true);
     expect(mesh.receiveShadow).toBe(true);
 
     applyShadows(root, qualitySettings("medium"));
     expect(sun.shadow.mapSize.toArray()).toEqual([1024, 1024]);
     expect(spot.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+    expect(sun.shadow.radius).toBe(1);
     expect(sun.castShadow).toBe(true);
 
     applyShadows(root, qualitySettings("low"));
     expect(sun.castShadow).toBe(false);
     expect(spot.castShadow).toBe(false);
+    expect(sun.shadow.radius).toBe(0);
+    expect(spot.shadow.radius).toBe(0);
     expect(mesh.castShadow).toBe(false);
     expect(mesh.receiveShadow).toBe(false);
 
     mesh.geometry.dispose();
     (mesh.material as THREE.Material).dispose();
+  });
+
+  it("installs the PCSS shadow shader chunk", () => {
+    const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+    expect(chunk).toContain("Gloaming PCSS");
+    expect(chunk).toContain("blockerCount");
+    expect(chunk).toContain("filterRadius");
+    expect(chunk).toContain("shadowRadius > 0.001");
   });
 
   it("rejects unknown quality tiers with GLR1005", () => {
@@ -311,6 +328,7 @@ const backendSettings: ResolvedQualitySettings = {
   shadows: false,
   shadowMapSize: 512,
   shadowType: THREE.BasicShadowMap,
+  shadowRadius: 0,
 };
 
 function fakeRenderer(kind: string): ExperienceRenderer {
