@@ -89,6 +89,57 @@ describe("clean-room cinematic post settings", () => {
       steps: 48,
     });
 
+    const sky = readPostSettings({
+      sky: {
+        intensity: 1.3,
+        coverage: 0.4,
+        density: 0.7,
+        speed: 0.5,
+        steps: 18.6,
+        sunDirection: [0, 2, 0],
+        zenithColor: [0.1, 0.2, 3],
+        horizonColor: [2, 0.5, -1],
+        sunColor: [3, 1, 0.5],
+        cloudColor: [1, 2, 0],
+      },
+    });
+    expect(sky?.sky).toEqual({
+      enabled: true,
+      intensity: 1.3,
+      coverage: 0.4,
+      density: 0.7,
+      speed: 0.5,
+      steps: 19,
+      sunDirection: [0, 1, 0],
+      zenithColor: [0.1, 0.2, 2],
+      horizonColor: [2, 0.5, 0],
+      sunColor: [2, 1, 0.5],
+      cloudColor: [1, 2, 0],
+    });
+    const skyDefaults = readPostSettings({ sky: {} })?.sky;
+    expect(skyDefaults).toMatchObject({
+      enabled: true,
+      intensity: 1,
+      coverage: 0.48,
+      density: 0.55,
+      speed: 0.15,
+      steps: 10,
+      zenithColor: [0.14, 0.3, 0.65],
+      horizonColor: [0.86, 0.6, 0.42],
+      sunColor: [1, 0.78, 0.5],
+      cloudColor: [1, 0.97, 0.92],
+    });
+    expect(Math.hypot(...(skyDefaults?.sunDirection ?? [0, 0, 0]))).toBeCloseTo(1, 5);
+    expect(readPostSettings({ sky: { intensity: 0 } })?.sky).toBeUndefined();
+    expect(readPostSettings({ sky: { enabled: false, intensity: 1 } })?.sky).toBeUndefined();
+    expect(readPostSettings({ sky: { intensity: 9, coverage: 5, density: -1, speed: 9, steps: 100 } })?.sky).toMatchObject({
+      intensity: 2,
+      coverage: 1,
+      density: 0,
+      speed: 2,
+      steps: 24,
+    });
+
     const anamorphic = readPostSettings({
       anamorphic: { enabled: true, strength: 1.2, threshold: 0.9, tint: [0.2, 0.4, 2], stretch: 0.5 },
     });
@@ -279,6 +330,19 @@ describe("clean-room cinematic post settings", () => {
       matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 },
       lut: { preset: "cross-process" as const, intensity: 0.8 },
       motionBlur: { enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025, depthParallax: 0.6 },
+      sky: {
+        enabled: true,
+        intensity: 0.85,
+        coverage: 0.4,
+        density: 0.6,
+        speed: 0.2,
+        steps: 10,
+        sunDirection: [0, 1, 0] as [number, number, number],
+        zenithColor: [0.1, 0.2, 0.3] as [number, number, number],
+        horizonColor: [0.4, 0.5, 0.6] as [number, number, number],
+        sunColor: [1, 0.8, 0.5] as [number, number, number],
+        cloudColor: [1, 1, 1] as [number, number, number],
+      },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -296,6 +360,8 @@ describe("clean-room cinematic post settings", () => {
     expect(high.matte).toEqual({ enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 });
     expect(high.lut).toEqual({ preset: "cross-process", intensity: 0.8 });
     expect(high.motionBlur).toEqual({ enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025, depthParallax: 0.6 });
+    expect(high.sky?.intensity).toBe(0.85);
+    expect(high.sky?.steps).toBe(10);
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -331,6 +397,11 @@ describe("clean-room cinematic post settings", () => {
     medium.motionBlur!.depthParallax = 0;
     expect(post.motionBlur.samples).toBe(8);
     expect(post.motionBlur.depthParallax).toBe(0.6);
+    expect(medium.sky?.coverage).toBe(0.4);
+    medium.sky!.zenithColor[0] = 0.9;
+    medium.sky!.sunDirection[0] = 0.9;
+    expect(post.sky.zenithColor[0]).toBe(0.1);
+    expect(post.sky.sunDirection[0]).toBe(0);
 
     const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
     const customPost = { ...post, lut: { custom: { size: 2, title: "Swap", values: swapValues }, intensity: 1 } };
@@ -366,7 +437,7 @@ describe("clean-room cinematic post settings", () => {
     expect(GRADE_PRESET_PARAMS["teal-orange"].highlightTint[0]).toBeGreaterThan(0);
     expect(GRADE_PRESET_PARAMS["teal-orange"].shadowTint[2]).toBeGreaterThan(0);
 
-    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur"]);
+    expect(CINEMATIC_FX_PRESET_IDS).toEqual(["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur", "sky"]);
     expect(Object.keys(CINEMATIC_FX_PRESETS).sort()).toEqual([...CINEMATIC_FX_PRESET_IDS].sort());
     for (const id of CINEMATIC_FX_PRESET_IDS) {
       const normalized = postSettingsForFxPreset(id);
@@ -442,6 +513,24 @@ describe("clean-room cinematic post settings", () => {
     expect(motionPreset?.lut).toBeUndefined();
     motionPreset!.motionBlur!.samples = 2;
     expect(postSettingsForFxPreset("motion-blur")?.motionBlur?.samples).toBe(12);
+    const skyPreset = postSettingsForFxPreset("sky");
+    expect(skyPreset?.sky).toMatchObject({
+      enabled: true,
+      intensity: 1.05,
+      coverage: 0.52,
+      density: 0.6,
+      speed: 0.14,
+      steps: 12,
+      zenithColor: [0.14, 0.3, 0.65],
+      horizonColor: [0.86, 0.6, 0.42],
+      sunColor: [1, 0.78, 0.5],
+      cloudColor: [1, 0.97, 0.92],
+    });
+    expect(skyPreset?.grade).toEqual({ preset: "warm", intensity: 0.6 });
+    skyPreset!.sky!.coverage = 0;
+    skyPreset!.sky!.zenithColor[0] = 0;
+    expect(postSettingsForFxPreset("sky")?.sky?.coverage).toBe(0.52);
+    expect(postSettingsForFxPreset("sky")?.sky?.zenithColor[0]).toBe(0.14);
     expect(postSettingsForFxPreset("off")).toBeNull();
     expect(postSettingsForFxPreset("does-not-exist")).toBeNull();
   });
@@ -467,6 +556,19 @@ describe("clean-room cinematic post settings", () => {
             matte: { enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 },
             lut: { preset: "moonlight", intensity: 0.7 },
             motionBlur: { enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02, depthParallax: 0.4 },
+            sky: {
+              enabled: true,
+              intensity: 0.9,
+              coverage: 0.5,
+              density: 0.55,
+              speed: 0.15,
+              steps: 10,
+              sunDirection: [0, 1, 0],
+              zenithColor: [0.14, 0.3, 0.65],
+              horizonColor: [0.86, 0.6, 0.42],
+              sunColor: [1, 0.78, 0.5],
+              cloudColor: [1, 0.97, 0.92],
+            },
           },
         },
       },
@@ -487,6 +589,7 @@ describe("clean-room cinematic post settings", () => {
     expect(environment.post?.matte).toEqual({ enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 });
     expect(environment.post?.lut).toEqual({ preset: "moonlight", intensity: 0.7 });
     expect(environment.post?.motionBlur).toEqual({ enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02, depthParallax: 0.4 });
+    expect(environment.post?.sky).toMatchObject({ enabled: true, intensity: 0.9, coverage: 0.5, steps: 10 });
   });
 
   it("bakes deterministic 17^3 clean-room color LUT atlases", () => {
