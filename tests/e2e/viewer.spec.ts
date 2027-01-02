@@ -3152,11 +3152,11 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   await page.getByTestId("fx-preset").selectOption("motion-blur");
   await expect(page.getByTestId("fx-status")).toHaveText("FX MOTION-BLUR");
   const motion = await readPost() as {
-    motionBlur?: { enabled?: boolean; strength?: number; samples?: number; maxBlur?: number };
+    motionBlur?: { enabled?: boolean; strength?: number; samples?: number; maxBlur?: number; depthParallax?: number };
     grade?: { preset?: string; intensity?: number };
     lut?: unknown;
   } | null;
-  expect(motion?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 });
+  expect(motion?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035, depthParallax: 0.65 });
   expect(motion?.grade).toEqual({ preset: "warm", intensity: 0.7 });
   expect(motion?.lut).toBeUndefined();
   await page.waitForTimeout(450);
