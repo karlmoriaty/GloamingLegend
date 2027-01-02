@@ -25,6 +25,7 @@
     "test:e2e:workbench": "playwright test -c playwright.workbench.config.ts",
     "test:mcp": "node --test tests/mcp/mcp-server.test.mjs",
     "test:webgl": "node tools/webgl-smoke.mjs",
+    "test:webgpu": "node tools/webgpu-post-smoke.mjs",
     "perf:1080p": "node tools/perf-1080p.mjs",
     "perf:physics": "node tools/physics-bench.mjs",
     "package:release": "node tools/package-release.mjs",
