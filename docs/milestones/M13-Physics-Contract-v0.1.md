@@ -98,6 +98,10 @@
 - 约束图形化表单追加：`DetailsPanel` 启用物理后以结构化卡片表单替代 JSON 文本编辑（`world-physics-joint-add-*` 按 distance/point/hinge/slider/sixdof 添加，`world-physics-joint-{index}-*` 编辑 ID、节点树下拉刚体 A/B、锚点、轴、min/max、限位弹簧、6DOF 两端参考轴与线性/角限位 fixed/free/limited 模式，`world-physics-joint-{index}-delete` 删除，`world-physics-joints-apply` 应用，`world-physics-joints-reset` 重置），协议与 `setPhysicsJoints` 不变；应用前本地检查非有限数字，语义错误仍由宿主回滚，未应用草稿在快照刷新时保留，记录于 ADR-052 决策 18。
 - 显式碰撞形状编辑追加：`selection.physicsBody` 扩展可选 `shape`（`box|sphere|plane|convex|trimesh`）与 `params`/`points`/`vertices`/`indices`；`setPhysicsBody` 新增可选 `shape`（`null` 清除显式形状与载荷；字符串切换形状并清空旧载荷后按字段写入 `params`/`points`/`vertices`/`indices`，数组类型错误 `GLW1004`），省略 `shape` 的标量编辑保留既有显式载荷；形状语义（box 3 正半长、sphere 1 正半径、plane 空参数 + static + 非 trigger、convex 4..256 有限点、trimesh 顶点 ≥3 + 索引正整数倍 3/范围内/每三角形互异 + 仅 static、载荷与形状不匹配）由场景校验回滚报 `GLW2001`；C# `WorkbenchPhysicsBodyDto`/`WorkbenchBridge`/`WorkbenchCommandFactory` 与 `DemoHost` 同语义镜像；`DetailsPanel` 在启用物理体后提供碰撞形状下拉与载荷输入（`physics-body-shape`、`physics-body-shape-params`/`points`/`vertices`/`indices`、`physics-body-shape-apply`、`physics-body-shape-error`），支持应用、清空与错误提示，记录于 ADR-052 决策 19。
 
+### 5.4 物理吞吐基准（M13-D 追加）
+
+- `tools/physics-bench.mjs` / `npm run perf:physics`：以 `createPhysicsSession` 驱动 `christmas-28`（Merry Christmas 28 刚体）与 `stress-<N>`（N 个动态盒/球 + 静态地面，`--bodies` 默认 300，上限 1024），参数 `--steps`（默认 300）、`--warmup`（30）、`--repeats`（3）、`--budget-ms`（16.67）、`--output`（默认 `artifacts/physics/bench.json`）；报告含 `schemaVersion`/`engine`/`config`/`scenarios[].runs[]`（msPerStep/stepsPerSecond/realtimeRatio/p50Ms/p95Ms/p99Ms/maxMs/contactEvents/triggerEvents）与 `summary`，中位 ms/步超过预算时退出码 1。单线程 `JobSystemSingleThreaded` 维持确定性，吞吐评估用于判断未来 pthreads 多线程构建是否需要。
+
 ## 6. 明确不做（本轮 / 本切片）
 
 - 关节/约束、角色控制器、触发器事件、sleeping 事件回调。
