@@ -2103,6 +2103,57 @@ test("adds and removes physics constraints through createExperience physics", as
   expect(controls!.removedSlider).toBe(true);
   expect(controls!.removedSixDof).toBe(true);
 });
+test("captures embedded frames through host command", async ({ page }) => {
+  await page.route("**/embed-capture-host.html", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: '<!doctype html><html><body style="margin:0"><iframe id="viewer" src="/?backend=webgl2&embed=1" style="width:1280px;height:720px;border:0"></iframe></body></html>',
+    });
+  });
+  await page.goto("/embed-capture-host.html");
+  const frame = page.frameLocator("#viewer");
+  await expect(frame.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+
+  const capture = await page.evaluate(() => new Promise<Record<string, unknown>>((resolve) => {
+    const target = document.querySelector("#viewer") as HTMLIFrameElement;
+    const requestId = 77;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.source !== "gloaming-viewer" || data.type !== "capture-frame" || data.requestId !== requestId) return;
+      window.removeEventListener("message", onMessage);
+      resolve({
+        dataUrlPrefix: typeof data.dataUrl === "string" ? data.dataUrl.slice(0, 22) : null,
+        width: data.width,
+        height: data.height,
+        error: data.error ?? null,
+      });
+    };
+    window.addEventListener("message", onMessage);
+    target.contentWindow?.postMessage(
+      { source: "gloaming-workbench", command: "capture-frame", requestId, width: 640, height: 360 },
+      "*",
+    );
+  }));
+  expect(capture).toEqual({ dataUrlPrefix: "data:image/png;base64,", width: 640, height: 360, error: null });
+
+  const invalid = await page.evaluate(() => new Promise<Record<string, unknown>>((resolve) => {
+    const target = document.querySelector("#viewer") as HTMLIFrameElement;
+    const requestId = 78;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.source !== "gloaming-viewer" || data.type !== "capture-frame" || data.requestId !== requestId) return;
+      window.removeEventListener("message", onMessage);
+      resolve({ error: typeof data.error === "string" ? data.error : null });
+    };
+    window.addEventListener("message", onMessage);
+    target.contentWindow?.postMessage(
+      { source: "gloaming-workbench", command: "capture-frame", requestId, width: 0, height: 360 },
+      "*",
+    );
+  }));
+  expect(String(invalid.error)).toContain("捕获尺寸无效");
+});
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {

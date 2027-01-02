@@ -843,6 +843,41 @@ export function App() {
         (window as GloamingWindow).__gloamingViewport?.loadState(data.state);
         return;
       }
+      if (command === "capture-frame") {
+        const requestId = typeof data.requestId === "number" ? data.requestId : null;
+        if (requestId === null) return;
+        const instance = experience.current;
+        if (!instance) {
+          postToHost({ type: "capture-frame", requestId, error: "视口尚未就绪" });
+          return;
+        }
+        let size: { width: number; height: number } | undefined;
+        if (data.width !== undefined || data.height !== undefined) {
+          const width = data.width;
+          const height = data.height;
+          if (
+            typeof width !== "number" || !Number.isInteger(width) || width < 16 || width > 4096 ||
+            typeof height !== "number" || !Number.isInteger(height) || height < 16 || height > 4096
+          ) {
+            postToHost({ type: "capture-frame", requestId, error: "捕获尺寸无效（16..4096 整数）" });
+            return;
+          }
+          size = { width, height };
+        }
+        const dataUrl = instance.captureFrame(size);
+        if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
+          postToHost({ type: "capture-frame", requestId, error: "帧捕获失败" });
+          return;
+        }
+        postToHost({
+          type: "capture-frame",
+          requestId,
+          dataUrl,
+          width: size?.width ?? instance.renderer.domElement.width,
+          height: size?.height ?? instance.renderer.domElement.height,
+        });
+        return;
+      }
       const instance = experience.current;
       if (!instance) return;
       switch (command) {

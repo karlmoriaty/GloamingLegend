@@ -282,6 +282,7 @@
 - M15 渲染（1080p 后期特效性能预算）：`tools/perf-1080p.mjs` 新增 `--backend auto|webgpu|webgl2`、`--fx off|<预设 id>` 与 `--report <path>`，报告补充 `data-backend`、`webgpuBackendActive`、`fx-status`、`postSettingsActive` 与目标参数并校验一致性（显式 WebGPU 拒绝静默回退）；本机 Intel UHD Graphics 硬件 WebGL2 短窗口采样（`--warmup 500 --duration 1500`）14 个后期预设全部 60.2–61.2 fps（p50 16.7ms），默认长采样受宿主周期性 rAF 停顿干扰、硬件 WebGPU 设备因 `dxcompiler.dll` Error 87 不可用；同步更新 PBR 渲染计划。
 - Gate 0 固定机位视觉基线：`tools/gate0-check.mjs` 在 `?drift=1&backend=webgl2` 下冻结 `grain=0` 并固定 `Math.random` 种子以稳定 `SSAOPass` kernel，默认与 `tests/visual-baselines/m11-gate0/kyoto-v2.png`（1280×720）做差分（`--threshold` 默认 2%，`--update` 更新，缺失或超阈值计入 `failures`），本机连续复测 diff 0%；同步更新 M11 验收报告（Gate 0 条件 5 改为自动验证通过）。
 - M10 迁移（Native Draft 独立截图捕获）：`GloamingLegend.NativePreview` 新增 `NativePreviewCapture.Capture(glb, outputPath, width, height)`，在 STA 后台线程创建隐藏 GLFW/OpenGL 3.3 窗口加载 GLB 并渲染两帧后输出 PNG，返回实际尺寸、draw calls 与三角形数，不依赖 WPF `HwndHost`，供工作台双后端 Drift 同步桥接调用；NativePreview 测试 5/5（新增 320×180 隐藏窗口 PNG 用例）。
+- M10 迁移（嵌入 viewer 帧捕获命令）：interior-viewer embed 模式新增 `capture-frame` 宿主命令（`requestId` + 可选 `width`/`height`，16..4096 整数校验），同步调用 `Experience.captureFrame` 并回传 `capture-frame` 事件（PNG data URL、实际宽高；未就绪/尺寸无效/失败返回 `error`）；viewer E2E 新增 iframe 宿主用例通过（640×360 PNG 与无效尺寸报错）。
 
 ### Fixed
 
