@@ -40,6 +40,39 @@ describe("DemoHost", () => {
     expect(hello.protocolVersion).toBe(1);
     expect(hello.host).toBe("gloaming-demo-host");
     expect(hello.capabilities).toContain("scene.authoring");
+    expect(hello.capabilities).toContain("drift.check");
+  });
+
+  it("simulates the dual-backend drift check and validates its threshold", () => {
+    const host = new DemoHost();
+    const response = host.handle({ id: 3, type: "drift.check" });
+    expect(response.ok).toBe(true);
+    const result = response.result as {
+      width: number;
+      height: number;
+      meanDiffPercent: number;
+      thresholdPercent: number;
+      warning: boolean;
+      error: string | null;
+      reportPath: string;
+    };
+    expect(result).toMatchObject({
+      width: 1280,
+      height: 720,
+      meanDiffPercent: 0.42,
+      thresholdPercent: 5,
+      warning: false,
+      error: null,
+      reportPath: "demo://drift-report.json",
+    });
+
+    const warned = host.handle({ id: 4, type: "drift.check", thresholdPercent: 0.1 });
+    expect(warned.ok).toBe(true);
+    expect((warned.result as { warning: boolean }).warning).toBe(true);
+
+    const invalid = host.handle({ id: 5, type: "drift.check", thresholdPercent: 120 });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.error?.code).toBe(ErrorCodes.invalidArguments);
   });
 
   it("rejects mismatched protocol versions", () => {

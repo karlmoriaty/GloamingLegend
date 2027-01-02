@@ -9,6 +9,7 @@ import {
   type AuditEntryDto,
   type AuditListDto,
   type CameraDto,
+  type DriftCheckResultDto,
   type CameraKind,
   type GeometryDto,
   type GeometryKind,
@@ -817,7 +818,7 @@ export class DemoHost {
       const hello: HelloResult = {
         protocolVersion: WORKBENCH_PROTOCOL_VERSION,
         host: "gloaming-demo-host",
-        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot", "snapshot.center", "audit"],
+        capabilities: ["scene.authoring", "selection", "inspector", "undo-redo", "snapshot", "snapshot.center", "audit", "drift.check"],
       };
       return hello;
     }
@@ -904,6 +905,36 @@ export class DemoHost {
         throw new HostError(ErrorCodes.invalidArguments, "limit 必须是 1–500 的整数");
       }
       return { entries: clone(this.audit.slice(0, limit)) } satisfies AuditListDto;
+    }
+    if (type === "drift.check") {
+      let thresholdPercent = 5;
+      if (request.thresholdPercent !== undefined) {
+        thresholdPercent = requireNumber(request.thresholdPercent, "thresholdPercent");
+        if (thresholdPercent < 0 || thresholdPercent > 100) {
+          throw new HostError(ErrorCodes.invalidArguments, "thresholdPercent 必须是 0–100 的数字");
+        }
+      }
+      if (request.faithfulPngBase64 !== undefined) {
+        requireString(request.faithfulPngBase64, "faithfulPngBase64");
+        const width = requireInteger(request.width, "width");
+        const height = requireInteger(request.height, "height");
+        if (width < 16 || width > 4096 || height < 16 || height > 4096) {
+          throw new HostError(ErrorCodes.invalidArguments, "width/height 必须是 16–4096 的整数");
+        }
+      }
+      const meanDiffPercent = 0.42;
+      return {
+        width: 1280,
+        height: 720,
+        meanDiffPercent,
+        changedPixelRatio: 0.03125,
+        thresholdPercent,
+        warning: meanDiffPercent > thresholdPercent,
+        error: null,
+        faithfulPng: "demo://drift-faithful.png",
+        nativePng: "demo://drift-native.png",
+        reportPath: "demo://drift-report.json",
+      } satisfies DriftCheckResultDto;
     }
     throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
   }

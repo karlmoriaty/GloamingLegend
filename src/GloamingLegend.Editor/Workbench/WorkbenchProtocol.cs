@@ -16,6 +16,7 @@ public static class WorkbenchProtocol
         "snapshot",
         "snapshot.center",
         "audit",
+        "drift.check",
     ];
 }
 
@@ -234,6 +235,24 @@ public sealed record WorkbenchAuditEntryDto(
     string AfterHash);
 
 public sealed record WorkbenchAuditListDto(IReadOnlyList<WorkbenchAuditEntryDto> Entries);
+
+public sealed record WorkbenchDriftRequest(
+    byte[] FaithfulPng,
+    int Width,
+    int Height,
+    double ThresholdPercent);
+
+public sealed record WorkbenchDriftResultDto(
+    int Width,
+    int Height,
+    double MeanDiffPercent,
+    double ChangedPixelRatio,
+    double ThresholdPercent,
+    bool Warning,
+    string? Error,
+    string FaithfulPng,
+    string NativePng,
+    string ReportPath);
 
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,

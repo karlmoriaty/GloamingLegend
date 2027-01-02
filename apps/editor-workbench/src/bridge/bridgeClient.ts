@@ -44,14 +44,14 @@ export class WorkbenchClient {
     return () => this.eventListeners.delete(listener);
   }
 
-  request<T>(payload: WorkbenchRequestPayload): Promise<T> {
+  request<T>(payload: WorkbenchRequestPayload, timeoutMs = this.timeoutMs): Promise<T> {
     if (this.closed) return Promise.reject(new BridgeError("GLW0001", "The bridge client is closed."));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new BridgeError("GLW0002", `Host request '${payload.type}' timed out after ${this.timeoutMs} ms.`));
-      }, this.timeoutMs);
+        reject(new BridgeError("GLW0002", `Host request '${payload.type}' timed out after ${timeoutMs} ms.`));
+      }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       try {
         this.transport.send({ id, ...payload });

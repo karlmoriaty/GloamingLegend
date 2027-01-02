@@ -75,6 +75,15 @@ onBeforeUnmount(() => {
         <span class="meta-chip" data-testid="viewport-backend">{{ ui.backend ?? (demo ? "DEMO" : "待连接") }}</span>
         <span v-if="ui.playMode" class="meta-chip is-play" data-testid="viewport-play-state">{{ ui.playPaused ? "已暂停" : "运行中" }}</span>
         <span v-if="ui.physicsPreview" class="meta-chip is-play" data-testid="viewport-physics-preview">物理预览</span>
+        <span
+          v-if="ui.driftResult"
+          class="meta-chip"
+          :class="{ 'is-play': ui.driftResult.warning || ui.driftResult.error }"
+          :title="ui.driftResult.reportPath"
+          data-testid="viewport-drift"
+        >
+          {{ ui.driftResult.error ? "DRIFT FAILED" : `DRIFT ${ui.driftResult.meanDiffPercent.toFixed(2)}%` }}
+        </span>
       </div>
     </header>
     <div class="viewport-stage">

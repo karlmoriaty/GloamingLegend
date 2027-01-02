@@ -41,6 +41,7 @@ const commands = computed<PaletteCommand[]>(() => [
   { id: "tool-scale", title: "缩放工具", group: "工具", hint: "R", run: () => store.setGizmoMode("scale") },
   { id: "snap", title: "切换吸附", group: "工具", run: () => store.toggleSnap() },
   { id: "focus", title: "聚焦选中对象", group: "场景", hint: "F", run: () => store.focusSelection() },
+  { id: "drift-check", title: "双后端漂移检测", group: "场景", run: () => void store.runDriftCheck() },
   { id: "play", title: "运行 / 退出运行（PIE）", group: "场景", hint: "Alt+P", run: () => store.togglePlay() },
   { id: "deselect", title: "取消选择（World Settings）", group: "场景", run: () => void store.select(null) },
   { id: "place-box", title: "放置立方体", group: "放置", run: () => void store.addPrimitive("box") },

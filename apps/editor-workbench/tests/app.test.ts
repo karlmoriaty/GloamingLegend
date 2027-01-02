@@ -666,6 +666,20 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="workbench"]').classes()).not.toContain("is-viewport-max");
   });
 
+  it("runs the dual-backend drift check from the toolbar and scene menu", async () => {
+    const { store, wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="menu-scene"]').trigger("click");
+    expect(wrapper.find('[data-testid="menu-item-drift-check"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="menu-scene"]').trigger("click");
+
+    await wrapper.find('[data-testid="tool-drift-check"]').trigger("click");
+    await settle();
+    expect(store.state.ui.driftResult).toMatchObject({ width: 1280, height: 720, warning: false, error: null });
+    expect(wrapper.find('[data-testid="viewport-drift"]').text()).toContain("DRIFT 0.42%");
+    expect(wrapper.find('[data-testid="output-log"]').text()).toContain("双后端漂移");
+    expect(wrapper.find('[data-testid="tool-drift-check"]').attributes("disabled")).toBeUndefined();
+  });
+
   it("filters outliner nodes with the search box", async () => {
     const { wrapper } = await mountWorkbench();
     await wrapper.find('[data-testid="outliner-search"]').setValue("lamp");

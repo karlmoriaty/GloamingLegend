@@ -8,6 +8,7 @@ import {
   viewerCommand,
   type AuditEntryDto,
   type AuditListDto,
+  type DriftCheckResultDto,
   type GizmoMode,
   type GizmoSpace,
   type HelloResult,
@@ -18,6 +19,7 @@ import {
   type ViewerCommand,
   type ViewerStats,
   type WorkbenchCommandName,
+  type WorkbenchRequestPayload,
   type WorkbenchSnapshot,
   type WorldSettingsDto,
 } from "../bridge/protocol";
@@ -60,6 +62,8 @@ export interface WorkbenchUiState {
   snapshotsLoaded: boolean;
   auditEntries: AuditEntryDto[];
   auditLoaded: boolean;
+  driftRunning: boolean;
+  driftResult: DriftCheckResultDto | null;
 }
 
 export interface WorkbenchState {
@@ -97,6 +101,7 @@ export interface WorkbenchStore {
   togglePalette(open?: boolean): void;
   focusSelection(): void;
   captureViewerFrame(width?: number, height?: number): Promise<ViewerCaptureResult | null>;
+  runDriftCheck(thresholdPercent?: number): Promise<DriftCheckResultDto | null>;
   toggleVisibility(nodeId: string): void;
   toggleLock(nodeId: string): void;
   isHidden(nodeId: string): boolean;
@@ -152,6 +157,8 @@ function createInitialUi(): WorkbenchUiState {
     snapshotsLoaded: false,
     auditEntries: [],
     auditLoaded: false,
+    driftRunning: false,
+    driftResult: null,
   };
 }
 
@@ -521,6 +528,59 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     });
   }
 
+  async function runDriftCheck(thresholdPercent = 5): Promise<DriftCheckResultDto | null> {
+    if (state.ui.driftRunning) return null;
+    if (
+      typeof thresholdPercent !== "number" ||
+      !Number.isFinite(thresholdPercent) ||
+      thresholdPercent < 0 ||
+      thresholdPercent > 100
+    ) {
+      log("warn", "漂移阈值必须是 0–100 的数字");
+      return null;
+    }
+    state.ui.driftRunning = true;
+    try {
+      let payload: WorkbenchRequestPayload;
+      if (state.ui.demo) {
+        payload = { type: "drift.check", thresholdPercent };
+      } else {
+        const frame = await captureViewerFrame();
+        if (!frame) {
+          state.ui.banner = "双后端漂移检测失败 · 无法捕获保真视口帧";
+          return null;
+        }
+        payload = {
+          type: "drift.check",
+          faithfulPngBase64: frame.dataUrl.slice("data:image/png;base64,".length),
+          width: frame.width,
+          height: frame.height,
+          thresholdPercent,
+        };
+      }
+      const result = await client.request<DriftCheckResultDto>(payload, 60000);
+      state.ui.driftResult = result;
+      if (result.error) {
+        log("error", `双后端漂移检测失败：${result.error}`);
+        state.ui.banner = `双后端漂移检测失败 · ${result.error}`;
+        return result;
+      }
+      if (result.warning) {
+        state.ui.banner = `双后端漂移告警 · ${result.meanDiffPercent.toFixed(3)}% > ${result.thresholdPercent}%`;
+      }
+      log(
+        result.warning ? "warn" : "info",
+        `双后端漂移 ${result.meanDiffPercent.toFixed(3)}%（${result.width}×${result.height}）· 阈值 ${result.thresholdPercent}%${result.warning ? " · 告警" : ""} · 报告 ${result.reportPath}`,
+      );
+      return result;
+    } catch (error) {
+      handleError(error, "双后端漂移检测失败");
+      return null;
+    } finally {
+      state.ui.driftRunning = false;
+    }
+  }
+
   function toggleVisibility(nodeId: string): void {
     const hidden = state.ui.hiddenNodeIds.includes(nodeId);
     if (hidden) {
@@ -779,6 +839,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     togglePalette,
     focusSelection,
     captureViewerFrame,
+    runDriftCheck,
     toggleVisibility,
     toggleLock,
     isHidden,
