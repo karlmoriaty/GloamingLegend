@@ -3173,6 +3173,49 @@ test("applies clean-room cinematic post effects through WebGL2", async ({ page }
   await page.getByTestId("timeline-stop").click();
   await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
 
+  // Sky preset replaces far background pixels with a raymarched scattering gradient and cloud slab.
+  await page.getByTestId("fx-preset").selectOption("sky");
+  await expect(page.getByTestId("fx-status")).toHaveText("FX SKY");
+  const sky = await readPost() as {
+    sky?: {
+      enabled?: boolean;
+      intensity?: number;
+      coverage?: number;
+      density?: number;
+      speed?: number;
+      steps?: number;
+      sunDirection?: number[];
+      zenithColor?: number[];
+      horizonColor?: number[];
+      sunColor?: number[];
+      cloudColor?: number[];
+    };
+    grade?: { preset?: string; intensity?: number };
+    motionBlur?: unknown;
+  } | null;
+  expect(sky?.sky).toMatchObject({
+    enabled: true,
+    intensity: 1.05,
+    coverage: 0.52,
+    density: 0.6,
+    speed: 0.14,
+    steps: 12,
+    zenithColor: [0.14, 0.3, 0.65],
+    horizonColor: [0.86, 0.6, 0.42],
+    sunColor: [1, 0.78, 0.5],
+    cloudColor: [1, 0.97, 0.92],
+  });
+  expect(sky?.sky?.sunDirection?.[0]).toBeCloseTo(0.32075, 4);
+  expect(sky?.sky?.sunDirection?.[1]).toBeCloseTo(0.83395, 4);
+  expect(sky?.sky?.sunDirection?.[2]).toBeCloseTo(0.44905, 4);
+  expect(sky?.grade).toEqual({ preset: "warm", intensity: 0.6 });
+  expect(sky?.motionBlur).toBeUndefined();
+  await page.waitForTimeout(450);
+  const skyBuffer = await canvasLocator.screenshot({ timeout: 60_000 });
+  const skyDiff = compareScreenshots(decodePng(baselineBuffer), decodePng(skyBuffer));
+  expect(skyDiff.meanPercent).toBeGreaterThan(0.5);
+  expect(skyDiff.over2PercentRatio).toBeGreaterThan(0.005);
+
   await page.getByTestId("fx-preset").selectOption("off");
   await expect(page.getByTestId("fx-status")).toHaveText("FX OFF");
   expect(await readPost()).toBeNull();

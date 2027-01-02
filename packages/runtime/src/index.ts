@@ -584,6 +584,30 @@ export interface CameraMotionBlurSettings {
   depthParallax?: number;
 }
 
+export interface SkySettings {
+  enabled: boolean;
+  /** Overall sky and cloud radiance multiplier (0..2). */
+  intensity: number;
+  /** Cloud coverage threshold (0..1). */
+  coverage: number;
+  /** Cloud optical density (0..1). */
+  density: number;
+  /** Cloud drift speed (0..2). */
+  speed: number;
+  /** Cloud slab raymarch sample count (integer 4..24). */
+  steps: number;
+  /** Normalized direction toward the sun. */
+  sunDirection: [number, number, number];
+  /** Sky color at zenith in linear RGB (0..2 per channel). */
+  zenithColor: [number, number, number];
+  /** Sky color at horizon in linear RGB (0..2 per channel). */
+  horizonColor: [number, number, number];
+  /** Sun glow color in linear RGB (0..2 per channel). */
+  sunColor: [number, number, number];
+  /** Cloud scattering color in linear RGB (0..2 per channel). */
+  cloudColor: [number, number, number];
+}
+
 export interface PostSettings {
   bloom?: BloomSettings;
   ao?: AmbientOcclusionSettings;
@@ -597,6 +621,7 @@ export interface PostSettings {
   lens?: LensDistortionSettings;
   matte?: WidescreenMatteSettings;
   motionBlur?: CameraMotionBlurSettings;
+  sky?: SkySettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -620,8 +645,8 @@ export const GRADE_PRESET_PARAMS: Record<ColorGradePreset, ColorGradeParams> = {
   vivid: { contrast: 1.1, saturation: 1.32, temperature: 0.03, shadowTint: [0, 0, 0], highlightTint: [0.01, 0.005, 0] },
 };
 
-export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen" | "bleach-bypass" | "motion-blur";
-export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur"];
+export type CinematicFxPreset = "filmic" | "warm" | "cool" | "teal-orange" | "noir" | "volumetric" | "atmosphere" | "anamorphic" | "fisheye" | "halation" | "widescreen" | "bleach-bypass" | "motion-blur" | "sky";
+export const CINEMATIC_FX_PRESET_IDS: CinematicFxPreset[] = ["filmic", "warm", "cool", "teal-orange", "noir", "volumetric", "atmosphere", "anamorphic", "fisheye", "halation", "widescreen", "bleach-bypass", "motion-blur", "sky"];
 
 /** Viewer-ready clean-room post presets combining bloom, grading, vignette/grain and optional scattering. */
 export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
@@ -733,6 +758,26 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     bloom: { threshold: 0.82, strength: 0.34, radius: 0.48 },
     grade: { preset: "warm", intensity: 0.7 },
     motionBlur: { enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035, depthParallax: 0.65 },
+  },
+  sky: {
+    smaa: true,
+    vignette: 0.24,
+    grain: 0.025,
+    bloom: { threshold: 0.85, strength: 0.3, radius: 0.45 },
+    grade: { preset: "warm", intensity: 0.6 },
+    sky: {
+      enabled: true,
+      intensity: 1.05,
+      coverage: 0.52,
+      density: 0.6,
+      speed: 0.14,
+      steps: 12,
+      sunDirection: [0.3, 0.78, 0.42],
+      zenithColor: [0.14, 0.3, 0.65],
+      horizonColor: [0.86, 0.6, 0.42],
+      sunColor: [1, 0.78, 0.5],
+      cloudColor: [1, 0.97, 0.92],
+    },
   },
 };
 
@@ -926,6 +971,33 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
       };
     }
   }
+  if (isRecord(value.sky)) {
+    const rawSky = readRecord(value.sky);
+    const enabled = readBoolean(rawSky.enabled, true);
+    const intensity = clampNumber(readNumber(rawSky.intensity, 1), 0, 2);
+    if (enabled && intensity > 0) {
+      const rawDirection = readTriplet(rawSky.sunDirection, [0.3, 0.8, 0.4], -1, 1);
+      const directionLength = Math.hypot(...rawDirection);
+      const fallbackDirectionLength = Math.hypot(0.3, 0.8, 0.4);
+      const sunDirection: [number, number, number] =
+        directionLength > 1e-4
+          ? [rawDirection[0] / directionLength, rawDirection[1] / directionLength, rawDirection[2] / directionLength]
+          : [0.3 / fallbackDirectionLength, 0.8 / fallbackDirectionLength, 0.4 / fallbackDirectionLength];
+      post.sky = {
+        enabled: true,
+        intensity,
+        coverage: clampNumber(readNumber(rawSky.coverage, 0.48), 0, 1),
+        density: clampNumber(readNumber(rawSky.density, 0.55), 0, 1),
+        speed: clampNumber(readNumber(rawSky.speed, 0.15), 0, 2),
+        steps: Math.round(clampNumber(readNumber(rawSky.steps, 10), 4, 24)),
+        sunDirection,
+        zenithColor: readTriplet(rawSky.zenithColor, [0.14, 0.3, 0.65], 0, 2),
+        horizonColor: readTriplet(rawSky.horizonColor, [0.86, 0.6, 0.42], 0, 2),
+        sunColor: readTriplet(rawSky.sunColor, [1, 0.78, 0.5], 0, 2),
+        cloudColor: readTriplet(rawSky.cloudColor, [1, 0.97, 0.92], 0, 2),
+      };
+    }
+  }
   if (isRecord(value.anamorphic)) {
     const rawAnamorphic = readRecord(value.anamorphic);
     const enabled = readBoolean(rawAnamorphic.enabled, true);
@@ -1063,6 +1135,7 @@ export interface ResolvedPostSettings {
   lens?: LensDistortionSettings;
   matte?: WidescreenMatteSettings;
   motionBlur?: CameraMotionBlurSettings;
+  sky?: SkySettings;
   smaa: boolean;
   vignette: number;
   grain: number;
@@ -1186,6 +1259,16 @@ export function resolvePostSettings(environment: Pick<EnvironmentSettings, "post
   }
   if (post.motionBlur?.enabled && post.motionBlur.strength > 0) {
     resolved.motionBlur = { ...post.motionBlur };
+  }
+  if (post.sky?.enabled && post.sky.intensity > 0) {
+    resolved.sky = {
+      ...post.sky,
+      sunDirection: [...post.sky.sunDirection] as [number, number, number],
+      zenithColor: [...post.sky.zenithColor] as [number, number, number],
+      horizonColor: [...post.sky.horizonColor] as [number, number, number],
+      sunColor: [...post.sky.sunColor] as [number, number, number],
+      cloudColor: [...post.sky.cloudColor] as [number, number, number],
+    };
   }
   if (quality !== "medium") {
     if (post.ao?.enabled) resolved.ao = { ...post.ao };
@@ -3104,6 +3187,128 @@ const VolumetricLightShader = {
   `,
 };
 
+const SkyScatteringShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    intensity: { value: 1 },
+    coverage: { value: 0.48 },
+    density: { value: 0.55 },
+    speed: { value: 0.15 },
+    steps: { value: 10 },
+    time: { value: 0 },
+    sunDirection: { value: new THREE.Vector3(0.3, 0.8, 0.4).normalize() },
+    zenithColor: { value: new THREE.Vector3(0.14, 0.3, 0.65) },
+    horizonColor: { value: new THREE.Vector3(0.86, 0.6, 0.42) },
+    sunColor: { value: new THREE.Vector3(1, 0.78, 0.5) },
+    cloudColor: { value: new THREE.Vector3(1, 0.97, 0.92) },
+    inverseProjection: { value: new THREE.Matrix4() },
+    cameraWorld: { value: new THREE.Matrix4() },
+    skyCameraPosition: { value: new THREE.Vector3() },
+    cameraNear: { value: 0.1 },
+    cameraFar: { value: 100 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform float intensity;
+    uniform float coverage;
+    uniform float density;
+    uniform float speed;
+    uniform float steps;
+    uniform float time;
+    uniform vec3 sunDirection;
+    uniform vec3 zenithColor;
+    uniform vec3 horizonColor;
+    uniform vec3 sunColor;
+    uniform vec3 cloudColor;
+    uniform mat4 inverseProjection;
+    uniform mat4 cameraWorld;
+    uniform vec3 skyCameraPosition;
+    uniform float cameraNear;
+    uniform float cameraFar;
+    varying vec2 vUv;
+    float hash31(vec3 p) {
+      p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float valueNoise(vec3 p) {
+      vec3 cell = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float n000 = hash31(cell);
+      float n100 = hash31(cell + vec3(1.0, 0.0, 0.0));
+      float n010 = hash31(cell + vec3(0.0, 1.0, 0.0));
+      float n110 = hash31(cell + vec3(1.0, 1.0, 0.0));
+      float n001 = hash31(cell + vec3(0.0, 0.0, 1.0));
+      float n101 = hash31(cell + vec3(1.0, 0.0, 1.0));
+      float n011 = hash31(cell + vec3(0.0, 1.0, 1.0));
+      float n111 = hash31(cell + vec3(1.0, 1.0, 1.0));
+      return mix(
+        mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+        mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+        f.z
+      );
+    }
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      float depth = texture2D(tDepth, vUv).x;
+      float surfaceDistance = (cameraNear * cameraFar) / max(cameraFar + depth * (cameraNear - cameraFar), 0.0001);
+      float skyMask = smoothstep(cameraFar * 0.995, cameraFar, surfaceDistance);
+      if (skyMask <= 0.001) {
+        gl_FragColor = base;
+        return;
+      }
+      vec4 clip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+      vec4 view = inverseProjection * clip;
+      view /= view.w;
+      vec3 dirView = normalize(view.xyz);
+      vec3 dirWorld = normalize((cameraWorld * vec4(dirView, 0.0)).xyz);
+      vec3 sunDir = normalize(sunDirection);
+      float elevation = clamp(dirWorld.y, 0.0, 1.0);
+      float horizon = pow(1.0 - elevation, 2.4);
+      vec3 sky = mix(zenithColor, horizonColor, horizon);
+      float sunAmount = max(dot(dirWorld, sunDir), 0.0);
+      sky += sunColor * (pow(sunAmount, 10.0) * 0.55 + pow(sunAmount, 220.0) * 2.0);
+      float transmittance = 1.0;
+      vec3 cloudScatter = vec3(0.0);
+      if (dirWorld.y > 0.025 && density > 0.001) {
+        float tStart = max(28.0 / dirWorld.y, 1.0);
+        float tEnd = min(72.0 / dirWorld.y, 600.0);
+        if (tEnd > tStart) {
+          float stepLength = (tEnd - tStart) / max(steps, 1.0);
+          float drift = time * speed;
+          for (int i = 0; i < 24; i++) {
+            float on = step(float(i) + 0.5, steps);
+            float travel = tStart + stepLength * (float(i) + 0.5);
+            vec3 pos = skyCameraPosition + dirWorld * travel;
+            vec3 samplePos = pos * 0.035 + vec3(drift * 0.35, 0.0, drift * 0.15);
+            float n = valueNoise(samplePos) * 0.65 + valueNoise(samplePos * 2.1 + 13.7) * 0.35;
+            float threshold = 1.0 - coverage;
+            float localDensity = smoothstep(threshold, threshold + 0.25, n) * density * 1.8;
+            float alpha = (1.0 - exp(-localDensity * stepLength * 0.02 * on)) * on;
+            float lightSample = valueNoise(samplePos + sunDir * 0.6);
+            float sunFactor = pow(max(dot(dirWorld, sunDir), 0.0), 2.0);
+            vec3 lit = cloudColor * (0.55 + 0.45 * lightSample) + sunColor * sunFactor * 0.35;
+            cloudScatter += transmittance * alpha * lit;
+            transmittance *= 1.0 - alpha;
+          }
+        }
+      }
+      vec3 skyFinal = (sky * transmittance + cloudScatter) * intensity;
+      gl_FragColor = vec4(mix(base.rgb, skyFinal, skyMask), base.a);
+    }
+  `,
+};
+
 const CameraMotionBlurShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -3417,6 +3622,8 @@ function createPostPipeline(
   let pixelRatio = renderer.getPixelRatio();
   let elapsed = 0;
   const depthTextures: THREE.DepthTexture[] = [];
+  let skyDepthTarget: THREE.WebGLRenderTarget | null = null;
+  let skyDepthTexture: THREE.DepthTexture | null = null;
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
@@ -3471,6 +3678,67 @@ function createPostPipeline(
       originalRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
     };
     composer.addPass(fogPass);
+  }
+  if (settings.sky) {
+    const sky = settings.sky;
+    const effectiveWidth = Math.max(1, Math.round(logicalWidth * pixelRatio));
+    const effectiveHeight = Math.max(1, Math.round(logicalHeight * pixelRatio));
+    skyDepthTexture = new THREE.DepthTexture(effectiveWidth, effectiveHeight);
+    skyDepthTexture.name = "Gloaming.SkyDepth";
+    skyDepthTarget = new THREE.WebGLRenderTarget(effectiveWidth, effectiveHeight, {
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    skyDepthTarget.texture.name = "Gloaming.SkyDepthColor";
+    skyDepthTarget.depthTexture = skyDepthTexture;
+    const skyPass = new ShaderPass(SkyScatteringShader);
+    const skyUniforms = skyPass.uniforms as {
+      tDepth: { value: THREE.Texture | null };
+      intensity: { value: number };
+      coverage: { value: number };
+      density: { value: number };
+      speed: { value: number };
+      steps: { value: number };
+      time: { value: number };
+      sunDirection: { value: THREE.Vector3 };
+      zenithColor: { value: THREE.Vector3 };
+      horizonColor: { value: THREE.Vector3 };
+      sunColor: { value: THREE.Vector3 };
+      cloudColor: { value: THREE.Vector3 };
+      inverseProjection: { value: THREE.Matrix4 };
+      cameraWorld: { value: THREE.Matrix4 };
+      skyCameraPosition: { value: THREE.Vector3 };
+      cameraNear: { value: number };
+      cameraFar: { value: number };
+    };
+    skyUniforms.tDepth.value = skyDepthTexture;
+    skyUniforms.intensity.value = sky.intensity;
+    skyUniforms.coverage.value = sky.coverage;
+    skyUniforms.density.value = sky.density;
+    skyUniforms.speed.value = sky.speed;
+    skyUniforms.steps.value = sky.steps;
+    skyUniforms.sunDirection.value.set(...sky.sunDirection);
+    skyUniforms.zenithColor.value.set(...sky.zenithColor);
+    skyUniforms.horizonColor.value.set(...sky.horizonColor);
+    skyUniforms.sunColor.value.set(...sky.sunColor);
+    skyUniforms.cloudColor.value.set(...sky.cloudColor);
+    const originalSkyRender = skyPass.render.bind(skyPass);
+    skyPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      camera.updateMatrixWorld();
+      skyUniforms.time.value = elapsed;
+      skyUniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
+      skyUniforms.cameraWorld.value.copy(camera.matrixWorld);
+      skyUniforms.skyCameraPosition.value.setFromMatrixPosition(camera.matrixWorld);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        skyUniforms.cameraNear.value = camera.near;
+        skyUniforms.cameraFar.value = camera.far;
+      }
+      passRenderer.setRenderTarget(skyDepthTarget);
+      passRenderer.clear(true, true, true);
+      passRenderer.render(scene, camera);
+      originalSkyRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    };
+    composer.addPass(skyPass);
   }
   if (settings.ao) {
     const ssao = new SSAOPass(scene, camera, width, height);
@@ -3722,6 +3990,12 @@ function createPostPipeline(
       parallaxDepthTexture.dispose();
       parallaxDepthTarget.setSize(effectiveWidth, effectiveHeight);
     }
+    if (skyDepthTarget && skyDepthTexture) {
+      skyDepthTexture.image.width = effectiveWidth;
+      skyDepthTexture.image.height = effectiveHeight;
+      skyDepthTexture.dispose();
+      skyDepthTarget.setSize(effectiveWidth, effectiveHeight);
+    }
   };
   return {
     render(deltaSeconds: number) {
@@ -3759,6 +4033,10 @@ function createPostPipeline(
       parallaxDepthTexture = null;
       parallaxDepthTarget?.dispose();
       parallaxDepthTarget = null;
+      skyDepthTexture?.dispose();
+      skyDepthTexture = null;
+      skyDepthTarget?.dispose();
+      skyDepthTarget = null;
       for (const texture of ownedTextures) texture.dispose();
       ownedTextures.length = 0;
       composer.dispose();
