@@ -4,6 +4,7 @@ import {
   AnimationController,
   applyLightingToScene,
   applyMaterialExtensions,
+  applyShadows,
   chooseCamera,
   normalizeBackendPreference,
   qualitySettings,
@@ -22,9 +23,59 @@ import {
 
 describe("qualitySettings", () => {
   it("defines high, medium and low tiers", () => {
-    expect(qualitySettings("high")).toEqual({ maxDpr: 2, antialias: true, shadows: true });
-    expect(qualitySettings("medium")).toEqual({ maxDpr: 1.5, antialias: true, shadows: false });
-    expect(qualitySettings("low")).toEqual({ maxDpr: 1, antialias: false, shadows: false });
+    expect(qualitySettings("high")).toEqual({
+      maxDpr: 2,
+      antialias: true,
+      shadows: true,
+      shadowMapSize: 2048,
+      shadowType: THREE.PCFSoftShadowMap,
+    });
+    expect(qualitySettings("medium")).toEqual({
+      maxDpr: 1.5,
+      antialias: true,
+      shadows: true,
+      shadowMapSize: 1024,
+      shadowType: THREE.PCFShadowMap,
+    });
+    expect(qualitySettings("low")).toEqual({
+      maxDpr: 1,
+      antialias: false,
+      shadows: false,
+      shadowMapSize: 512,
+      shadowType: THREE.BasicShadowMap,
+    });
+  });
+
+  it("applies shadow map size and filter tiers to lights and meshes", () => {
+    const root = new THREE.Group();
+    const sun = new THREE.DirectionalLight();
+    const spot = new THREE.SpotLight();
+    const point = new THREE.PointLight();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    root.add(sun, spot, point, mesh);
+
+    applyShadows(root, qualitySettings("high"));
+    expect(sun.castShadow).toBe(true);
+    expect(spot.castShadow).toBe(true);
+    expect(point.castShadow).toBe(false);
+    expect(sun.shadow.mapSize.toArray()).toEqual([2048, 2048]);
+    expect(spot.shadow.mapSize.toArray()).toEqual([2048, 2048]);
+    expect(mesh.castShadow).toBe(true);
+    expect(mesh.receiveShadow).toBe(true);
+
+    applyShadows(root, qualitySettings("medium"));
+    expect(sun.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+    expect(spot.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+    expect(sun.castShadow).toBe(true);
+
+    applyShadows(root, qualitySettings("low"));
+    expect(sun.castShadow).toBe(false);
+    expect(spot.castShadow).toBe(false);
+    expect(mesh.castShadow).toBe(false);
+    expect(mesh.receiveShadow).toBe(false);
+
+    mesh.geometry.dispose();
+    (mesh.material as THREE.Material).dispose();
   });
 
   it("rejects unknown quality tiers with GLR1005", () => {
@@ -254,7 +305,13 @@ describe("chooseCamera", () => {
     expect(() => chooseCamera(new THREE.Group())).toThrowError(RuntimeError);
   });
 });
-const backendSettings: ResolvedQualitySettings = { maxDpr: 1, antialias: false, shadows: false };
+const backendSettings: ResolvedQualitySettings = {
+  maxDpr: 1,
+  antialias: false,
+  shadows: false,
+  shadowMapSize: 512,
+  shadowType: THREE.BasicShadowMap,
+};
 
 function fakeRenderer(kind: string): ExperienceRenderer {
   return { kind } as unknown as ExperienceRenderer;
