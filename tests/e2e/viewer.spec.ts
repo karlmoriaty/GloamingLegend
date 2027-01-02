@@ -2118,11 +2118,11 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   const stats = page.getByTestId("xmas-stats");
   await expect(stats).toContainText("GIFTS 12");
   await expect(stats).toContainText("/14");
-  await expect(stats).toContainText("PBR 15");
+  await expect(stats).toContainText("PBR 18");
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingXmas?: { materials?: string[] } };
     return host.__gloamingXmas?.materials ?? [];
-  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen", "walnut", "leather", "ceramic", "knit"]);
+  })).toEqual(["oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen", "walnut", "leather", "ceramic", "knit", "brick", "snow", "frost"]);
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     return Boolean(host.__gloamingExperience?.scene.getObjectByName("gloaming-xmas-root"));
@@ -2130,7 +2130,7 @@ test("runs the interactive Merry Christmas WASM demo", async ({ page }) => {
   expect(await page.evaluate(() => {
     const host = window as unknown as { __gloamingExperience?: { scene: { getObjectByName(name: string): unknown } } };
     const scene = host.__gloamingExperience?.scene;
-    return ["xmas-desk-top", "xmas-drawer-face-0", "xmas-drawer-face-1", "xmas-drawer-face-2", "xmas-drawer-polaroid", "xmas-drawer-candy-cane", "xmas-drawer-mini-gift"]
+    return ["xmas-desk-top", "xmas-drawer-face-0", "xmas-drawer-face-1", "xmas-drawer-face-2", "xmas-drawer-polaroid", "xmas-drawer-candy-cane", "xmas-drawer-mini-gift", "xmas-brick-fireplace", "xmas-snow-drift-0", "xmas-snow-drift-1", "xmas-frost-window"]
       .every((name) => Boolean(scene?.getObjectByName(name)));
   })).toBe(true);
   expect(await page.evaluate(() => {

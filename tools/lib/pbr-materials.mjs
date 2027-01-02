@@ -375,6 +375,75 @@ export const MATERIAL_SPECS = [
       };
     },
   },
+  {
+    id: "brick",
+    title: "Weathered red clay brick",
+    normalStrength: 6,
+    sample(u, v) {
+      const cols = 4;
+      const rows = 8;
+      const row = Math.floor(v * rows);
+      const offset = row % 2 === 0 ? 0 : 0.5;
+      const column = Math.floor(u * cols + offset);
+      const fx = fract(u * cols + offset);
+      const fy = fract(v * rows);
+      const edgeX = Math.min(fx, 1 - fx);
+      const edgeY = Math.min(fy, 1 - fy);
+      const mortar = edgeX < 0.06 || edgeY < 0.12;
+      const grain = fbm(u, v, 24, 24, 3, 161);
+      const pit = tileNoise(u * 40, v * 40, 40, 40, 162);
+      const brickTone = hash2(wrap(column, cols), wrap(row, rows), 163);
+      const face = mix3([0.38, 0.13, 0.09], [0.62, 0.27, 0.17], clamp01(brickTone * 0.65 + grain * 0.35));
+      const mortarColor = mix3([0.6, 0.57, 0.52], [0.76, 0.72, 0.66], grain);
+      const pitted = !mortar && pit < 0.08;
+      return {
+        color: mortar ? mortarColor : face,
+        roughness: clamp01(mortar ? 0.94 : 0.8 + grain * 0.12 - (pitted ? 0.08 : 0)),
+        metallic: 0,
+        height: clamp01((mortar ? 0.25 : 0.75) + grain * 0.15 - (pitted ? 0.14 : 0)),
+        ao: clamp01(mortar ? 0.68 + 0.12 * grain : 0.88 + 0.1 * grain),
+      };
+    },
+  },
+  {
+    id: "snow",
+    title: "Drifted fresh snow",
+    normalStrength: 3,
+    sample(u, v) {
+      const drift = fbm(u, v, 6, 6, 4, 171);
+      const powder = fbm(u, v, 32, 32, 3, 172);
+      const sparkle = tileNoise(u * 96, v * 96, 96, 96, 173);
+      const glint = sparkle > 0.93;
+      const base = mix3([0.76, 0.83, 0.92], [0.97, 0.98, 1.0], clamp01(drift * 0.55 + powder * 0.45));
+      return {
+        color: glint ? mix3(base, [1.0, 0.98, 0.9], 0.7) : base,
+        roughness: clamp01(0.62 + powder * 0.2 - (glint ? 0.35 : 0)),
+        metallic: 0,
+        height: clamp01(drift * 0.65 + powder * 0.35),
+        ao: clamp01(0.84 + 0.16 * drift),
+      };
+    },
+  },
+  {
+    id: "frost",
+    title: "Crystalline blue window frost",
+    normalStrength: 4,
+    sample(u, v) {
+      const warp = fbm(u, v, 8, 8, 4, 181) - 0.5;
+      const feather = fbm(u, v, 16, 16, 3, 182);
+      const crystal = 0.5 + 0.5 * Math.sin((u * 8 + v * 6 + warp * 1.6) * Math.PI * 2);
+      const veins = tileNoise(u * 56, v * 56, 56, 56, 183);
+      const frost = clamp01(crystal * 0.45 + feather * 0.4 + veins * 0.15);
+      const base = mix3([0.68, 0.83, 0.94], [0.96, 0.99, 1.0], frost);
+      return {
+        color: base,
+        roughness: clamp01(0.16 + (1 - frost) * 0.34 + veins * 0.08),
+        metallic: 0,
+        height: clamp01(frost * 0.75 + veins * 0.25),
+        ao: clamp01(0.86 + 0.14 * frost),
+      };
+    },
+  },
 ];
 
 export const MATERIAL_IDS = MATERIAL_SPECS.map((spec) => spec.id);

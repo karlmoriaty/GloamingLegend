@@ -224,6 +224,48 @@
         "height"
       ],
       "pixelHash": "2a80edfce25d898e4e0ebab8421feb428fc29b41add969733b76701e55563ba3"
+    },
+    {
+      "id": "brick",
+      "title": "Weathered red clay brick",
+      "maps": [
+        "albedo",
+        "normal",
+        "orm",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "0c001e0fb861940c180516188bcdaeb4cbda874c05a696e803cf144ae481532c"
+    },
+    {
+      "id": "snow",
+      "title": "Drifted fresh snow",
+      "maps": [
+        "albedo",
+        "normal",
+        "orm",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "acdada1b8c2b7018e5d4c6ade72cce810be3dafa53e99166ba5b128fe310e4e2"
+    },
+    {
+      "id": "frost",
+      "title": "Crystalline blue window frost",
+      "maps": [
+        "albedo",
+        "normal",
+        "orm",
+        "roughness",
+        "metallic",
+        "ao",
+        "height"
+      ],
+      "pixelHash": "ae038940481da85166526d99f79cb5bf69d1794fe701f56b9023ebcc27852189"
     }
   ]
 }

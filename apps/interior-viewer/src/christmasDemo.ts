@@ -152,7 +152,7 @@ interface PbrTextureSet {
   aoMap: Texture;
 }
 
-type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen" | "plaster" | "stone" | "terracotta" | "linen" | "walnut" | "leather" | "ceramic" | "knit";
+type PbrKey = "oak" | "pine" | "brass" | "marble" | "velvet" | "giftRed" | "giftGreen" | "plaster" | "stone" | "terracotta" | "linen" | "walnut" | "leather" | "ceramic" | "knit" | "brick" | "snow" | "frost";
 type PbrLibrary = Partial<Record<PbrKey, PbrTextureSet>>;
 
 const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: number }> = [
@@ -171,6 +171,9 @@ const PBR_FILES: Array<{ key: PbrKey; id: string; repeatX: number; repeatY: numb
   { key: "leather", id: "leather", repeatX: 1, repeatY: 1 },
   { key: "ceramic", id: "ceramic", repeatX: 1, repeatY: 1 },
   { key: "knit", id: "knit", repeatX: 3, repeatY: 3 },
+  { key: "brick", id: "brick", repeatX: 2, repeatY: 2 },
+  { key: "snow", id: "snow", repeatX: 2, repeatY: 2 },
+  { key: "frost", id: "frost", repeatX: 2, repeatY: 2 },
 ];
 
 async function loadPbrSet(id: string, repeatX: number, repeatY: number): Promise<PbrTextureSet | null> {
@@ -960,6 +963,12 @@ function createBedNook(pbr: PbrLibrary): BedNook {
     withPbr(new MeshStandardMaterial({ color: 0x4b2d1a, roughness: 0.68 }), pbr.walnut),
   );
   addBox(
+    "xmas-frost-window",
+    [1.15, 0.55, 0.05],
+    [0, 1.18, -1.14],
+    withPbr(new MeshStandardMaterial({ color: 0xcfe6f5, roughness: 0.3, metalness: 0.05 }), pbr.frost),
+  );
+  addBox(
     "xmas-bed-mattress",
     [1.78, 0.24, 2.12],
     [0, 0.45, 0],
@@ -1236,6 +1245,27 @@ function buildWorld(pbr: PbrLibrary, physicsBodies: XmasPhysicsBodyDescriptor[])
     throwFold.position.set(x, y, z);
     throwFold.rotation.y = rotY;
     decorGroup.add(throwFold);
+  }
+  // Weathered brick fireplace surround behind the tree, with snow drifts near the airlock.
+  const fireplace = new Mesh(
+    ensureUv1(new BoxGeometry(1.9, 1.05, 0.28)),
+    withPbr(new MeshStandardMaterial({ color: 0x8f3f2e, roughness: 0.86, metalness: 0 }), pbr.brick),
+  );
+  fireplace.name = "xmas-brick-fireplace";
+  fireplace.position.set(treeX, 0.54, -2.12);
+  decorGroup.add(fireplace);
+  for (const [index, x, y, z, sx, sy, sz] of [
+    [0, 0.1, 0.05, -3.55, 0.55, 0.12, 0.38],
+    [1, 1.85, 0.04, -3.7, 0.42, 0.1, 0.3],
+  ] as const) {
+    const drift = new Mesh(
+      new SphereGeometry(1, 18, 12),
+      withPbr(new MeshStandardMaterial({ color: 0xeef4fb, roughness: 0.72, metalness: 0 }), pbr.snow),
+    );
+    drift.name = `xmas-snow-drift-${index}`;
+    drift.position.set(x, y, z);
+    drift.scale.set(sx, sy, sz);
+    decorGroup.add(drift);
   }
   // Three-layer damped drawer desk with polaroid, candy cane and mini gift inside.
   const drawerDesk = createDrawerDesk(pbr);

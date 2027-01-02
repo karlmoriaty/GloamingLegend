@@ -23,10 +23,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const work = join(root, "artifacts/m12/pbr-tests");
 
 test("generates all map types deterministically with expected channel layouts", () => {
-  assert.equal(MATERIAL_IDS.length, 15);
+  assert.equal(MATERIAL_IDS.length, 18);
   assert.deepEqual(MATERIAL_IDS, [
     "oak", "pine", "brass", "marble", "velvet", "gift-red", "gift-green", "plaster", "stone", "terracotta", "linen",
-    "walnut", "leather", "ceramic", "knit",
+    "walnut", "leather", "ceramic", "knit", "brick", "snow", "frost",
   ]);
   assert.deepEqual(MATERIAL_IDS, MATERIAL_SPECS.map((spec) => spec.id));
   const first = generateMaterial("oak", 64);
@@ -151,12 +151,12 @@ test("CLI writes manifest, verifies generated files and reports tampering", () =
   const out = join(work, "cli-out");
   const generated = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--out", out, "--size", "64"], { cwd: root, encoding: "utf8" });
   assert.equal(generated.status, 0, generated.stderr);
-  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=15 maps=105 resolution=64/);
+  assert.match(generated.stdout, /pbr-textures: ok mode=write materials=18 maps=126 resolution=64/);
   const manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.origin, "procedural-original");
   assert.equal(manifest.resolution, 64);
-  assert.equal(manifest.materials.length, 15);
+  assert.equal(manifest.materials.length, 18);
   assert.deepEqual(manifest.maps, MAP_NAMES);
   assert.equal(manifest.materials[0].pixelHash.length, 64);
   const verified = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--out", out, "--size", "64", "--check"], { cwd: root, encoding: "utf8" });
@@ -173,19 +173,19 @@ test("CLI writes manifest, verifies generated files and reports tampering", () =
 
 test("PBR budget profiles accept desktop/cinematic and reject oversized or mobile libraries", () => {
   assert.deepEqual(Object.keys(PBR_BUDGET_PROFILES), ["mobile", "desktop", "cinematic"]);
-  const ok = evaluatePbrBudget({ resolution: 256, materials: 15, bytes: 4_774_323, gpuBytes: 11_796_480 }, "desktop");
+  const ok = evaluatePbrBudget({ resolution: 256, materials: 18, bytes: 5_750_000, gpuBytes: 14_155_776 }, "desktop");
   assert.equal(ok.profile, "desktop");
   assert.equal(ok.status, "ok");
   assert.deepEqual(ok.checks.map((check) => check.name), ["resolution", "materials", "fileBytes", "gpuBytes"]);
   assert.ok(ok.checks.every((check) => check.ok));
-  const fail = evaluatePbrBudget({ resolution: 512, materials: 20, bytes: 9_000_000, gpuBytes: 30_000_000 }, "desktop");
+  const fail = evaluatePbrBudget({ resolution: 512, materials: 24, bytes: 9_000_000, gpuBytes: 30_000_000 }, "desktop");
   assert.equal(fail.status, "fail");
   assert.ok(fail.checks.every((check) => !check.ok));
   assert.throws(() => evaluatePbrBudget({ resolution: 64, materials: 1, bytes: 1, gpuBytes: 1 }, "bogus"), /Unknown PBR budget profile/);
 
   const desktop = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "desktop"], { cwd: root, encoding: "utf8" });
   assert.equal(desktop.status, 0, desktop.stderr);
-  assert.match(desktop.stdout, /mode=check materials=15 maps=105 resolution=256 .*budget=desktop:ok/);
+  assert.match(desktop.stdout, /mode=check materials=18 maps=126 resolution=256 .*budget=desktop:ok/);
   const mobile = spawnSync(process.execPath, ["tools/pbr-texture-gen.mjs", "--check", "--budget-profile", "mobile"], { cwd: root, encoding: "utf8" });
   assert.equal(mobile.status, 1);
   assert.match(mobile.stderr, /PBRT1002: PBR budget 'mobile' exceeded/);
