@@ -186,6 +186,26 @@ describe("clean-room cinematic post settings", () => {
       maxBlur: 0.04,
     });
     expect(readPostSettings({ motionBlur: {} })?.motionBlur).toEqual({ enabled: true, strength: 1, samples: 10, maxBlur: 0.03 });
+    expect(readPostSettings({ motionBlur: { depthParallax: 0.5 } })?.motionBlur).toEqual({
+      enabled: true,
+      strength: 1,
+      samples: 10,
+      maxBlur: 0.03,
+      depthParallax: 0.5,
+    });
+    expect(readPostSettings({ motionBlur: { depthParallax: 9 } })?.motionBlur).toMatchObject({ depthParallax: 1 });
+    expect(readPostSettings({ motionBlur: { depthParallax: -2 } })?.motionBlur).toEqual({
+      enabled: true,
+      strength: 1,
+      samples: 10,
+      maxBlur: 0.03,
+    });
+    expect(readPostSettings({ motionBlur: { depthParallax: "x" } })?.motionBlur).toEqual({
+      enabled: true,
+      strength: 1,
+      samples: 10,
+      maxBlur: 0.03,
+    });
     expect(readPostSettings({ motionBlur: { strength: 9, samples: 99, maxBlur: 1 } })?.motionBlur).toMatchObject({ strength: 2, samples: 24, maxBlur: 0.08 });
     expect(readPostSettings({ motionBlur: { strength: 5, samples: 1, maxBlur: 0 } })?.motionBlur).toMatchObject({ strength: 2, samples: 2, maxBlur: 0.002 });
     expect(readPostSettings({ motionBlur: { enabled: false, strength: 1 } })?.motionBlur).toBeUndefined();
@@ -258,7 +278,7 @@ describe("clean-room cinematic post settings", () => {
       },
       matte: { enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 },
       lut: { preset: "cross-process" as const, intensity: 0.8 },
-      motionBlur: { enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025 },
+      motionBlur: { enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025, depthParallax: 0.6 },
     };
     const high = resolvePostSettings({ post }, "high");
     expect(high.enabled).toBe(true);
@@ -275,7 +295,7 @@ describe("clean-room cinematic post settings", () => {
     expect(high.halation?.radius).toBe(0.04);
     expect(high.matte).toEqual({ enabled: true, aspect: 2.39, feather: 0.004, opacity: 0.9 });
     expect(high.lut).toEqual({ preset: "cross-process", intensity: 0.8 });
-    expect(high.motionBlur).toEqual({ enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025 });
+    expect(high.motionBlur).toEqual({ enabled: true, strength: 0.9, samples: 8, maxBlur: 0.025, depthParallax: 0.6 });
 
     const medium = resolvePostSettings({ post }, "medium");
     expect(medium.enabled).toBe(true);
@@ -306,8 +326,11 @@ describe("clean-room cinematic post settings", () => {
     medium.lut!.intensity = 2;
     expect(post.lut.intensity).toBe(0.8);
     expect(medium.motionBlur?.samples).toBe(8);
+    expect(medium.motionBlur?.depthParallax).toBe(0.6);
     medium.motionBlur!.samples = 2;
+    medium.motionBlur!.depthParallax = 0;
     expect(post.motionBlur.samples).toBe(8);
+    expect(post.motionBlur.depthParallax).toBe(0.6);
 
     const swapValues = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1];
     const customPost = { ...post, lut: { custom: { size: 2, title: "Swap", values: swapValues }, intensity: 1 } };
@@ -414,7 +437,7 @@ describe("clean-room cinematic post settings", () => {
     bleach!.lut!.intensity = 2;
     expect(postSettingsForFxPreset("bleach-bypass")?.lut?.intensity).toBeCloseTo(1, 6);
     const motionPreset = postSettingsForFxPreset("motion-blur");
-    expect(motionPreset?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 });
+    expect(motionPreset?.motionBlur).toEqual({ enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035, depthParallax: 0.65 });
     expect(motionPreset?.grade).toEqual({ preset: "warm", intensity: 0.7 });
     expect(motionPreset?.lut).toBeUndefined();
     motionPreset!.motionBlur!.samples = 2;
@@ -443,7 +466,7 @@ describe("clean-room cinematic post settings", () => {
             halation: { enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] },
             matte: { enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 },
             lut: { preset: "moonlight", intensity: 0.7 },
-            motionBlur: { enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02 },
+            motionBlur: { enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02, depthParallax: 0.4 },
           },
         },
       },
@@ -463,7 +486,7 @@ describe("clean-room cinematic post settings", () => {
     expect(environment.post?.halation).toEqual({ enabled: true, strength: 0.55, threshold: 0.95, radius: 0.025, tint: [1, 0.4, 0.2] });
     expect(environment.post?.matte).toEqual({ enabled: true, aspect: 2.2, feather: 0.01, opacity: 0.95 });
     expect(environment.post?.lut).toEqual({ preset: "moonlight", intensity: 0.7 });
-    expect(environment.post?.motionBlur).toEqual({ enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02 });
+    expect(environment.post?.motionBlur).toEqual({ enabled: true, strength: 0.8, samples: 6, maxBlur: 0.02, depthParallax: 0.4 });
   });
 
   it("bakes deterministic 17^3 clean-room color LUT atlases", () => {

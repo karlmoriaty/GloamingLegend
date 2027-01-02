@@ -580,6 +580,8 @@ export interface CameraMotionBlurSettings {
   samples: number;
   /** Maximum screen-space motion vector component in UV units (0.002..0.08). */
   maxBlur: number;
+  /** Optional depth-aware parallax weight (0..1): scales per-pixel blur relative to the center-depth focus plane. */
+  depthParallax?: number;
 }
 
 export interface PostSettings {
@@ -730,7 +732,7 @@ export const CINEMATIC_FX_PRESETS: Record<CinematicFxPreset, PostSettings> = {
     grain: 0.03,
     bloom: { threshold: 0.82, strength: 0.34, radius: 0.48 },
     grade: { preset: "warm", intensity: 0.7 },
-    motionBlur: { enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035 },
+    motionBlur: { enabled: true, strength: 1.25, samples: 12, maxBlur: 0.035, depthParallax: 0.65 },
   },
 };
 
@@ -983,12 +985,14 @@ export function readPostSettings(value: unknown): PostSettings | undefined {
     const rawMotionBlur = readRecord(value.motionBlur);
     const enabled = readBoolean(rawMotionBlur.enabled, true);
     const strength = clampNumber(readNumber(rawMotionBlur.strength, 1), 0, 2);
+    const depthParallax = clampNumber(readNumber(rawMotionBlur.depthParallax, 0), 0, 1);
     if (enabled && strength > 0) {
       post.motionBlur = {
         enabled: true,
         strength,
         samples: Math.round(clampNumber(readNumber(rawMotionBlur.samples, 10), 2, 24)),
         maxBlur: clampNumber(readNumber(rawMotionBlur.maxBlur, 0.03), 0.002, 0.08),
+        ...(depthParallax > 0 ? { depthParallax } : {}),
       };
     }
   }
@@ -3103,10 +3107,14 @@ const VolumetricLightShader = {
 const CameraMotionBlurShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
     velocity: { value: new THREE.Vector2(0, 0) },
     zoom: { value: 0 },
     rotation: { value: 0 },
     samples: { value: 10 },
+    depthParallax: { value: 0 },
+    cameraNear: { value: 0.1 },
+    cameraFar: { value: 100 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -3117,16 +3125,30 @@ const CameraMotionBlurShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
     uniform vec2 velocity;
     uniform float zoom;
     uniform float rotation;
     uniform float samples;
+    uniform float depthParallax;
+    uniform float cameraNear;
+    uniform float cameraFar;
     varying vec2 vUv;
+    float linearizeDepth(float depth) {
+      return (cameraNear * cameraFar) / max(cameraFar + depth * (cameraNear - cameraFar), 0.0001);
+    }
     void main() {
       vec4 baseColor = texture2D(tDiffuse, vUv);
       vec2 centered = vUv - 0.5;
       vec2 swirl = vec2(-centered.y, centered.x) * rotation;
-      vec2 offset = velocity + swirl + centered * zoom;
+      float depthScale = 1.0;
+      if (depthParallax > 0.001 && cameraFar > cameraNear) {
+        float focusDepth = linearizeDepth(texture2D(tDepth, vec2(0.5)).x);
+        float pixelDepth = linearizeDepth(texture2D(tDepth, vUv).x);
+        float ratio = clamp(focusDepth / max(pixelDepth, 0.0001), 0.15, 4.0);
+        depthScale = mix(1.0, ratio, depthParallax);
+      }
+      vec2 offset = (velocity + swirl + centered * zoom) * depthScale;
       vec3 accum = vec3(0.0);
       float weight = 0.0;
       for (int i = 0; i < 24; i++) {
@@ -3583,16 +3605,42 @@ function createPostPipeline(
     lensAspect = lensUniforms.aspect;
     composer.addPass(lensPass);
   }
+  let parallaxDepthTarget: THREE.WebGLRenderTarget | null = null;
+  let parallaxDepthTexture: THREE.DepthTexture | null = null;
   if (settings.motionBlur) {
     const motionBlur = settings.motionBlur;
     const motionBlurPass = new ShaderPass(CameraMotionBlurShader);
     const motionUniforms = motionBlurPass.uniforms as {
+      tDepth: { value: THREE.Texture | null };
       velocity: { value: THREE.Vector2 };
       zoom: { value: number };
       rotation: { value: number };
       samples: { value: number };
+      depthParallax: { value: number };
+      cameraNear: { value: number };
+      cameraFar: { value: number };
     };
     motionUniforms.samples.value = motionBlur.samples;
+    const depthParallax = motionBlur.depthParallax ?? 0;
+    motionUniforms.depthParallax.value = depthParallax;
+    if (depthParallax > 0) {
+      const effectiveWidth = Math.max(1, Math.round(logicalWidth * pixelRatio));
+      const effectiveHeight = Math.max(1, Math.round(logicalHeight * pixelRatio));
+      parallaxDepthTexture = new THREE.DepthTexture(effectiveWidth, effectiveHeight);
+      parallaxDepthTexture.name = "Gloaming.MotionBlurDepth";
+      parallaxDepthTarget = new THREE.WebGLRenderTarget(effectiveWidth, effectiveHeight, {
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
+      parallaxDepthTarget.texture.name = "Gloaming.MotionBlurDepthColor";
+      parallaxDepthTarget.depthTexture = parallaxDepthTexture;
+      motionUniforms.tDepth.value = parallaxDepthTexture;
+    } else {
+      const emptyDepth = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+      emptyDepth.needsUpdate = true;
+      ownedTextures.push(emptyDepth);
+      motionUniforms.tDepth.value = emptyDepth;
+    }
     let previousSample: CameraMotionSample | null = null;
     const originalMotionRender = motionBlurPass.render.bind(motionBlurPass);
     motionBlurPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
@@ -3602,6 +3650,8 @@ function createPostPipeline(
       let rotation = 0;
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.updateMatrixWorld();
+        motionUniforms.cameraNear.value = camera.near;
+        motionUniforms.cameraFar.value = camera.far;
         motionVector.setFromMatrixPosition(camera.matrixWorld);
         camera.getWorldQuaternion(motionQuaternion);
         const sample: CameraMotionSample = {
@@ -3622,6 +3672,11 @@ function createPostPipeline(
       motionUniforms.velocity.value.set(vx, vy);
       motionUniforms.zoom.value = zoom;
       motionUniforms.rotation.value = rotation;
+      if (parallaxDepthTarget && camera instanceof THREE.PerspectiveCamera && (vx !== 0 || vy !== 0 || zoom !== 0 || rotation !== 0)) {
+        passRenderer.setRenderTarget(parallaxDepthTarget);
+        passRenderer.clear(true, true, true);
+        passRenderer.render(scene, camera);
+      }
       originalMotionRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
     };
     composer.addPass(motionBlurPass);
@@ -3654,13 +3709,18 @@ function createPostPipeline(
   if (settings.smaa) composer.addPass(new SMAAPass());
   composer.addPass(new OutputPass());
   const syncDepthTextures = () => {
-    if (depthTextures.length === 0) return;
     const effectiveWidth = Math.max(1, Math.round(logicalWidth * pixelRatio));
     const effectiveHeight = Math.max(1, Math.round(logicalHeight * pixelRatio));
     for (const depthTexture of depthTextures) {
       depthTexture.image.width = effectiveWidth;
       depthTexture.image.height = effectiveHeight;
       depthTexture.dispose();
+    }
+    if (parallaxDepthTarget && parallaxDepthTexture) {
+      parallaxDepthTexture.image.width = effectiveWidth;
+      parallaxDepthTexture.image.height = effectiveHeight;
+      parallaxDepthTexture.dispose();
+      parallaxDepthTarget.setSize(effectiveWidth, effectiveHeight);
     }
   };
   return {
@@ -3695,6 +3755,10 @@ function createPostPipeline(
     dispose() {
       for (const depthTexture of depthTextures) depthTexture.dispose();
       depthTextures.length = 0;
+      parallaxDepthTexture?.dispose();
+      parallaxDepthTexture = null;
+      parallaxDepthTarget?.dispose();
+      parallaxDepthTarget = null;
       for (const texture of ownedTextures) texture.dispose();
       ownedTextures.length = 0;
       composer.dispose();
