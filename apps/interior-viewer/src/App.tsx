@@ -56,6 +56,7 @@ import {
   type CinematicFxPreset,
   type CameraPose,
   type CameraTimelineSample,
+  type CameraVector3,
   type CreateExperienceOptions,
   type Experience,
   type MeasureResult,
@@ -180,6 +181,36 @@ function openDrawerCount(drawers: boolean[] | undefined): number {
 
 function timelineMarksFrom(timeline: CameraTimeline): Array<{ time: number; easing: CameraEasing }> {
   return timeline.keyframes.map((frame) => ({ time: frame.time, easing: frame.easing ?? "ease-in-out" }));
+}
+
+const TIMELINE_HISTORY_LIMIT = 50;
+
+interface TimelineSnapshot {
+  keyframes: CameraKeyframe[];
+  loop: boolean;
+  playbackRate: number;
+  time: number;
+  selected: number[];
+}
+
+function snapshotTimeline(timeline: CameraTimeline, selected: readonly number[]): TimelineSnapshot {
+  return {
+    keyframes: timeline.keyframes.map((frame) => {
+      const copy: CameraKeyframe = {
+        time: frame.time,
+        position: [...frame.position] as CameraVector3,
+        target: [...frame.target] as CameraVector3,
+        easing: frame.easing ?? "ease-in-out",
+      };
+      if (frame.fov !== undefined) copy.fov = frame.fov;
+      if (frame.curve !== undefined) copy.curve = [...frame.curve] as CameraCubicBezier;
+      return copy;
+    }),
+    loop: timeline.loop,
+    playbackRate: timeline.playbackRate,
+    time: timeline.time,
+    selected: [...selected],
+  };
 }
 
 function keyPoseInputsFrom(timeline: CameraTimeline, time: number) {
@@ -414,6 +445,12 @@ export function App() {
   } | null>(null);
   const timelinePathRef = useRef<TimelinePathHandle | null>(null);
   const selectedKeyTimesRef = useRef<number[]>([]);
+  const timelineUndoRef = useRef<TimelineSnapshot[]>([]);
+  const timelineRedoRef = useRef<TimelineSnapshot[]>([]);
+  const keyDragSnapshotRef = useRef<TimelineSnapshot | null>(null);
+  const timelinePathDragSnapshotRef = useRef<TimelineSnapshot | null>(null);
+  const timelinePathDragChangedRef = useRef(false);
+  const [timelineHistory, setTimelineHistory] = useState({ undo: 0, redo: 0 });
 
   useEffect(() => {
     setTimelineDurationInput(String(Number(timelineDuration.toFixed(2))));
@@ -495,6 +532,12 @@ export function App() {
     setTimelineTime(0);
     setTimelinePlaying(false);
     setTimelineSpeed(1);
+    timelineUndoRef.current = [];
+    timelineRedoRef.current = [];
+    keyDragSnapshotRef.current = null;
+    timelinePathDragSnapshotRef.current = null;
+    timelinePathDragChangedRef.current = false;
+    setTimelineHistory({ undo: 0, redo: 0 });
     cancelWebmRecording();
     setWebmNote("WEBM CAPTURE");
     setTimelineDuration(TIMELINE_DURATION_SECONDS);
@@ -716,9 +759,22 @@ export function App() {
         setTimelinePlaying(false);
         setTimelineTime(nextTimeline.time);
         setTimelineNote(`PATH POSE · ${time.toFixed(2)}s`);
+        timelinePathDragChangedRef.current = true;
       },
       onDragState: (dragging, time) => {
-        if (!dragging && time !== null) setTimelineNote(`PATH KEY · ${time.toFixed(2)}s`);
+        if (dragging) {
+          const timeline = timelineRef.current;
+          if (timeline && timelinePathDragSnapshotRef.current === null) {
+            timelinePathDragSnapshotRef.current = snapshotTimeline(timeline, selectedKeyTimesRef.current);
+            timelinePathDragChangedRef.current = false;
+          }
+        } else {
+          const snapshot = timelinePathDragSnapshotRef.current;
+          timelinePathDragSnapshotRef.current = null;
+          if (snapshot && timelinePathDragChangedRef.current) recordTimelineUndo(snapshot);
+          timelinePathDragChangedRef.current = false;
+          if (time !== null) setTimelineNote(`PATH KEY · ${time.toFixed(2)}s`);
+        }
         syncTimelinePathWindow();
       },
     });
@@ -726,6 +782,8 @@ export function App() {
     handle.update(timelineRef.current?.keyframes ?? [], selectedKeyTimesRef.current);
     syncTimelinePathWindow();
     return () => {
+      timelinePathDragSnapshotRef.current = null;
+      timelinePathDragChangedRef.current = false;
       if (timelinePathRef.current === handle) {
         timelinePathRef.current = null;
         delete (window as GloamingWindow).__gloamingTimelinePath;
@@ -1126,6 +1184,64 @@ export function App() {
       timelineRaf.current = null;
     }
   };
+  const syncTimelineHistory = () => {
+    setTimelineHistory({ undo: timelineUndoRef.current.length, redo: timelineRedoRef.current.length });
+  };
+  const resetTimelineHistory = () => {
+    timelineUndoRef.current = [];
+    timelineRedoRef.current = [];
+    keyDragSnapshotRef.current = null;
+    timelinePathDragSnapshotRef.current = null;
+    timelinePathDragChangedRef.current = false;
+    syncTimelineHistory();
+  };
+  const recordTimelineUndo = (snapshot: TimelineSnapshot) => {
+    const undo = timelineUndoRef.current;
+    undo.push(snapshot);
+    if (undo.length > TIMELINE_HISTORY_LIMIT) undo.shift();
+    timelineRedoRef.current = [];
+    syncTimelineHistory();
+  };
+  const recordTimelineUndoFrom = (timeline: CameraTimeline) => {
+    recordTimelineUndo(snapshotTimeline(timeline, selectedKeyTimesRef.current));
+  };
+  const restoreTimelineSnapshot = (snapshot: TimelineSnapshot) => {
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(snapshot.keyframes, {
+      loop: snapshot.loop,
+      playbackRate: snapshot.playbackRate,
+    });
+    nextTimeline.seek(snapshot.time);
+    timelineRef.current = nextTimeline;
+    setTimelineLoop(nextTimeline.loop);
+    setTimelineSpeed(nextTimeline.playbackRate);
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    const selected = snapshot.selected.filter((time) => (
+      nextTimeline.keyframes.some((frame) => Math.abs(frame.time - time) <= 0.02)
+    ));
+    selectedKeyTimesRef.current = selected;
+    setSelectedKeyTimes(selected);
+    setKeyPose(keyPoseInputsFrom(nextTimeline, nextTimeline.time));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setNewKeyTime(nextTimeline.time.toFixed(2));
+    applyTimelineSample(nextTimeline.sample());
+  };
+  const stepTimelineHistory = (direction: "undo" | "redo") => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const source = direction === "undo" ? timelineUndoRef.current : timelineRedoRef.current;
+    const target = direction === "undo" ? timelineRedoRef.current : timelineUndoRef.current;
+    const snapshot = source.pop();
+    if (!snapshot) return;
+    target.push(snapshotTimeline(timeline, selectedKeyTimesRef.current));
+    if (target.length > TIMELINE_HISTORY_LIMIT) target.shift();
+    restoreTimelineSnapshot(snapshot);
+    syncTimelineHistory();
+    setTimelineNote(direction === "undo" ? "UNDO" : "REDO");
+  };
   const playTimeline = () => {
     const timeline = timelineRef.current;
     if (!timeline) return;
@@ -1290,6 +1406,7 @@ export function App() {
     const ratio = previousDuration > 0 ? targetDuration / previousDuration : 1;
     const cursor = Math.max(0, Math.min(timeline.time * ratio, targetDuration));
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1337,6 +1454,7 @@ export function App() {
     const duration = timeline.duration;
     const cursor = Math.max(0, Math.min(duration - timeline.time, duration));
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1397,6 +1515,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1426,6 +1545,7 @@ export function App() {
     const nextTimeline = new CameraTimeline(buildTimelineKeyframes(anchor, next), { loop, playbackRate });
     nextTimeline.seek(0);
     timelineRef.current = nextTimeline;
+    resetTimelineHistory();
     setTimelineLoop(nextTimeline.loop);
     setKeyPose(keyPoseInputsFrom(nextTimeline, 0));
     setTimelineDuration(nextTimeline.duration);
@@ -1466,6 +1586,7 @@ export function App() {
       const cursor = nextTimeline.seek(0).time;
       cancelTimelineFrame();
       timelineRef.current = nextTimeline;
+      resetTimelineHistory();
       timelinePresetRef.current = "custom";
       setTimelinePreset("custom");
       setTimelineLoop(nextTimeline.loop);
@@ -1493,6 +1614,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1515,6 +1637,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1544,6 +1667,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1570,6 +1694,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1597,6 +1722,7 @@ export function App() {
     }
     const cursor = Math.max(0, Math.min(targetTime, frames[frames.length - 1]!.time));
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1639,6 +1765,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1662,6 +1789,7 @@ export function App() {
     if (frames.length === timeline.keyframes.length) return;
     const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1673,7 +1801,12 @@ export function App() {
     setTimelineTime(nextTimeline.time);
     applyTimelineSample(nextTimeline.sample());
   };
-  const applyDraggedKeyframe = (fromTime: number, rawTarget: number, notePrefix: string): number | null => {
+  const applyDraggedKeyframe = (
+    fromTime: number,
+    rawTarget: number,
+    notePrefix: string,
+    recordHistory = true,
+  ): number | null => {
     const timeline = timelineRef.current;
     if (!timeline) return null;
     const limit = Math.max(0, timeline.duration);
@@ -1686,6 +1819,7 @@ export function App() {
       return null;
     }
     cancelTimelineFrame();
+    if (recordHistory) recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(target);
     timelineRef.current = nextTimeline;
@@ -1718,6 +1852,7 @@ export function App() {
     }
     const cursor = timeline.time;
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1746,6 +1881,7 @@ export function App() {
     const removedCount = selectedKeyTimes.length;
     const cursor = Math.min(timeline.time, frames[frames.length - 1]!.time);
     cancelTimelineFrame();
+    recordTimelineUndoFrom(timeline);
     const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop, playbackRate: timeline.playbackRate });
     nextTimeline.seek(cursor);
     timelineRef.current = nextTimeline;
@@ -1846,6 +1982,7 @@ export function App() {
     if (!timeline) return;
     event.preventDefault();
     event.stopPropagation();
+    const dragSnapshot = snapshotTimeline(timeline, selectedKeyTimesRef.current);
     cancelTimelineFrame();
     timeline.pause();
     setTimelinePlaying(false);
@@ -1864,6 +2001,7 @@ export function App() {
       return;
     }
     setSelectedKeyTimes([]);
+    keyDragSnapshotRef.current = dragSnapshot;
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -1881,7 +2019,7 @@ export function App() {
     const rect = track.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const target = applyDraggedKeyframe(drag.time, ratio * timeline.duration, "KEY DRAGGED");
+    const target = applyDraggedKeyframe(drag.time, ratio * timeline.duration, "KEY DRAGGED", false);
     if (target !== null && Math.abs(target - drag.time) >= 0.005) {
       drag.time = target;
       drag.moved = true;
@@ -1891,6 +2029,9 @@ export function App() {
     const drag = keyDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     keyDragRef.current = null;
+    const snapshot = keyDragSnapshotRef.current;
+    keyDragSnapshotRef.current = null;
+    if (drag.moved && snapshot) recordTimelineUndo(snapshot);
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
@@ -1903,6 +2044,9 @@ export function App() {
     const drag = keyDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     keyDragRef.current = null;
+    const snapshot = keyDragSnapshotRef.current;
+    keyDragSnapshotRef.current = null;
+    if (drag.moved && snapshot) recordTimelineUndo(snapshot);
     setTimelineNote(`KEY SELECTED · ${drag.time.toFixed(2)}s`);
   };
   const nudgeKeyframe = (event: ReactKeyboardEvent<HTMLButtonElement>, mark: { time: number; easing: CameraEasing }) => {
@@ -3001,6 +3145,29 @@ export function App() {
             </button>
             <span className="tool-readout" data-testid="timeline-clipboard">
               {keyClipboard ? `CLIP ${keyClipboard.time.toFixed(2)}s` : "CLIP EMPTY"}
+            </span>
+          </div>
+          <div className="director-transport">
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-undo"
+              disabled={!ready || timelineHistory.undo === 0}
+              onClick={() => stepTimelineHistory("undo")}
+            >
+              UNDO
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-redo"
+              disabled={!ready || timelineHistory.redo === 0}
+              onClick={() => stepTimelineHistory("redo")}
+            >
+              REDO
+            </button>
+            <span className="tool-readout" data-testid="timeline-history">
+              {timelineHistory.undo}U · {timelineHistory.redo}R
             </span>
           </div>
           <div className="director-transport">
