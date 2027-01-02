@@ -3601,6 +3601,7 @@ const LensDistortionShader = {
 
 const VolumetricFogShader = {
   uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
     tDepth: { value: null as THREE.DepthTexture | null },
     density: { value: 0.06 },
     fogColor: { value: new THREE.Vector3(0.62, 0.68, 0.8) },
