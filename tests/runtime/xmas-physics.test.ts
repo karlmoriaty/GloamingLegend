@@ -10,7 +10,7 @@ import {
   buildChristmasPhysicsScene,
   toChristmasWasmBodies,
 } from "../../apps/interior-viewer/src/xmasPhysicsScene";
-import { buildScenePhysicsWorld, readScenePhysicsSettings } from "../../packages/runtime/src/index";
+import { buildScenePhysicsWorld, createScenePhysicsPlayback, readScenePhysicsSettings } from "../../packages/runtime/src/index";
 import { createPhysicsSession } from "../../packages/runtime/src/physics-wasm";
 
 describe("Merry Christmas physics scene descriptors", () => {
@@ -73,11 +73,22 @@ describe("Merry Christmas physics scene descriptors", () => {
     expect(readScenePhysicsSettings(root)).toEqual({
       gravity: [0, XMAS_GRAVITY_Y, 0],
       fixedDeltaSeconds: XMAS_FIXED_DELTA,
+      solver: {
+        velocitySteps: 12,
+        positionSteps: 2,
+        baumgarte: 0.2,
+        speculativeContactDistance: 0.02,
+        penetrationSlop: 0.02,
+        minVelocityForRestitution: 1,
+        timeBeforeSleep: 0.5,
+        pointVelocitySleepThreshold: 0.03,
+      },
       joints: [],
     });
     const world = buildScenePhysicsWorld(root);
     expect(world.gravity).toEqual({ x: 0, y: XMAS_GRAVITY_Y, z: 0 });
     expect(world.fixedDeltaSeconds).toBe(XMAS_FIXED_DELTA);
+    expect(world.solver?.velocitySteps).toBe(12);
     expect(world.bodies).toHaveLength(descriptors.length);
     expect(Object.keys(world.bodyIndexByNodeId)).toHaveLength(descriptors.length);
     expect(world.bodies.filter((body) => body.shape === "plane" && body.motion === "static")).toHaveLength(1);
@@ -133,6 +144,25 @@ describe("Merry Christmas physics scene descriptors", () => {
     } finally {
       first.dispose();
       second.dispose();
+    }
+  });
+
+  it("drives the Christmas metadata scene through runtime scene physics playback", async () => {
+    const root = buildChristmasPhysicsScene();
+    const playback = await createScenePhysicsPlayback(root);
+    expect(playback).not.toBeNull();
+    try {
+      expect(playback!.bodyCount).toBe(1 + XMAS_GIFT_COUNT + XMAS_CANDY_COUNT + 1);
+      const gift = root.getObjectByName("xmas-gift-0")!;
+      const floor = root.getObjectByName("xmas-floor")!;
+      const startY = gift.position.y;
+      expect(playback!.advance(0.1)).toBeGreaterThan(0);
+      expect(playback!.stepIndex).toBeGreaterThan(0);
+      expect(gift.position.y).toBeLessThan(startY);
+      expect(floor.position.y).toBeCloseTo(0.02);
+      expect(playback!.setGravity({ x: 0, y: 0, z: 0 })).toBe(true);
+    } finally {
+      playback?.dispose();
     }
   });
 });
