@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillsRoot = resolve(root, ".qoder", "skills");
-const names = ["ffmpeg-skill", "video-shotcraft"];
+const names = ["gloaming-media", "gloaming-video"];
 const activePath = (name) => resolve(skillsRoot, name, "SKILL.md");
 const disabledPath = (name) => resolve(skillsRoot, name, "SKILL.disabled.md");
 const rel = (path) => path.slice(root.length + 1).replaceAll("\\", "/");
@@ -56,10 +56,10 @@ function usage() {
     [
       "Usage:",
       "  node tools/skill-toggle.mjs status",
-      "  node tools/skill-toggle.mjs toggle <ffmpeg-skill|video-shotcraft> <on|off>",
-      "  node tools/skill-toggle.mjs enable <ffmpeg-skill|video-shotcraft>",
-      "  node tools/skill-toggle.mjs disable <ffmpeg-skill|video-shotcraft>",
-      "  node tools/skill-toggle.mjs mode <both|ffmpeg-skill|video-shotcraft|none>",
+      "  node tools/skill-toggle.mjs toggle <gloaming-media|gloaming-video> <on|off>",
+      "  node tools/skill-toggle.mjs enable <gloaming-media|gloaming-video>",
+      "  node tools/skill-toggle.mjs disable <gloaming-media|gloaming-video>",
+      "  node tools/skill-toggle.mjs mode <both|gloaming-media|gloaming-video|none>",
       "",
       "Open a new Qoder session after switching so the discovered skill list refreshes.",
       "Switching is local workspace state: do not commit SKILL.disabled.md or the removed SKILL.md.",
@@ -93,13 +93,13 @@ try {
     if (changed) printStatus();
   } else if (command === "mode") {
     const modes = {
-      both: ["ffmpeg-skill", "video-shotcraft"],
-      "ffmpeg-skill": ["ffmpeg-skill"],
-      "video-shotcraft": ["video-shotcraft"],
+      both: ["gloaming-media", "gloaming-video"],
+      "gloaming-media": ["gloaming-media"],
+      "gloaming-video": ["gloaming-video"],
       none: [],
     };
     if (!Object.hasOwn(modes, first)) {
-      throw new Error(`Unknown mode '${first ?? ""}'. Choose both, ffmpeg-skill, video-shotcraft or none.`);
+      throw new Error(`Unknown mode '${first ?? ""}'. Choose both, gloaming-media, gloaming-video or none.`);
     }
     let changed = false;
     for (const name of names) {
