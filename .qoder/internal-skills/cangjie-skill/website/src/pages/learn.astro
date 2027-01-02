@@ -1,0 +1,297 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { canonicalUrl } from "@/lib/seo";
+import TitlePlate from "@/components/press/TitlePlate.astro";
+import Prompt from "@/components/press/Prompt.astro";
+import { getAgentInstallPrompt } from "@/lib/install";
+import { loadCatalog } from "@/lib/catalog";
+import { packQuestion } from "@/lib/edition";
+import { INSTALL, TRY, REPOSITORY, pipeline } from "@/press/edition";
+import { withBase } from "@/lib/urls";
+
+const entry = (await loadCatalog()).find((item) => item.slug === "viral-copywriting-skill")!;
+const packLink = withBase("/skills/" + entry.slug);
+const check =
+  "请告诉我这次实际读取了哪个 SKILL.md，概括你采用的步骤。再举一个不适合用这个方法的例子，并解释原因。";
+const sections = [
+  ["choose", "挑一个技能包"],
+  ["install", "安装技能包"],
+  ["use", "试着提问"],
+  ["distill", "蒸馏自己的材料"],
+  ["steps", "蒸馏的七步"],
+  ["verify", "验证是否生效"],
+  ["troubleshoot", "常见问题"],
+];
+---
+
+<BaseLayout
+  title="使用教程 — 仓颉 Skill"
+  description="从技能库安装一个现成的技能包，或使用仓颉 Skill 把书稿、视频字幕和播客转写稿做成可调用的方法。"
+  schema={{
+    mainEntity: {
+      "@type": "HowTo",
+      name: "安装和使用仓颉 Skill 技能包",
+      step: [
+        ["choose", "选择任务对应的技能包"],
+        ["install", "复制安装提示词，交给支持 Skills 的助手"],
+        ["use", "结合自己的材料提出问题"],
+        ["verify", "检查助手读取的文件和实际执行步骤"],
+      ].map(([id, text], index) => ({
+        "@type": "HowToStep",
+        position: index + 1,
+        text,
+        url: canonicalUrl("/learn") + "#" + id,
+      })),
+    },
+  }}
+>
+  <TitlePlate title="使用教程" type="learn">
+    想解决眼前的问题，可以<a href="#choose">用现成的技能包</a>。<br />
+    手里有一本书、一段字幕或访谈稿，可以<a href="#distill">自己蒸馏</a>。
+  </TitlePlate>
+
+  <div class="learn-layout shell">
+    <aside class="toc" aria-label="本页目录">
+      {
+        sections.map(([id, label], i) => (
+          <a href={"#" + id}>
+            <span>0{i + 1}</span>
+            {label}
+          </a>
+        ))
+      }
+    </aside>
+    <article>
+      <section id="choose">
+        <p class="eyebrow">01　/　Choose</p>
+        <h2>先挑一个手头的任务</h2>
+        <p>
+          假设你要给一款工具写标题。打开<a href={withBase("/skills")}>技能库</a>，搜索<a
+            href={withBase("/skills?q=文案")}>文案</a
+          >，点开<a href={packLink}>《爆款文案》</a>。浏览使用场景，确认这个技能包里有你要用的方法。
+        </p>
+        <details id="understand">
+          <summary>技能包、Skill 和能力卡有什么区别？</summary>
+          <p>
+            一个技能包可以放几个 Skill，也可以只有一个入口。AI 助手读取入口的 <code>SKILL.md</code
+            >，判断何时调用、需要什么材料、怎样执行。新版仓颉还能把许多方法写成能力卡，用到时再加载。入口数和方法数可能不同。
+          </p>
+          <pre><code>example-skill-pack/
+├── README.md
+├── research-analysis/
+│   └── SKILL.md
+└── decision-checklist/
+    └── SKILL.md</code></pre>
+        </details>
+      </section>
+      <section id="install">
+        <p class="eyebrow">02　/　Install</p>
+        <h2>把安装提示词发给 AI 助手</h2>
+        <p>
+          在技能包详情页复制安装提示词，发送给支持 Skills 的助手，如 Codex 或 Claude
+          Code。下面这条用的是《爆款文案》。
+        </p>
+        <Prompt text={getAgentInstallPrompt(entry)} action="复制安装提示词" />
+        <p>
+          请助手检查来源、目录和同名文件，并报告安装位置。涉及覆盖本地修改、运行未审查的脚本或增加权限时，先确认具体操作。
+        </p>
+      </section>
+      <section id="use">
+        <p class="eyebrow">03　/　Try it</p>
+        <h2>把问题说具体</h2>
+        <p>写清楚给谁看、他们有什么困扰、希望得到什么。这里用首页打字机演示过的「实用锦囊标题法」。</p>
+        <Prompt text={packQuestion(entry)} action="复制提问" />
+        <p>试着把「视频教程」换成你刚收藏的一期播客。检查新标题是否还说得清读者的具体烦恼和解决办法。</p>
+      </section>
+      <section id="distill">
+        <p class="eyebrow">04　/　Make your own</p>
+        <h2>从自己的材料里蒸馏方法</h2>
+        <h3>先安装仓颉 Skill</h3>
+        <p>
+          仓颉本身用来制作技能。把下面的安装请求发给助手，或去 <a
+            href={REPOSITORY + "/releases/latest"}
+            target="_blank"
+            rel="noopener noreferrer">GitHub Release ↗</a
+          > 手动下载通用 ZIP，解压后保留完整的 <code>cangjie-skill/</code> 目录。
+        </p>
+        <Prompt text={INSTALL} action="复制仓颉安装提示词" />
+        <h3>再给它一份原文</h3>
+        <p>
+          第一份材料可以很短。一章讲解方法的书稿、一段有具体步骤的字幕，或一期播客的文字稿都可以。先把材料交给助手，再发这条请求。
+        </p>
+        <Prompt text={TRY} action="复制蒸馏请求" />
+      </section>
+      <section id="steps">
+        <p class="eyebrow">05　/　RIA-TV++</p>
+        <h2>仓颉怎样把方法做成 Skill</h2>
+        <ol>
+          {
+            pipeline.map(([title, detail], i) => (
+              <li>
+                <>
+                  <span>0{i + 1}</span>
+                  <div>
+                    <>
+                      <strong>{title}</strong>
+                      <p>{detail}</p>
+                    </>
+                  </div>
+                </>
+              </li>
+            ))
+          }
+        </ol>
+      </section>
+      <section id="verify">
+        <p class="eyebrow">06　/　Verify</p>
+        <h2>确认助手用对了方法</h2>
+        <p>把下面的话接在刚完成的任务后面。对照安装目录和实际输出，看看步骤和方法的适用范围是否一致。</p>
+        <Prompt text={check} action="复制检查问题" />
+      </section>
+      <section id="troubleshoot">
+        <p class="eyebrow">07　/　FAQ</p>
+        <h2>常见问题</h2>
+        <details>
+          <summary>助手没有识别到 Skill 怎么办？</summary><p>
+            确认文件位于助手可读取的 <code>skill-name/SKILL.md</code
+            >，检查解压后是否多套了一层目录。新开一次会话，明确提到技能名再试。
+          </p>
+        </details>
+        <details>
+          <summary>一次装很多个技能包行吗？</summary><p>
+            可以。同名目录和相似的触发条件可能互相影响，建议先选一组经常要用的技能。
+          </p>
+        </details>
+        <details>
+          <summary>材料会发送到哪里？</summary><p>
+            本站的复制按钮只把文字放到剪贴板。你把材料交给助手后，具体处理方式取决于使用的助手、模型服务以及技能调用的外部服务。请先查看相应配置和脚本。
+          </p>
+        </details>
+      </section>
+    </article>
+  </div>
+</BaseLayout>
+<style>
+  .learn-layout {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(0, 760px);
+    gap: 6vw;
+    border-top: 1px solid var(--ink);
+    padding-top: 46px;
+  }
+  .toc {
+    position: sticky;
+    top: 111px;
+    align-self: start;
+    max-width: 269px;
+  }
+  .toc a {
+    display: flex;
+    gap: 22px;
+    align-items: center;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--line);
+    font: 540 17px var(--song);
+  }
+  .toc span,
+  li span {
+    font: 13px var(--type);
+    color: var(--blue);
+  }
+  .toc a:hover {
+    color: var(--blue);
+  }
+  section {
+    scroll-margin-top: 84px;
+    padding: 52px 0 48px;
+    border-bottom: 1px solid var(--line);
+  }
+  section:first-child {
+    padding-top: 0;
+    scroll-margin-top: 124px;
+  }
+  h2,
+  h3 {
+    margin: 0 0 18px;
+    font: 620 clamp(27px, 2.65vw, 37px) / 1.3 var(--song);
+    letter-spacing: -0.03em;
+  }
+  h3 {
+    font-size: 22px;
+    margin: 30px 0 12px;
+  }
+  article > section > p:not(.eyebrow),
+  details p {
+    font-size: 16px;
+    line-height: 1.92;
+    color: #333946;
+    text-wrap: pretty;
+  }
+  p:last-child {
+    margin-bottom: 0;
+  }
+  code {
+    font: 14px/1.65 var(--type);
+    overflow-wrap: anywhere;
+  }
+  pre {
+    padding: 18px 23px;
+    background: var(--soft);
+    overflow: auto;
+  }
+  article a,
+  :global(.learn .lede) a {
+    color: var(--blue);
+    text-decoration: underline;
+    text-underline-offset: 0.28em;
+    text-decoration-thickness: 1px;
+  }
+  details {
+    padding: 19px 0;
+    border-top: 1px solid var(--line);
+    scroll-margin-top: 100px;
+  }
+  summary {
+    font: 600 19px/1.5 var(--song);
+    cursor: pointer;
+  }
+  details[open] summary,
+  summary:hover {
+    color: var(--blue);
+  }
+  ol {
+    margin: 28px 0 0;
+    padding: 0;
+  }
+  li {
+    list-style: none;
+    display: flex;
+    gap: 23px;
+    border-top: 1px solid var(--line);
+    padding: 17px 0;
+  }
+  li span {
+    padding-top: 6px;
+  }
+  li strong {
+    font: 580 19px var(--song);
+  }
+  li p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  @media (max-width: 780px) {
+    .learn-layout {
+      grid-template-columns: 100%;
+      padding-top: 30px;
+    }
+    .toc {
+      display: none;
+    }
+    section {
+      padding: 36px 0;
+      scroll-margin-top: 60px;
+    }
+  }
+</style>
