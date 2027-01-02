@@ -998,7 +998,7 @@ export function App() {
     const preset = postSettingsForFxPreset(value);
     if (!preset) return;
     if (!instance.setPostSettings(preset)) {
-      setFxNote("FX NEEDS WEBGL2 BACKEND");
+      setFxNote("FX UNAVAILABLE");
       return;
     }
     setFxPreset(value as CinematicFxPreset);
@@ -1026,7 +1026,7 @@ export function App() {
         },
       };
       if (!instance.setPostSettings(next)) {
-        setFxLutNote("FX NEEDS WEBGL2 BACKEND");
+        setFxLutNote("FX UNAVAILABLE");
         return;
       }
       setFxPreset("custom");
@@ -2922,7 +2922,7 @@ export function App() {
         </section>
 
         <section className="field-group">
-          <div className="field-label"><span>Cinematic FX</span><span className="mono">POST · WEBGL2</span></div>
+          <div className="field-label"><span>Cinematic FX</span><span className="mono" data-testid="fx-post-backend">POST · {backend === "webgpu" ? "WEBGPU" : "WEBGL2"}</span></div>
           <select
             className="select"
             data-testid="fx-preset"

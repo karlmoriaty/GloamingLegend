@@ -303,7 +303,7 @@ export interface Experience {
   setSelection(nodeIds: readonly string[]): void;
   setQuality(quality: QualityTier): void;
   applyLighting(update: LightingUpdate): void;
-  /** Replaces the runtime post-processing chain (WebGL2 backend only); null disables post. Returns false when unsupported. */
+  /** Replaces the runtime post-processing chain (WebGL2 and WebGPU backends); null disables post. Returns false when unsupported. */
   setPostSettings(post: PostSettings | null): boolean;
   /** Active runtime post-processing settings (environment extras or the latest setPostSettings call), or null. */
   getPostSettings(): PostSettings | null;
@@ -3601,6 +3601,7 @@ const LensDistortionShader = {
 
 const VolumetricFogShader = {
   uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
     tDepth: { value: null as THREE.DepthTexture | null },
     density: { value: 0.06 },
     fogColor: { value: new THREE.Vector3(0.62, 0.68, 0.8) },
@@ -3702,7 +3703,6 @@ const VolumetricFogShader = {
  * Builds the WebGL2 post chain for a v2 scene: RenderPass -> VolumetricFog -> SSAO -> Bokeh -> Bloom -> Halation
  * -> AnamorphicStreak -> ColorGrade -> Lut -> VolumetricLight -> LensDistortion -> CameraMotionBlur -> Vignette/Grain
  * -> WidescreenMatte -> SMAA -> OutputPass. Returns null when post is absent/disabled or quality is low.
- * WebGPU keeps the direct render path.
  */
 function createPostPipeline(
   renderer: THREE.WebGLRenderer,
@@ -4142,6 +4142,707 @@ function createPostPipeline(
   };
 }
 
+interface WebGPUPostModules {
+  tsl: any;
+  webgpu: any;
+  bloom: any;
+  ao: any;
+  dof: any;
+  smaa: any;
+}
+
+let webgpuPostModulesPromise: Promise<WebGPUPostModules | null> | null = null;
+
+function loadWebGPUPostModules(): Promise<WebGPUPostModules | null> {
+  if (!webgpuPostModulesPromise) {
+    webgpuPostModulesPromise = Promise.all([
+      import("three/tsl"),
+      import("three/webgpu"),
+      import("three/addons/tsl/display/BloomNode.js"),
+      import("three/addons/tsl/display/GTAONode.js"),
+      import("three/addons/tsl/display/DepthOfFieldNode.js"),
+      import("three/addons/tsl/display/SMAANode.js"),
+    ])
+      .then(([tsl, webgpu, bloomModule, aoModule, dofModule, smaaModule]) => ({
+        tsl,
+        webgpu,
+        bloom: (bloomModule as { bloom: unknown }).bloom,
+        ao: (aoModule as { ao: unknown }).ao,
+        dof: (dofModule as { dof: unknown }).dof,
+        smaa: (smaaModule as { smaa: unknown }).smaa,
+      }))
+      .catch(() => null);
+  }
+  return webgpuPostModulesPromise;
+}
+
+/**
+ * Builds the WebGPU TSL post chain mirroring the WebGL2 pass order and shader math.
+ * Every stage samples explicit screen UVs so chained effects match the WebGL2 implementation.
+ */
+function createWebGPUPostPipeline(
+  renderer: ExperienceRenderer,
+  modules: WebGPUPostModules,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  environment: EnvironmentSettings,
+  quality: QualityTier,
+): PostPipeline | null {
+  const settings = resolvePostSettings(environment, quality);
+  if (!settings.enabled) return null;
+  const { tsl, webgpu } = modules;
+  const domElement = renderer.domElement;
+  let logicalWidth = Math.max(1, domElement.clientWidth || domElement.width || 1);
+  let logicalHeight = Math.max(1, domElement.clientHeight || domElement.height || 1);
+  let pixelRatio = Math.max(0.1, (renderer as unknown as { getPixelRatio(): number }).getPixelRatio());
+  let elapsed = 0;
+  const rttNodes: any[] = [];
+  const disposables: any[] = [];
+  const ownedTextures: THREE.Texture[] = [];
+  const resizeUpdaters: Array<() => void> = [];
+
+  const {
+    Fn,
+    Loop,
+    uv,
+    vec2,
+    vec3,
+    vec4,
+    float,
+    int,
+    uniform,
+    mix,
+    clamp,
+    smoothstep,
+    step,
+    fract,
+    floor,
+    exp,
+    pow,
+    sin,
+    cos,
+    dot,
+    normalize,
+    max,
+    min,
+    select,
+    texture,
+    convertToTexture,
+  } = tsl;
+
+  const hash31 = (p: any) => {
+    const p1 = fract(p.mul(vec3(0.1031, 0.103, 0.0973)));
+    const p2 = p1.add(dot(p1, vec3(p1.y, p1.z, p1.x).add(33.33)));
+    return fract(p2.x.add(p2.y).mul(p2.z));
+  };
+  const valueNoise = (p: any) => {
+    const cell = floor(p);
+    const f = fract(p);
+    const u = f.mul(f).mul(float(3).sub(f.mul(2)));
+    const n000 = hash31(cell);
+    const n100 = hash31(cell.add(vec3(1, 0, 0)));
+    const n010 = hash31(cell.add(vec3(0, 1, 0)));
+    const n110 = hash31(cell.add(vec3(1, 1, 0)));
+    const n001 = hash31(cell.add(vec3(0, 0, 1)));
+    const n101 = hash31(cell.add(vec3(1, 0, 1)));
+    const n011 = hash31(cell.add(vec3(0, 1, 1)));
+    const n111 = hash31(cell.add(vec3(1, 1, 1)));
+    return mix(
+      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+      u.z,
+    );
+  };
+  const luma = (color: any) => dot(color, vec3(0.2126, 0.7152, 0.0722));
+
+  // Single-sample pass: multisampled depth breaks GTAO normal reconstruction; SMAA handles AA like the WebGL2 chain.
+  const scenePass = tsl.pass(scene, camera, { samples: 0 });
+  const sceneDepth = scenePass.getTextureNode("depth");
+  let root: any = scenePass.getTextureNode("output");
+  const convert = (node: any) => {
+    const converted = convertToTexture(node);
+    if (converted && converted.isRTTNode && !rttNodes.includes(converted)) rttNodes.push(converted);
+    return converted;
+  };
+
+  const timeUniform = uniform(0);
+  const inverseProjectionUniform = uniform(new THREE.Matrix4());
+  const cameraWorldUniform = uniform(new THREE.Matrix4());
+  const cameraPositionUniform = uniform(new THREE.Vector3());
+  const cameraNearUniform = uniform(0.1);
+  const cameraFarUniform = uniform(100);
+
+  if (settings.fog) {
+    const fog = settings.fog;
+    const fogInput = convert(root);
+    const fogFn = Fn(() => {
+      const uvNode = uv();
+      const base = fogInput.sample(uvNode);
+      const depth = sceneDepth.sample(uvNode).r;
+      const surfaceDistance = cameraNearUniform
+        .mul(cameraFarUniform)
+        .div(max(cameraFarUniform.add(depth.mul(cameraNearUniform.sub(cameraFarUniform))), 0.0001));
+      const endDistance = min(surfaceDistance, fog.maxDistance);
+      const clip = vec4(vec2(uvNode.x, float(1).sub(uvNode.y)).mul(2).sub(1), 1, 1);
+      const view = inverseProjectionUniform.mul(clip);
+      const viewNormalized = view.div(view.w);
+      const dirView = normalize(viewNormalized.xyz);
+      const dirWorld = normalize(cameraWorldUniform.mul(vec4(dirView, 0)).xyz);
+      const stepLength = endDistance.div(max(float(fog.steps), 1));
+      const sunDir = normalize(vec3(fog.sunDirection[0], fog.sunDirection[1], fog.sunDirection[2]));
+      const sunPhase = pow(max(dot(dirWorld, sunDir), 0), 6);
+      const lightColor = vec3(fog.color[0], fog.color[1], fog.color[2]).add(
+        vec3(fog.sunColor[0], fog.sunColor[1], fog.sunColor[2]).mul(sunPhase).mul(0.45),
+      );
+      const transmittance = float(1).toVar();
+      const scattered = vec3(0).toVar();
+      const loopEnd = Math.min(48, Math.max(1, Math.ceil(fog.steps)));
+      Loop({ start: int(0), end: int(loopEnd), type: "int", condition: "<" }, ({ i }: any) => {
+        const fi = float(i);
+        const sampleOn = step(fi.add(0.5), float(fog.steps));
+        const travel = stepLength.mul(fi.add(0.5));
+        const pos = cameraPositionUniform.add(dirWorld.mul(travel));
+        const height = max(pos.y.sub(fog.baseHeight), 0);
+        const wisp = float(0.72).add(float(0.28).mul(valueNoise(pos.mul(0.85).add(vec3(timeUniform.mul(0.04), 0, 0)))));
+        const localDensity = float(fog.density).mul(exp(float(-fog.heightFalloff).mul(height))).mul(wisp);
+        const alpha = float(1).sub(exp(localDensity.mul(stepLength).mul(sampleOn).mul(-1))).toVar();
+        scattered.addAssign(transmittance.mul(alpha).mul(lightColor));
+        transmittance.mulAssign(float(1).sub(alpha));
+      });
+      return vec4(base.rgb.mul(transmittance).add(scattered), base.a);
+    });
+    root = fogFn();
+  }
+
+  if (settings.sky) {
+    const sky = settings.sky;
+    const skyInput = convert(root);
+    const skyFn = Fn(() => {
+      const uvNode = uv();
+      const base = skyInput.sample(uvNode);
+      const depth = sceneDepth.sample(uvNode).r;
+      const surfaceDistance = cameraNearUniform
+        .mul(cameraFarUniform)
+        .div(max(cameraFarUniform.add(depth.mul(cameraNearUniform.sub(cameraFarUniform))), 0.0001));
+      const skyMask = smoothstep(cameraFarUniform.mul(0.995), cameraFarUniform, surfaceDistance);
+      const clip = vec4(vec2(uvNode.x, float(1).sub(uvNode.y)).mul(2).sub(1), 1, 1);
+      const view = inverseProjectionUniform.mul(clip);
+      const viewNormalized = view.div(view.w);
+      const dirView = normalize(viewNormalized.xyz);
+      const dirWorld = normalize(cameraWorldUniform.mul(vec4(dirView, 0)).xyz);
+      const elevation = clamp(dirWorld.y, 0, 1);
+      const horizon = pow(float(1).sub(elevation), 2.4);
+      const sunDir = normalize(vec3(sky.sunDirection[0], sky.sunDirection[1], sky.sunDirection[2]));
+      const sunAmount = max(dot(dirWorld, sunDir), 0);
+      const sunGlow = vec3(sky.sunColor[0], sky.sunColor[1], sky.sunColor[2]).mul(
+        pow(sunAmount, 10).mul(0.55).add(pow(sunAmount, 220).mul(2)),
+      );
+      const skyColor = mix(
+        vec3(sky.zenithColor[0], sky.zenithColor[1], sky.zenithColor[2]),
+        vec3(sky.horizonColor[0], sky.horizonColor[1], sky.horizonColor[2]),
+        horizon,
+      ).add(sunGlow);
+      const transmittance = float(1).toVar();
+      const cloudScatter = vec3(0).toVar();
+      const dirY = max(dirWorld.y, 0.025);
+      const tStart = max(float(28).div(dirY), 1);
+      const tEnd = min(float(72).div(dirY), 600);
+      const cloudOn = step(0.025, dirWorld.y)
+        .mul(step(tStart, tEnd))
+        .mul(step(0.001, float(sky.density)));
+      const stepLength = tEnd.sub(tStart).div(max(float(sky.steps), 1));
+      const drift = timeUniform.mul(sky.speed);
+      const threshold = float(1).sub(sky.coverage);
+      const cloudColor = vec3(sky.cloudColor[0], sky.cloudColor[1], sky.cloudColor[2]);
+      const skySunColor = vec3(sky.sunColor[0], sky.sunColor[1], sky.sunColor[2]);
+      const loopEnd = Math.min(24, Math.max(1, Math.ceil(sky.steps)));
+      Loop({ start: int(0), end: int(loopEnd), type: "int", condition: "<" }, ({ i }: any) => {
+        const fi = float(i);
+        const sampleOn = step(fi.add(0.5), float(sky.steps));
+        const travel = tStart.add(stepLength.mul(fi.add(0.5)));
+        const pos = cameraPositionUniform.add(dirWorld.mul(travel));
+        const samplePos = pos.mul(0.035).add(vec3(drift.mul(0.35), 0, drift.mul(0.15)));
+        const n = valueNoise(samplePos).mul(0.65).add(valueNoise(samplePos.mul(2.1).add(13.7)).mul(0.35));
+        const localDensity = smoothstep(threshold, threshold.add(0.25), n).mul(sky.density).mul(1.8);
+        const alpha = float(1)
+          .sub(exp(localDensity.mul(stepLength).mul(0.02).mul(sampleOn).mul(-1)))
+          .mul(sampleOn)
+          .mul(cloudOn);
+        const lightSample = valueNoise(samplePos.add(sunDir.mul(0.6)));
+        const sunFactor = pow(max(dot(dirWorld, sunDir), 0), 2);
+        const lit = cloudColor
+          .mul(float(0.55).add(lightSample.mul(0.45)))
+          .add(skySunColor.mul(sunFactor).mul(0.35));
+        cloudScatter.addAssign(transmittance.mul(alpha).mul(lit));
+        transmittance.mulAssign(float(1).sub(alpha));
+      });
+      const skyFinal = skyColor.mul(transmittance).add(cloudScatter).mul(sky.intensity);
+      return vec4(mix(base.rgb, skyFinal, skyMask), base.a);
+    });
+    root = skyFn();
+  }
+
+  if (settings.ao) {
+    const aoInput = convert(root);
+    const aoNode: any = modules.ao(sceneDepth, null, camera);
+    aoNode.radius.value = Math.max(0.05, settings.ao.radius * 8);
+    aoNode.scale.value = Math.max(0.01, settings.ao.intensity);
+    disposables.push(aoNode);
+    const aoTexture = aoNode.getTextureNode();
+    root = Fn(() => {
+      const uvNode = uv();
+      const colorSample = aoInput.sample(uvNode);
+      const aoSample = aoTexture.sample(uvNode);
+      return vec4(colorSample.rgb.mul(aoSample.rgb), colorSample.a);
+    })();
+  }
+
+  if (settings.dof) {
+    const dof = settings.dof;
+    const dofInput = convert(root);
+    const bokehUniform = uniform(0.01 * logicalWidth * pixelRatio);
+    resizeUpdaters.push(() => {
+      bokehUniform.value = 0.01 * logicalWidth * pixelRatio;
+    });
+    const dofNode: any = modules.dof(
+      dofInput,
+      scenePass.getViewZNode(),
+      Math.max(0.01, dof.focusDistance),
+      Math.max(0.01, dof.focalLength),
+      bokehUniform,
+    );
+    disposables.push(dofNode);
+    // DepthOfFieldNode's texture node does not reference the node itself, so keep the node in the graph to run updateBefore.
+    root = dofNode;
+  }
+
+  if (settings.bloom && settings.bloom.strength > 0) {
+    const bloomSettings = settings.bloom;
+    const bloomInput = convert(root);
+    const bloomNode: any = modules.bloom(
+      bloomInput,
+      bloomSettings.strength,
+      bloomSettings.radius,
+      bloomSettings.threshold,
+    );
+    disposables.push(bloomNode);
+    const bloomTexture = bloomNode.getTextureNode();
+    root = Fn(() => {
+      const uvNode = uv();
+      const base = bloomInput.sample(uvNode);
+      const bloomSample = bloomTexture.sample(uvNode);
+      return vec4(base.rgb.add(bloomSample.rgb), base.a);
+    })();
+  }
+
+  if (settings.halation) {
+    const halation = settings.halation;
+    const halationInput = convert(root);
+    const aspectUniform = uniform(logicalWidth / logicalHeight);
+    resizeUpdaters.push(() => {
+      aspectUniform.value = logicalWidth / logicalHeight;
+    });
+    const halationFn = Fn(() => {
+      const uvNode = uv();
+      const base = halationInput.sample(uvNode);
+      const safeAspect = max(aspectUniform, 0.001);
+      const safeRadius = Math.max(halation.radius, 0.0001);
+      const halo = vec3(0).toVar();
+      const tint = vec3(halation.tint[0], halation.tint[1], halation.tint[2]);
+      Loop({ start: int(1), end: int(17), type: "int", condition: "<" }, ({ i }: any) => {
+        const fi = float(i);
+        const angle = fi.mul(2.399963);
+        const dist = fi.div(16).sqrt().mul(halation.radius);
+        const offset = vec2(cos(angle).div(safeAspect), sin(angle)).mul(dist);
+        const sampleColor = halationInput
+          .sample(clamp(uvNode.add(offset), vec2(0.001), vec2(0.999)))
+          .rgb.toVar();
+        const bright = smoothstep(halation.threshold, halation.threshold * 1.6, luma(sampleColor));
+        const weight = float(1).sub(float(0.45).mul(dist.div(safeRadius)));
+        halo.addAssign(sampleColor.mul(bright).mul(weight));
+      });
+      halo.divAssign(16);
+      const bleed = halo.mul(tint).mul(halation.strength).mul(1.9);
+      return vec4(base.rgb.add(bleed), base.a);
+    });
+    root = halationFn();
+  }
+
+  if (settings.anamorphic) {
+    const anamorphic = settings.anamorphic;
+    const anamorphicInput = convert(root);
+    const anamorphicFn = Fn(() => {
+      const uvNode = uv();
+      const base = anamorphicInput.sample(uvNode);
+      const tint = vec3(anamorphic.tint[0], anamorphic.tint[1], anamorphic.tint[2]);
+      const streak = vec3(0).toVar();
+      const norm = float(0).toVar();
+      const minUv = vec2(0.001);
+      const maxUv = vec2(0.999);
+      Loop({ start: int(1), end: int(25), type: "int", condition: "<" }, ({ i }: any) => {
+        const t = float(i).div(24);
+        const w = exp(t.mul(t).mul(-4.5));
+        const offset = vec2(anamorphic.stretch, 0).mul(t);
+        const leftSample = anamorphicInput.sample(clamp(uvNode.sub(offset), minUv, maxUv)).rgb.toVar();
+        const rightSample = anamorphicInput.sample(clamp(uvNode.add(offset), minUv, maxUv)).rgb.toVar();
+        const leftWeight = smoothstep(anamorphic.threshold, anamorphic.threshold * 1.8, luma(leftSample));
+        const rightWeight = smoothstep(anamorphic.threshold, anamorphic.threshold * 1.8, luma(rightSample));
+        streak.addAssign(leftSample.mul(leftWeight).add(rightSample.mul(rightWeight)).mul(w));
+        norm.addAssign(w.mul(2));
+      });
+      const normalized = streak.div(max(norm, 0.0001));
+      const flare = normalized.mul(tint).mul(anamorphic.strength).mul(2.8);
+      return vec4(base.rgb.add(flare), base.a);
+    });
+    root = anamorphicFn();
+  }
+
+  if (settings.grade || settings.lut) {
+    const gradeInput = convert(root);
+    const grade = settings.grade;
+    let gradeParams: {
+      saturation: number;
+      contrast: number;
+      temperature: number;
+      shadowTint: [number, number, number];
+      highlightTint: [number, number, number];
+    } | null = null;
+    if (grade) {
+      const params = GRADE_PRESET_PARAMS[grade.preset];
+      const mixAmount = clampNumber(grade.intensity, 0, 2);
+      gradeParams = {
+        saturation: 1 + (params.saturation - 1) * mixAmount,
+        contrast: 1 + (params.contrast - 1) * mixAmount,
+        temperature: params.temperature * mixAmount,
+        shadowTint: [
+          params.shadowTint[0] * mixAmount,
+          params.shadowTint[1] * mixAmount,
+          params.shadowTint[2] * mixAmount,
+        ],
+        highlightTint: [
+          params.highlightTint[0] * mixAmount,
+          params.highlightTint[1] * mixAmount,
+          params.highlightTint[2] * mixAmount,
+        ],
+      };
+    }
+    let lutTextureNode: any = null;
+    let lutSize = COLOR_LUT_SIZE;
+    let lutIntensity = 1;
+    if (settings.lut) {
+      const customLut = settings.lut.custom;
+      const presetLut = settings.lut.preset ?? "bleach-bypass";
+      const lutData = customLut
+        ? { size: customLut.size, data: buildColorLutAtlasFromValues(customLut.size, customLut.values) }
+        : buildColorLutData(presetLut);
+      const lutTexture = new THREE.DataTexture(
+        lutData.data,
+        lutData.size,
+        lutData.size * lutData.size,
+        THREE.RGBAFormat,
+        THREE.UnsignedByteType,
+      );
+      lutTexture.name = `Gloaming.Lut.${customLut ? "custom" : presetLut}`;
+      lutTexture.minFilter = THREE.LinearFilter;
+      lutTexture.magFilter = THREE.LinearFilter;
+      lutTexture.wrapS = THREE.ClampToEdgeWrapping;
+      lutTexture.wrapT = THREE.ClampToEdgeWrapping;
+      lutTexture.generateMipmaps = false;
+      lutTexture.flipY = false;
+      lutTexture.needsUpdate = true;
+      ownedTextures.push(lutTexture);
+      lutTextureNode = texture(lutTexture);
+      lutSize = lutData.size;
+      lutIntensity = settings.lut.intensity;
+    }
+    const colorFn = Fn(() => {
+      const uvNode = uv();
+      const inputSample = gradeInput.sample(uvNode);
+      let color = max(inputSample.rgb, vec3(0)).toVar();
+      if (gradeParams) {
+        const l = luma(color);
+        let graded = mix(vec3(l), color, gradeParams.saturation);
+        graded = graded.sub(0.18).mul(gradeParams.contrast).add(0.18);
+        graded = vec3(
+          graded.x.mul(1 + gradeParams.temperature * 0.35),
+          graded.y,
+          graded.z.mul(1 - gradeParams.temperature * 0.35),
+        );
+        graded = graded.add(
+          vec3(gradeParams.shadowTint[0], gradeParams.shadowTint[1], gradeParams.shadowTint[2]).mul(
+            float(1).sub(smoothstep(0, 0.4, l)),
+          ),
+        );
+        graded = graded.add(
+          vec3(gradeParams.highlightTint[0], gradeParams.highlightTint[1], gradeParams.highlightTint[2]).mul(
+            smoothstep(0.45, 1, l),
+          ),
+        );
+        color = max(graded, vec3(0)).toVar();
+      }
+      if (lutTextureNode) {
+        const peak = max(max(color.x, color.y), color.z);
+        const normalized = clamp(color.div(max(peak, 1)), vec3(0), vec3(1));
+        const scale = float(lutSize - 1);
+        const height = float(lutSize * lutSize);
+        const blue = normalized.z.mul(scale);
+        const slice0 = floor(blue);
+        const slice1 = min(slice0.add(1), scale);
+        const blend = blue.sub(slice0);
+        const r = normalized.x.mul(scale);
+        const g = normalized.y.mul(scale);
+        const u = r.add(0.5).div(lutSize);
+        const v0 = slice0.mul(lutSize).add(g).add(0.5).div(height);
+        const v1 = slice1.mul(lutSize).add(g).add(0.5).div(height);
+        const a = lutTextureNode.sample(vec2(u, v0)).rgb;
+        const b = lutTextureNode.sample(vec2(u, v1)).rgb;
+        const mapped = mix(a, b, blend).mul(max(peak, 1));
+        color = mix(color, mapped, clampNumber(lutIntensity, 0, 2)).toVar();
+      }
+      return vec4(color, inputSample.a);
+    });
+    root = colorFn();
+  }
+
+  if (settings.volumetric) {
+    const volumetric = settings.volumetric;
+    const volumetricInput = convert(root);
+    const aspectUniform = uniform(logicalWidth / logicalHeight);
+    resizeUpdaters.push(() => {
+      aspectUniform.value = logicalWidth / logicalHeight;
+    });
+    const samples = Math.max(1, volumetric.samples);
+    const volumetricFn = Fn(() => {
+      const uvNode = uv();
+      const base = volumetricInput.sample(uvNode).rgb;
+      const aspectScale = vec2(aspectUniform, 1);
+      const center = vec2(volumetric.center[0], volumetric.center[1]);
+      const delta = center.mul(aspectScale).sub(uvNode.mul(aspectScale)).div(max(float(samples), 1)).mul(0.92);
+      const sampleUv = uvNode.toVar();
+      const weight = float(1).toVar();
+      const accum = vec3(0).toVar();
+      const loopEnd = Math.min(48, Math.max(1, Math.ceil(samples)));
+      Loop({ start: int(0), end: int(loopEnd), type: "int", condition: "<" }, ({ i }: any) => {
+        const sampleOn = step(float(i).add(0.5), float(samples));
+        sampleUv.addAssign(delta.div(aspectScale).mul(sampleOn));
+        const sampleColor = volumetricInput.sample(sampleUv).rgb.toVar();
+        const brightness = max(max(sampleColor.x, sampleColor.y), sampleColor.z);
+        const contribution = smoothstep(volumetric.threshold, volumetric.threshold + 0.45, brightness);
+        accum.addAssign(sampleColor.mul(contribution).mul(weight).mul(sampleOn));
+        weight.mulAssign(mix(1, volumetric.decay, sampleOn));
+      });
+      const scaled = accum.div(max(float(samples), 1));
+      const edgeFade = smoothstep(
+        0,
+        0.08,
+        min(min(uvNode.x, float(1).sub(uvNode.x)), min(uvNode.y, float(1).sub(uvNode.y))),
+      );
+      return vec4(base.add(scaled.mul(volumetric.intensity).mul(1.2).mul(edgeFade)), 1);
+    });
+    root = volumetricFn();
+  }
+
+  if (settings.lens) {
+    const lens = settings.lens;
+    const lensInput = convert(root);
+    const aspectUniform = uniform(logicalWidth / logicalHeight);
+    resizeUpdaters.push(() => {
+      aspectUniform.value = logicalWidth / logicalHeight;
+    });
+    const lensFn = Fn(() => {
+      const uvNode = uv();
+      const center = vec2(lens.center[0], lens.center[1]);
+      const delta = uvNode.sub(center);
+      const aspectDelta = delta.mul(vec2(aspectUniform, 1));
+      const maxRadiusSq = float(0.25).mul(aspectUniform).mul(aspectUniform).add(0.25);
+      const r2 = clamp(dot(aspectDelta, aspectDelta).div(max(0.0001, maxRadiusSq)), 0, 1);
+      const scale = float(1).sub(float(lens.distortion).mul(0.6).mul(float(1).sub(r2)));
+      const minUv = vec2(0.001);
+      const maxUv = vec2(0.999);
+      const baseUv = clamp(center.add(delta.mul(scale)), minUv, maxUv);
+      const redUv = clamp(center.add(delta.mul(scale.add(float(lens.chromatic).mul(r2)))), minUv, maxUv);
+      const blueUv = clamp(center.add(delta.mul(scale.sub(float(lens.chromatic).mul(r2)))), minUv, maxUv);
+      return vec4(
+        lensInput.sample(redUv).r,
+        lensInput.sample(baseUv).g,
+        lensInput.sample(blueUv).b,
+        1,
+      );
+    });
+    root = lensFn();
+  }
+
+  let motionUpdate: (() => void) | null = null;
+  if (settings.motionBlur) {
+    const motionBlur = settings.motionBlur;
+    const motionInput = convert(root);
+    const velocityUniform = uniform(new THREE.Vector2(0, 0));
+    const zoomUniform = uniform(0);
+    const rotationUniform = uniform(0);
+    const depthParallax = motionBlur.depthParallax ?? 0;
+    const hasParallax = depthParallax > 0.001 && camera instanceof THREE.PerspectiveCamera && camera.far > camera.near;
+    let previousSample: CameraMotionSample | null = null;
+    const motionFn = Fn(() => {
+      const uvNode = uv();
+      const baseColor = motionInput.sample(uvNode);
+      const centered = uvNode.sub(0.5);
+      const swirl = vec2(centered.y.mul(-1), centered.x).mul(rotationUniform);
+      let depthScale: any = float(1);
+      if (hasParallax) {
+        const linearize = (depthValue: any) =>
+          cameraNearUniform
+            .mul(cameraFarUniform)
+            .div(max(cameraFarUniform.add(depthValue.mul(cameraNearUniform.sub(cameraFarUniform))), 0.0001));
+        const focusDepth = linearize(sceneDepth.sample(vec2(0.5, 0.5)).r);
+        const pixelDepth = linearize(sceneDepth.sample(uvNode).r);
+        const ratio = clamp(focusDepth.div(max(pixelDepth, 0.0001)), 0.15, 4);
+        depthScale = mix(1, ratio, depthParallax);
+      }
+      const offset = velocityUniform.add(swirl).add(centered.mul(zoomUniform)).mul(depthScale);
+      const accum = vec3(0).toVar();
+      const weight = float(0).toVar();
+      const sampleCount = motionBlur.samples;
+      const loopEnd = Math.min(24, Math.max(1, Math.ceil(sampleCount)));
+      Loop({ start: int(0), end: int(loopEnd), type: "int", condition: "<" }, ({ i }: any) => {
+        const fi = float(i);
+        const on = step(fi.add(0.5), float(sampleCount));
+        const t = fi.add(0.5).div(max(float(sampleCount), 1)).sub(0.5);
+        const sampleUv = clamp(uvNode.add(offset.mul(t).mul(on)), vec2(0.001), vec2(0.999));
+        accum.addAssign(motionInput.sample(sampleUv).rgb.mul(on));
+        weight.addAssign(on);
+      });
+      return vec4(accum.div(max(weight, 1)), baseColor.a);
+    });
+    root = motionFn();
+    motionUpdate = () => {
+      let vx = 0;
+      let vy = 0;
+      let zoom = 0;
+      let rotation = 0;
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.updateMatrixWorld();
+        cameraNearUniform.value = camera.near;
+        cameraFarUniform.value = camera.far;
+        const position = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const quaternion = new THREE.Quaternion();
+        camera.getWorldQuaternion(quaternion);
+        const sample: CameraMotionSample = {
+          position: [position.x, position.y, position.z],
+          quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+          fov: camera.fov,
+          aspect: camera.aspect > 0 ? camera.aspect : logicalWidth / Math.max(1, logicalHeight),
+        };
+        if (previousSample) {
+          const motion = computeCameraMotionVector(previousSample, sample, motionBlur.maxBlur);
+          vx = motion.velocity[0] * motionBlur.strength;
+          vy = motion.velocity[1] * motionBlur.strength;
+          zoom = motion.zoom * motionBlur.strength;
+          rotation = motion.rotation * motionBlur.strength;
+        }
+        previousSample = sample;
+      }
+      velocityUniform.value.set(vx, vy);
+      zoomUniform.value = zoom;
+      rotationUniform.value = rotation;
+    };
+  }
+
+  if (settings.vignette > 0 || settings.grain > 0 || settings.matte) {
+    const postInput = convert(root);
+    const matte = settings.matte;
+    const matteViewAspectUniform = uniform(logicalWidth / logicalHeight);
+    resizeUpdaters.push(() => {
+      matteViewAspectUniform.value = logicalWidth / logicalHeight;
+    });
+    const vignette = settings.vignette;
+    const grain = settings.grain;
+    const finishFn = Fn(() => {
+      const uvNode = uv();
+      let color: any = postInput.sample(uvNode).toVar();
+      if (vignette > 0 || grain > 0) {
+        const dist = tsl.length(uvNode.sub(0.5));
+        const vignetteFactor = float(1).sub(smoothstep(0.35, 0.85, dist));
+        const rgb = color.rgb.mul(mix(1, vignetteFactor, clampNumber(vignette, 0, 1)));
+        const noise = fract(
+          sin(dot(uvNode.mul(vec2(1920, 1080)), vec2(12.9898, 78.233)).add(timeUniform)).mul(43758.5453),
+        ).sub(0.5);
+        color = vec4(rgb.add(noise.mul(grain)), color.a);
+      }
+      if (matte) {
+        const safeView = max(matteViewAspectUniform, 0.001);
+        const safeTarget = max(float(matte.aspect), 0.001);
+        const feather = Math.max(matte.feather, 0.0001);
+        const halfHeight = float(0.5).mul(safeView).div(safeTarget);
+        const loH = float(0.5).sub(halfHeight);
+        const hiH = float(0.5).add(halfHeight);
+        const vertical = smoothstep(loH.sub(feather), loH.add(feather), uvNode.y).mul(
+          float(1).sub(smoothstep(hiH.sub(feather), hiH.add(feather), uvNode.y)),
+        );
+        const halfWidth = float(0.5).mul(safeTarget).div(safeView);
+        const loW = float(0.5).sub(halfWidth);
+        const hiW = float(0.5).add(halfWidth);
+        const horizontal = smoothstep(loW.sub(feather), loW.add(feather), uvNode.x).mul(
+          float(1).sub(smoothstep(hiW.sub(feather), hiW.add(feather), uvNode.x)),
+        );
+        const inside = select(safeTarget.greaterThanEqual(safeView), vertical, horizontal);
+        const barMix = clamp(float(matte.opacity).mul(float(1).sub(inside)), 0, 1);
+        color = vec4(color.rgb.mul(float(1).sub(barMix)), color.a);
+      }
+      return color;
+    });
+    root = finishFn();
+  }
+
+  if (settings.smaa) {
+    const smaaNode: any = modules.smaa(root);
+    disposables.push(smaaNode);
+    root = smaaNode.getTextureNode();
+  }
+
+  const postProcessing = new webgpu.PostProcessing(renderer);
+  postProcessing.outputColorTransform = true;
+  postProcessing.outputNode = root;
+
+  return {
+    render(deltaSeconds: number) {
+      elapsed += deltaSeconds;
+      timeUniform.value = elapsed;
+      camera.updateMatrixWorld();
+      inverseProjectionUniform.value.copy(camera.projectionMatrixInverse);
+      cameraWorldUniform.value.copy(camera.matrixWorld);
+      cameraPositionUniform.value.setFromMatrixPosition(camera.matrixWorld);
+      if (camera instanceof THREE.PerspectiveCamera) {
+        cameraNearUniform.value = camera.near;
+        cameraFarUniform.value = camera.far;
+      }
+      motionUpdate?.();
+      postProcessing.render();
+    },
+    setSize(nextWidth: number, nextHeight: number) {
+      logicalWidth = Math.max(1, nextWidth);
+      logicalHeight = Math.max(1, nextHeight);
+      for (const update of resizeUpdaters) update();
+    },
+    setPixelRatio(nextRatio: number) {
+      pixelRatio = Math.max(0.1, nextRatio);
+      for (const update of resizeUpdaters) update();
+    },
+    dispose() {
+      for (const item of disposables) item.dispose?.();
+      disposables.length = 0;
+      for (const rttNode of rttNodes) {
+        rttNode._quadMesh?.material?.dispose?.();
+        rttNode.renderTarget?.dispose?.();
+      }
+      rttNodes.length = 0;
+      scenePass.dispose?.();
+      for (const ownedTexture of ownedTextures) ownedTexture.dispose();
+      ownedTextures.length = 0;
+      postProcessing.dispose?.();
+    },
+  };
+}
+
 export async function createExperience(options: CreateExperienceOptions): Promise<Experience> {
   const firstFrameStarted = performance.now();
   if (!options.container) throw new RuntimeError("GLR1003", "A container element is required.");
@@ -4150,6 +4851,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
   const dpr = () => Math.min(window.devicePixelRatio || 1, qualitySettings(quality).maxDpr);
   const backendResult = await selectRenderer(createDefaultBackendFactories(), settings, options.backend ?? "auto");
   const renderer = backendResult.renderer;
+  const webgpuPost = backendResult.backend === "webgpu" ? await loadWebGPUPostModules() : null;
 
   const scene = new THREE.Scene();
   renderer.toneMapping = THREE.LinearToneMapping;
@@ -4407,6 +5109,12 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       if (renderer instanceof THREE.WebGLRenderer) {
         postState.pipeline = createPostPipeline(renderer, scene, camera, activeEnvironment, currentQuality);
         renderer.info.autoReset = postState.pipeline === null;
+        if (postState.pipeline) {
+          postState.pipeline.setPixelRatio(dpr());
+          postState.pipeline.setSize(options.container.clientWidth, options.container.clientHeight);
+        }
+      } else if (webgpuPost) {
+        postState.pipeline = createWebGPUPostPipeline(renderer, webgpuPost, scene, camera, activeEnvironment, currentQuality);
         if (postState.pipeline) {
           postState.pipeline.setPixelRatio(dpr());
           postState.pipeline.setSize(options.container.clientWidth, options.container.clientHeight);
@@ -4809,7 +5517,7 @@ export async function createExperience(options: CreateExperienceOptions): Promis
       },
       setPostSettings(post) {
         if (disposed) return false;
-        if (!(renderer instanceof THREE.WebGLRenderer)) return false;
+        if (!(renderer instanceof THREE.WebGLRenderer) && !webgpuPost) return false;
         if (post === null) {
           delete activeEnvironment.post;
         } else {

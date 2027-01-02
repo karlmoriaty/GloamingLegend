@@ -82,7 +82,12 @@ let exitCode = 0;
 try {
   browser = await chromium.launch({
     headless: true,
-    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    args: [
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--enable-unsafe-webgpu",
+    ],
   });
 
   // 1. Forced WebGL2 regression path.

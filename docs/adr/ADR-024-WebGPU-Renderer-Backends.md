@@ -20,6 +20,7 @@ M1-D 的 `@gloaminglegend/runtime` 只有 `THREE.WebGLRenderer`，`Experience.re
 7. 强制 `?backend=webgl2` 作为回归与降级开关，保持 M1-D 行为；不进入 scene schema/GLB。
 8. WebGPU 路径不可见 `WebGLRenderer.capabilities`，故 `shadowMap` 按可选处理（`if (renderer.shadowMap)`），避免双路径分叉场景装配。
 9. 两后端统一 `LinearToneMapping`（2026-12-09 作者拍板 B）：three.js r180 的 WebGPU ACES TSL 与 WebGL GLSL 实现不一致，固定相机截图 diff 3.98%；统一 Linear 后实测 **0.453% ≤2%**，并由 `test:webgl` 强制断言。该决定修订 M1-D 契约中的 `ACESFilmicToneMapping`。
+10. 电影化后期（Cinematic FX）采用双后端同语义实现（2027-01-02）：WebGL2 走 GLSL `ShaderPass` 链，WebGPU 走 TSL/`PostProcessing` 链（`createWebGPUPostPipeline`），两者共享同一 `PostSettings` 解析/预设与 viewer 控件，`setPostSettings` 在两后端均重建管线。WebGPU 链使用单采样场景 pass（避免多重采样深度破坏 GTAO 法线重建）、`DepthOfFieldNode` 保留为图根、雾/天空射线按 TSL y 向下 uv 翻转以对齐 WebGL2 约定；SwiftShader 功能冒烟（`npm run test:webgpu`）断言无告警且各预设产生预期画面差异。
 
 ## 后果
 
@@ -30,6 +31,7 @@ M1-D 的 `@gloaminglegend/runtime` 只有 `THREE.WebGLRenderer`，`Experience.re
 - **已知差异（2026-12-09）**：SwiftShader 下 WebGL2 ACES 与 WebGPU ACES 固定相机截图 diff 约 3.98%；两后端均关闭 tone mapping 或改用 Linear 时 diff 约 0.45%。定位为 three.js r180 的 WebGPU ACES TSL 与 WebGL GLSL 实现不一致。已按作者决策统一 `LinearToneMapping` 并修订 M1-D，`test:webgl` 实测 0.453% ≤2%；若恢复 ACES 需重新评估 W07。
 - WebGPU renderer 显式 `alpha: false`，与 WebGLRenderer 默认一致，避免透明帧缓冲差异。
 - 不引入 M3 编辑器、不改 M2-B 宿主结构；Desktop 自动兼容 runtime 的 backend 选择。
+- 后期链双后端实现（2027-01-02）：后期效果不再限定 WebGL2；`setPostSettings` 在 WebGPU 后端通过 TSL 管线重建，`test:webgpu` 覆盖真实 SwiftShader WebGPU 设备（需额外 `--enable-unsafe-webgpu`），功能正确性可自动验证，但软件 WebGPU 不作性能结论；真实 GPU 下开启各后期特效的 60fps 预算仍为基准机手工项。
 
 ## 备选方案
 
