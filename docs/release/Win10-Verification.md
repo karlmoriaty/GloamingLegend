@@ -24,9 +24,9 @@ Windows 10 22H2 为 best-effort 支持。每次公开发布前，在一台真实
 | 3 | GLB 构建 | `cli\gloaming.exe build ... --output artifacts\interior.glb` | 待执行 |
 | 4 | GLB 校验 | `node tools\validate-glb.mjs artifacts\interior.glb`（需 Node） | 待执行 |
 | 5 | Viewer 打开 | 静态服务器打开 `viewer/index.html`，场景可加载 | 待执行 |
-| 6 | 桌面编辑器 | `--scene samples/InteriorScene/interior.scene.cs --smoke` | 待执行 |
-| 7 | 编辑器 smoke | `--editor-smoke` | 待执行 |
-| 8 | 时间轴 smoke | `--timeline-smoke` | 待执行 |
+| 6 | 桌面工作台 | `desktop\GloamingLegend.Desktop.exe --scene samples\InteriorScene\interior.scene.cs --workbench-smoke --smoke-log artifacts\workbench-smoke.log` | 待执行 |
+| 7 | 工作台保存全链路 | 在临时场景副本上 `--workbench-save-smoke --smoke-log artifacts\workbench-save-smoke.log`（改名 → 保存 → 撤销 → 重做） | 待执行 |
+| 8 | 原生草稿 / Drift 检测 | 工作台工具栏点击“原生草稿”与“Drift 检测”，检查独立原生窗口与漂移报告 | 待执行 |
 | 9 | 截图/渲染 | 截图非黑屏，UI 无 DPI 错位 | 待执行 |
 | 10 | MCP 闭环 | `npm run test:mcp`（需 Node/dotnet） | 待执行 |
 

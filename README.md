@@ -3,7 +3,7 @@
 
 # GloamingLegend（暮色传说）
 
-面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF + WebView2 保真视口 + Silk.NET 原生 draft 视口），并通过无头 Blender 服务处理重度几何。
+面向 three.js 的 C# 场景工具链：用 C# 定义场景结构与组件，导出 glTF 2.0（GLB），由 TypeScript / three.js 运行时渲染与交互。配套 Windows 桌面编辑器（WPF 薄宿主 + WebView2 Vue 3 工作台 + 内嵌保真视口 + Silk.NET 原生草稿视口），并通过无头 Blender 服务处理重度几何。
 
 > 快速开始：[docs/guide/quickstart.md](docs/guide/quickstart.md) · 示例：[examples/hello-cube](examples/hello-cube/README.md)
 
@@ -70,7 +70,7 @@ M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E/F 全部完成；真实 GPU
     ↳ watch：主输入变化 → 防抖 → 串行重建 → 原子替换
     ↳ runtime：GLB → @gloaminglegend/runtime → WebGPU / WebGL2 → interior viewer + stats
     ↳ types：scene.schema.json → @gloaminglegend/scene-types
-    ↳ desktop：WPF 三栏编辑器 + WebView2 → CLI watch --model-output → preview / model
+    ↳ desktop：WPF 薄宿主 + WebView2 Vue 3 工作台 + 内嵌保真视口 → CLI watch --model-output → preview / model
     ↳ designer：可视化编辑 → Roslyn 写回 .designer.cs → watch → GLB + model
 ```
 
@@ -90,7 +90,7 @@ M8-A/B1/B2/C 已完成（M8 收官）；M9-A/B/C/D/E/F 全部完成；真实 GPU
 | `packages/runtime/` | framework-independent three.js WebGPU/WebGL2 runtime |
 | `packages/scene-types/` | Schema 生成的 TypeScript 类型与 interior 场景/节点/材质 ID |
 | `apps/interior-viewer/` | React 19 + Vite + Redux Toolkit 场景检视台 |
-| `apps/GloamingLegend.Desktop/` | WPF 三栏编辑器、WebView2 保真视口、命令面板、材质编辑与编辑器 smoke |
+| `apps/GloamingLegend.Desktop/` | WPF 薄宿主、WebView2 Vue 3 工作台与内嵌保真视口、原生草稿窗口、双后端 Drift 检测、工作台保存冒烟 |
 | `samples/InteriorScene/` | `interior.scene.cs` + canonical `interior.scene.json` |
 | `schemas/scene.schema.json` | JSON Schema 2020-12（`schemaVersion = 1`） |
 | `tests/` | C# xUnit、watch 进程测试、runtime/typegen/Budget/Desktop 测试、Playwright E2E |

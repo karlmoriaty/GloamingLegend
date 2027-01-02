@@ -29,9 +29,11 @@ Desktop 的 WebView2 保真视口只支持 OrbitControls 与选择；编辑期�
 ## 后果
 
 - 新增 `packages/runtime/src/viewport.ts`、`apps/interior-viewer/src/ViewportTools.tsx`、
-  `apps/GloamingLegend.Desktop/ViewportStateStore.cs`、`tests/runtime/viewport.test.ts`、
-  `tests/e2e/viewport.spec.ts`；SPDX 扩到 **78** 文件。
+  `apps/GloamingLegend.Desktop/WorkbenchViewportStateStore.cs`（M10-D 最终收尾后取代原
+  `ViewportStateStore.cs`，经工作台桥接 `viewport.state.load/save` 持久化）、
+  `tests/runtime/viewport.test.ts`、`tests/e2e/viewport.spec.ts`；SPDX 扩到 **78** 文件。
 - Desktop 正常加载改为 `index.html?tools=1`；漂移检测仍用 `?drift=1`，基线不受影响。
+  M10-D 最终收尾后旧 WPF 壳移除，工作台内嵌视口（`embed=1`）复用同一 sidecar 状态。
 - 书签槽位与剖切状态可跨会话恢复；损坏 sidecar 被忽略，不阻塞场景打开。
 - 局限：仅单平面、仅 Desktop WebView2 视口；NativePreview、移动端与远程会话不支持。
 

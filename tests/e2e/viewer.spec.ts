@@ -2154,6 +2154,170 @@ test("captures embedded frames through host command", async ({ page }) => {
   }));
   expect(String(invalid.error)).toContain("捕获尺寸无效");
 });
+test("drags the embedded transform gizmo and right-drag looks in play mode", async ({ page }) => {
+  await page.route("**/embed-gizmo-host.html", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: [
+        "<!doctype html><html><body style=\"margin:0;overflow:hidden\">",
+        "<iframe id=\"viewer\" src=\"/?backend=webgl2&embed=1\" style=\"position:fixed;inset:0;width:100vw;height:100vh;border:0\"></iframe>",
+        "<script>",
+        "window.__gizmoCommits = [];",
+        "window.addEventListener('message', (event) => {",
+        "  const data = event.data;",
+        "  if (data && data.source === 'gloaming-viewer' && data.type === 'transform-commit') window.__gizmoCommits.push(data.commit);",
+        "});",
+        "window.postToViewer = (payload) => document.querySelector('#viewer').contentWindow.postMessage(payload, '*');",
+        "</script></body></html>",
+      ].join(""),
+    });
+  });
+  await page.goto("/embed-gizmo-host.html");
+  const viewer = page.frameLocator("#viewer");
+  await expect(viewer.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  await expect.poll(() => page.frames().some((frame) => frame.url().includes("embed=1"))).toBe(true);
+  const child = page.frames().find((frame) => frame.url().includes("embed=1"))!;
+
+  const readPose = () => child.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { getCameraPose(): unknown } };
+    return host.__gloamingExperience?.getCameraPose() ?? null;
+  });
+  const readSofaPosition = () => child.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        scene: { traverse(callback: (object: { userData?: { gloamingLegend?: { id?: string } }; position?: { x: number; y: number; z: number } }) => void): void };
+      };
+    };
+    let position: [number, number, number] | null = null;
+    host.__gloamingExperience?.scene.traverse((object) => {
+      if (object.userData?.gloamingLegend?.id === "sofa-01" && object.position) {
+        position = [object.position.x, object.position.y, object.position.z];
+      }
+    });
+    return position;
+  });
+
+  const poseBeforeFocus = await readPose();
+  await page.evaluate(() => {
+    const host = window as unknown as { postToViewer(payload: unknown): void };
+    host.postToViewer({ source: "gloaming-workbench", command: "set-selection", nodeIds: ["sofa-01"] });
+    host.postToViewer({ source: "gloaming-workbench", command: "set-gizmo-mode", mode: "translate" });
+    host.postToViewer({ source: "gloaming-workbench", command: "focus-selection" });
+  });
+  await expect.poll(readPose).not.toEqual(poseBeforeFocus);
+  await child.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  const geometry = await child.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        camera: { project(vector: { x: number; y: number; z: number }): { x: number; y: number; z: number } };
+        renderer: { domElement: HTMLCanvasElement };
+        scene: {
+          traverse(callback: (object: {
+            userData?: { gloamingLegend?: { id?: string } };
+            position?: { clone(): { set(x: number, y: number, z: number): { x: number; y: number; z: number }; add(v: unknown): { x: number; y: number; z: number }; project(camera: unknown): { x: number; y: number; z: number }; x: number; y: number; z: number } };
+            getWorldPosition(target: unknown): { clone(): { set(x: number, y: number, z: number): unknown; add(v: unknown): unknown; project(camera: unknown): { x: number; y: number; z: number } } };
+          }) => void): void;
+        };
+      };
+    };
+    const instance = host.__gloamingExperience;
+    if (!instance) return null;
+    let target: {
+      position: { clone(): { set(x: number, y: number, z: number): unknown; add(v: unknown): unknown; project(camera: unknown): { x: number; y: number; z: number } } };
+      getWorldPosition(target: unknown): { clone(): { set(x: number, y: number, z: number): unknown; add(v: unknown): unknown; project(camera: unknown): { x: number; y: number; z: number } } };
+    } | null = null;
+    instance.scene.traverse((object) => {
+      if (object.userData?.gloamingLegend?.id === "sofa-01" && object.getWorldPosition && object.position) {
+        target = object as typeof target;
+      }
+    });
+    if (!target) return null;
+    const rect = instance.renderer.domElement.getBoundingClientRect();
+    const origin = target.getWorldPosition(target.position.clone());
+    const center = origin.clone().project(instance.camera);
+    const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([x, y, z]) => {
+      const endpoint = origin.clone().add(origin.clone().set(x!, y!, z!)).project(instance.camera);
+      return { dx: ((endpoint.x - center.x) * rect.width) / 2, dy: (-(endpoint.y - center.y) * rect.height) / 2 };
+    });
+    axes.sort((a, b) => Math.hypot(b.dx, b.dy) - Math.hypot(a.dx, a.dy));
+    return {
+      origin: { x: rect.left + ((center.x + 1) * rect.width) / 2, y: rect.top + ((1 - center.y) * rect.height) / 2 },
+      axis: axes[0]!,
+      canvasCenter: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+    };
+  });
+  expect(geometry).not.toBeNull();
+  const axisLength = Math.hypot(geometry!.axis.dx, geometry!.axis.dy);
+  expect(axisLength).toBeGreaterThan(5);
+  const direction = { x: geometry!.axis.dx / axisLength, y: geometry!.axis.dy / axisLength };
+  const dragStart = { x: geometry!.origin.x + direction.x * 50, y: geometry!.origin.y + direction.y * 50 };
+  const beforeDrag = await readSofaPosition();
+  expect(beforeDrag).not.toBeNull();
+
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.mouse.down();
+  await page.mouse.move(dragStart.x + direction.x * 70, dragStart.y + direction.y * 70, { steps: 8 });
+  await page.mouse.up();
+
+  await expect.poll(() => page.evaluate(() => {
+    const host = window as unknown as { __gizmoCommits?: Array<{ nodeId?: string; translation?: number[] }> };
+    return host.__gizmoCommits?.some((commit) => commit.nodeId === "sofa-01") ?? false;
+  })).toBe(true);
+  const afterDrag = await readSofaPosition();
+  expect(afterDrag).not.toBeNull();
+  expect(Math.hypot(
+    afterDrag![0] - beforeDrag![0],
+    afterDrag![1] - beforeDrag![1],
+    afterDrag![2] - beforeDrag![2],
+  )).toBeGreaterThan(0.01);
+
+  await page.evaluate(() => {
+    const host = window as unknown as { postToViewer(payload: unknown): void };
+    host.postToViewer({ source: "gloaming-workbench", command: "set-play-mode", playing: true });
+  });
+  await expect.poll(() => child.evaluate(() => {
+    const host = window as unknown as { __gloamingExperience?: { playing?: boolean } };
+    return host.__gloamingExperience?.playing ?? false;
+  })).toBe(true);
+  const readCameraOrientation = () => child.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: {
+        camera: {
+          position: { x: number; y: number; z: number };
+          quaternion: { x: number; y: number; z: number; w: number };
+        };
+      };
+    };
+    const camera = host.__gloamingExperience?.camera;
+    if (!camera) return null;
+    return {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      quaternion: [camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w],
+    };
+  });
+  const lookStart = await readCameraOrientation();
+  expect(lookStart).not.toBeNull();
+  await page.mouse.move(geometry!.canvasCenter.x, geometry!.canvasCenter.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(geometry!.canvasCenter.x + 160, geometry!.canvasCenter.y + 40, { steps: 6 });
+  await page.mouse.up({ button: "right" });
+  const lookEnd = await readCameraOrientation();
+  expect(lookEnd).not.toBeNull();
+  expect(Math.hypot(
+    lookEnd!.position[0]! - lookStart!.position[0]!,
+    lookEnd!.position[1]! - lookStart!.position[1]!,
+    lookEnd!.position[2]! - lookStart!.position[2]!,
+  )).toBeLessThan(0.02);
+  const quaternionDot = Math.abs(
+    lookStart!.quaternion[0]! * lookEnd!.quaternion[0]! +
+    lookStart!.quaternion[1]! * lookEnd!.quaternion[1]! +
+    lookStart!.quaternion[2]! * lookEnd!.quaternion[2]! +
+    lookStart!.quaternion[3]! * lookEnd!.quaternion[3]!,
+  );
+  expect(2 * Math.acos(Math.min(1, quaternionDot))).toBeGreaterThan(0.1);
+});
 test("toggles scene physics preview through embedded host command", async ({ page }) => {
   const patchedGlb = withScenePhysics(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
   await page.route("**/scenes/interior/interior.glb", async (route) => {

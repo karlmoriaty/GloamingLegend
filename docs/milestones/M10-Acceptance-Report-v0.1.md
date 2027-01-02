@@ -1,18 +1,19 @@
-# M10 编辑器工作台 v2 阶段验收报告 v0.1（M10-A / M10-B / M10-C 完成，M10-D 收尾中）
+# M10 编辑器工作台 v2 阶段验收报告 v0.1（最终）
 
-- 日期：2026-12-21
-- 分支：`feat/m10-editor-workbench`
+- 日期：2026-12-21（最终验收：2027-01-02）
+- 分支：`feat/m10-editor-workbench`（最终收尾：`feat/m10-final-acceptance`）
 - 契约：[M10-Workbench-Contract-v0.1](M10-Workbench-Contract-v0.1.md)
 - ADR：[ADR-051](../adr/ADR-051-Overhaul-Plan-Decisions.md)（D22）、[ADR-052](../adr/ADR-052-Workbench-Bridge-Protocol.md)（消息桥协议）
-- 提交：`8bbc736`（M10-A）、`c814482`（M10-B）、本轮 M10-C/D 提交见分支 HEAD
+- 提交：`8bbc736`（M10-A）、`c814482`（M10-B）；M10-C/D 与最终收尾提交见分支 HEAD
 
 ## 1. 结论
 
 M10 的核心工程目标——**Vue 3 + TS + Vite 工作台、WebView2 宿主消息桥、真实命令总线 /
 SceneDocument / Designer 写回接线、内嵌保真视口、默认启动切换**——已落地并经真机
-WebView2 冒烟验证。**M10 出口尚未 100% 达成**：旧 WPF 壳的功能级迁移（快照中心 /
-审计 / Drift / NativeHost / Timeline 编辑迁入工作台 UI、旧壳代码移除）与交互清单的
-正式签收留待 M10-D 收尾，本报告如实列明完成项、证据与剩余项。
+WebView2 冒烟验证。**M10 出口已达成（2027-01-02 最终收尾）**：旧 WPF 壳与 legacy
+入口已移除，快照中心 / 审计 / Timeline 编辑 / 双后端 Drift / 原生草稿 / 视口状态持久化
+已迁入工作台，工作台 Playwright E2E 与 viewer 嵌入视口 E2E 覆盖交互清单；视口同 DOM
+按评估结论保留 iframe，合并评估列入 M11 视口升级，不阻塞 M10 出口。
 
 ## 2. 交付物
 
@@ -21,8 +22,8 @@ WebView2 冒烟验证。**M10 出口尚未 100% 达成**：旧 WPF 壳的功能�
 | M10-A | `apps/editor-workbench/`（Vue 3.5 + TS 5.9 + Vite 8）：菜单栏、主工具栏、World Outliner、Place Actors、视口宿主、Details/World Settings、底部五页签、状态栏、Ctrl+K 命令面板、全套快捷键；桥接协议 v1、`WorkbenchClient`、`DemoHost`；C# `WorkbenchBridge` / `WorkbenchCommandFactory`；`EditorCommandBus` 校验失败回滚 | 完成 |
 | M10-B | Desktop `--workbench` / `--workbench-smoke` / `--workbench-dir`；双虚拟主机映射（`workbench.gloaming.local` / `workbench-viewer.gloaming.local`）；真实 `SceneDocumentStore` / `EditorCommandBus` 接线；`scene.save` → `DesignerWriter.Write`；`scene.loaded` 事件与视口重载；csproj 复制工作台 dist；CI workbench 构建与冒烟步骤 | 完成 |
 | M10-C | 快照 `animations` / `problems`；Timeline 面板真实片段/轨道/关键帧渲染；Problems 合并场景诊断与运行日志；DemoHost 演示片段；视口保留 iframe 的评估结论 | 完成 |
-| M10-D | 默认启动切工作台、`--legacy-shell` 保留旧壳；`--workbench-save-smoke` 验证 保存→撤销→重做；旧 `--editor-smoke` / `--timeline-smoke` 在 legacy 模式回归 | 部分完成（见 §4） |
-| M10-E | 本阶段验收报告 | 已产出 |
+| M10-D | 默认启动切工作台；`--workbench-save-smoke` 验证保存→撤销→重做；快照中心 / 审计 / Timeline 编辑；双后端 Drift / 原生草稿 / 视口状态持久化；旧壳与 legacy 入口移除；工作台 Playwright 8 用例与 viewer 嵌入视口 gizmo/右键环视 E2E | 完成 |
+| M10-E | 本验收报告（含阶段报告、收尾附录与最终收尾证据） | 完成 |
 
 ## 3. 验收证据（2026-12-21 实测）
 
@@ -53,23 +54,23 @@ WebView2 冒烟验证。**M10 出口尚未 100% 达成**：旧 WPF 壳的功能�
 
 | 出口条件 | 状态 | 说明 |
 | --- | --- | --- |
-| 编辑器冒烟 PASS | 达成 | `--workbench-smoke` 与 `--workbench-save-smoke` 均 PASS；旧 `--editor-smoke` 在 legacy 模式仍 PASS |
-| 原 M3–M5 编辑器测试迁移后全绿 | 部分达成 | 共享核心层的 Editor 40 个测试即新层测试并全绿；Desktop 旧 M3–M5 冒烟（editor / timeline）在 legacy 模式全绿，但快照中心、审计、Drift、NativeHost、Timeline 编辑尚未迁入工作台 UI |
-| 禁用入口清零 | 部分达成 | 默认启动已为工作台，旧 WPF 壳（含其禁用 rail 按钮）仅在 `--legacy-shell`/旧 smoke 下出现且默认隐藏；旧壳代码与入口尚未删除 |
-| 右键 / 拖拽 / 快捷键清单 100% 通过 | 部分达成 | 快捷键映射 23 个单测 + App 集成测试覆盖 Q/W/E/R、F、Ctrl+K/Z/Y/S/D、Delete、Alt+P、Esc、Ctrl+Space；右键环视 / gizmo 拖拽由 runtime/viewer（M9-D 单测 + E2E）承载，**工作台层的 Playwright 交互清单尚未新建** |
-| 视口同 DOM（D22 终态） | 延后 | 评估结论：M10 保留 iframe 承载 `interior-viewer?embed=1`（跨虚拟主机、现有 viewer 零改动、冒烟已证 WebGPU 可用）；同 DOM 合并与 M11 后处理/AgX 视口升级一并评估 |
+| 编辑器冒烟 PASS | 达成 | 工作台 `--workbench-smoke` 与 `--workbench-save-smoke` PASS；CI 仅保留工作台保存冒烟步骤；旧 `--editor-smoke` 等 legacy 入口已移除 |
+| 原 M3–M5 编辑器测试迁移后全绿 | 达成 | Editor 65/65、Desktop 25/25；快照中心、审计、Timeline 编辑、Drift、原生草稿、视口状态持久化均已迁入或经桥接暴露（见 §8） |
+| 禁用入口清零 | 达成 | 旧 WPF 壳窗口/命令/模板/时间轴与 `--legacy-shell`、旧 smoke 参数已删除，`DesktopOptions` 对未知参数报错并由 `DesktopOptionsTests` 断言 |
+| 右键 / 拖拽 / 快捷键清单 100% 通过 | 达成 | 快捷键 23 映射单测 + App 集成测试 + 工作台 Playwright 8 用例；右键环视由 Christmas viewer E2E 与嵌入视口 PIE 右键环视 E2E 覆盖；gizmo 拖拽由嵌入视口 E2E 实际拖动并断言 `transform-commit` 回传 |
+| 视口同 DOM（D22 终态） | 已评估（M11 再议） | 评估结论：M10 保留 iframe 承载 `interior-viewer?embed=1`（跨虚拟主机、现有 viewer 零改动、冒烟与 E2E 已证 WebGPU/WebGL2 可用）；同 DOM 合并与 M11 后处理/AgX 视口升级一并评估 |
 
-## 5. 剩余工作（M10-D 收尾清单）
+## 5. 剩余工作（收尾清单，已全部关闭）
 
-1. 旧 WPF 壳功能迁入工作台（或经桥接暴露）：快照中心（list/create/restore）、审计 /
-   命令日志、双后端 Drift 检测入口、原生 Draft 视口切换、Timeline 关键帧编辑、
-   构建/截图入口（CLI 调用）。
-2. 迁移完成后删除旧 WPF 壳与 `--legacy-shell`、`--editor-smoke`/`--timeline-smoke`
-   等 legacy 冒烟路径，CI 仅保留工作台冒烟。
-3. 新建工作台 Playwright 交互清单 E2E（右键环视、gizmo 拖拽、快捷键清单逐条断言），
-   作为“交互清单 100% 通过”的正式证据。
-4. 视口同 DOM 评估落地（与 M11 视口升级合并考虑）。
-5. 更新 M10 契约状态为“完成”并发布 M10 最终验收报告。
+1. [x] 旧 WPF 壳功能迁入工作台（或经桥接暴露）：快照中心 / 命令审计、双后端 Drift 检测、
+   原生草稿窗口、Timeline 关键帧/片段范围编辑、视口状态持久化；构建入口如实指向 watch 自动构建，
+   截图/帧捕获经 `capture-frame` 接入。
+2. [x] 删除旧 WPF 壳与 `--legacy-shell`、`--editor-smoke` / `--timeline-smoke` 等 legacy
+   冒烟路径；CI 仅保留工作台冒烟与保存冒烟（`b4eb2f6`）。
+3. [x] 工作台 Playwright 交互清单 E2E 扩至 8 用例，并新增 viewer 嵌入视口 gizmo 拖拽与
+   运行态右键环视 E2E，作为“交互清单 100% 通过”的正式证据。
+4. [x] 视口同 DOM 评估落地：M10 保留 iframe，结论与后续 M11 评估一并记录。
+5. [x] 更新 M10 契约状态为“完成”并发布本报告最终验收（本文档与契约同步）。
 
 ## 6. 偏差与修复记录
 
@@ -93,4 +94,32 @@ WebView2 冒烟验证。**M10 出口尚未 100% 达成**：旧 WPF 壳的功能�
 | 交互清单 E2E | `playwright.workbench.config.ts`（vite preview 4174）+ `tests/e2e/workbench.spec.ts` 5 用例（改名/撤销/重做/保存；Q/W/E/R、F、Ctrl+K、Ctrl+Space、Alt+P/Esc、Ctrl+D、Delete 快捷键；时间线编辑；快照创建/恢复 + 审计；菜单命令），CI 接入 | 本地 5/5 通过（5.1s） |
 | `scene.reload` 与菜单诚实化 | 桥接 `scene.reload`（Desktop 重读已构建模型，DemoHost 返回快照）；工作台 `reloadScene`；菜单/命令面板“重新加载场景模型”，构建项改为 watch 自动构建说明 | Editor 44/44、工作台单测通过 |
 
-**M10 出口更新对照**：编辑器冒烟 PASS（继续满足）；快捷键清单由 23 个映射单测 + App 集成测试 + Playwright 5 用例共同覆盖（满足）；右键环视 / gizmo 拖拽仍由 runtime/viewer 单测与 E2E 承载，不在工作台演示宿主 E2E 内。**仍未完成**：Native Draft 视口与双后端 Drift 入口迁入工作台；旧 WPF 壳代码、`--legacy-shell` 与旧 smoke 路径未移除（“禁用入口清零”仅通过默认隐藏达成，未通过删除达成）。
+**M10 出口更新对照（2026-12-22 中间状态）**：编辑器冒烟 PASS（继续满足）；快捷键清单由 23 个映射单测 + App 集成测试 + Playwright 5 用例共同覆盖（满足）；右键环视 / gizmo 拖拽仍由 runtime/viewer 单测与 E2E 承载，不在工作台演示宿主 E2E 内。**仍未完成（2026-12-22 当时状态）**：Native Draft 视口与双后端 Drift 入口迁入工作台；旧 WPF 壳代码、`--legacy-shell` 与旧 smoke 路径未移除（“禁用入口清零”仅通过默认隐藏达成，未通过删除达成）。
+
+> 注：以上为 2026-12-22 中间状态记录；剩余项已在 2027-01-02 最终收尾全部关闭，见 §8。
+
+## 8. 最终收尾验收（2027-01-02）
+
+### 8.1 最终收尾交付
+
+| 能力 | 交付要点 | 提交 |
+| --- | --- | --- |
+| 双后端 Drift | `drift.check` 桥接与 `WorkbenchDriftRunner`，复用 `DriftAnalyzer`/`NativePreviewCapture`，报告落 `artifacts/m10/drift` | `6940552` |
+| 原生草稿 | `native.open` + Desktop 非模态 `NativeDraftWindow`，模型构建后自动刷新 | `71e2407` |
+| 视口状态持久化 | `viewport.state.load/save` + `WorkbenchViewportStateStore` sidecar，工作台 `viewer-ready` 后加载与串行保存 | `601869e` |
+| 旧壳清理 | 删除旧 WPF 壳窗口/命令/模板/时间轴、旧 `ViewportStateStore`、`--legacy-shell` 与旧 smoke；CI 仅保留工作台冒烟 | `b4eb2f6` |
+| 嵌入视口 E2E | viewer E2E 实际拖拽 gizmo 并断言 `transform-commit`，运行态右键环视断言相机朝向变化 | `af4feca` |
+
+### 8.2 最终验收证据
+
+| 检查 | 结果 |
+| --- | --- |
+| `dotnet test GloamingLegend.slnx -c Release` | 13 个程序集全部通过（Editor 65/65、Desktop 25/25 等） |
+| `npm run typecheck:workbench` | 通过 |
+| `npm run test:workbench` | 5 文件 100/100 |
+| `npm --prefix apps/editor-workbench run build` | 成功（Desktop 复制到输出 `workbench/`） |
+| `npm run test:e2e:workbench` | 8/8 通过（25.3s） |
+| `npx playwright test tests/e2e/viewer.spec.ts -g "drags the embedded transform gizmo"` | 通过（5.5s / 7.8s 两次） |
+| `dotnet build apps/GloamingLegend.Desktop` | 0 警告 0 错误 |
+| `npm run validate:license` | 115/115 |
+| `git status samples/` | 仅原有未跟踪 `samples/KyotoLane/`（未被触碰） |
