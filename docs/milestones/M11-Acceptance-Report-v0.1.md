@@ -9,7 +9,7 @@
 
 ## 1. 结论
 
-M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、runtime 消费 v2（Clearcoat / EmissiveStrength / 贴图槽 / HDRI / AgX / 后处理链）、预算画像、编辑器与工作台 v2 字段接入、Gate 0 京都窄巷 v2 样例与自动验收**——已落地并通过自动化验证。**Gate 0 尚未完整签收**：自动项（贴图覆盖 100%、HDRI/IBL + 后处理配置、GLB 确定性、GLB 校验、预算、浏览器渲染零控制台错误、截图产出）通过；人工并排评审与真实 GPU 基准机 1080p ≥60 FPS 两项无法由本机自动证明，留待作者签收。
+M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、runtime 消费 v2（Clearcoat / EmissiveStrength / 贴图槽 / HDRI / AgX / 后处理链）、预算画像、编辑器与工作台 v2 字段接入、Gate 0 京都窄巷 v2 样例与自动验收**——已落地并通过自动化验证。**Gate 0 尚未完整签收**：自动项（贴图覆盖 100%、HDRI/IBL + 后处理配置、GLB 确定性、GLB 校验、预算、固定机位视觉基线比对、浏览器渲染零控制台错误、截图产出）通过；人工并排评审与真实 GPU 基准机 1080p ≥60 FPS 两项无法由本机自动证明，留待作者签收。
 
 ## 2. 交付物
 
@@ -34,8 +34,8 @@ M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、ru
 | `gloaming build samples/KyotoLaneV2/kyoto-v2.scene.json` | 两次构建 SHA-256 一致：`20f30069ea94cdaa33d47c3df80e9f79f47e1bf896c16a5718bd087ef95c0c95`（379,164 bytes） |
 | Khronos glTF Validator（Kyoto v2 GLB） | 0 error / 0 warning / 149 info |
 | `gloaming budget --profile interactive`（Kyoto v2） | pass：draw calls 149/1500、triangles 3,358/1,500,000、内嵌纹理 0/256 MiB（贴图由 viewer 运行时加载） |
-| `node tools/gate0-check.mjs` | `textureCoveragePercent=100`（149/149 主体网格）、`uniqueTextureAssets=21` + HDRI、`consoleErrors=[]`、`failures=[]`；WebGL2 渲染 `drawCalls=635`（含后处理 pass）、`triangles=13001`、`textureBytes=9,835,643`（约 9.4 MiB，贴图缓存复用后） |
-| 渲染截图 | `artifacts/m11-gate0/kyoto-v2.png`（1280×720，WebGL2 + SwiftShader，AgX + HDRI + Bloom/SSAO/SMAA/Vignette/Grain） |
+| `node tools/gate0-check.mjs` | `textureCoveragePercent=100`（149/149 主体网格）、`uniqueTextureAssets=21` + HDRI、`consoleErrors=[]`、`failures=[]`；WebGL2 渲染 `drawCalls=635`（含后处理 pass）、`triangles=13001`、`textureBytes=9,835,643`（约 9.4 MiB，贴图缓存复用后）；固定机位视觉基线 `tests/visual-baselines/m11-gate0/kyoto-v2.png`（1280×720，`?drift=1` + `grain=0` + 固定 `Math.random` 种子以稳定 SSAO kernel，`--update` 更新、`--threshold` 默认 2%）本机连续复测 diff 0% |
+| 渲染截图 | `artifacts/m11-gate0/kyoto-v2.png`（1280×720，WebGL2 + SwiftShader，AgX + HDRI + Bloom/SSAO/SMAA/Vignette，冻结颗粒用于基线） |
 | 既有视觉基线 | 旧 `custom + linear` 场景不启用 IBL/后处理，InteriorScene E2E 视觉与预算测量不受影响；GLB 基线哈希因 extras `schemaVersion=2` 已更新（`bf3ee25e...`、Hello Cube `f1479baf...`） |
 
 ## 4. Gate 0 五条对照
@@ -46,7 +46,7 @@ M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、ru
 | 2. HDRI / IBL 生效 + 后处理默认开启（bloom + AO + AgX） | 自动配置验证通过 | 场景 `toneMapping=agx`、`hdri=gate0-sky-hdri`、`post.bloom` / `post.ao` / `smaa` 配置齐全；runtime `resolvePostSettings` 在 high 档启用；截图无黑面 / 缺贴图、控制台零错误。WebGPU 仍为直接渲染路径（AgX 原生），WebGL2 走完整链 |
 | 3. 与参考并排人工评审（固定 3 机位、同一曝光） | **未签收** | 缺参考场景并排图；本机仅输出 1 张 1280×720 截图，需作者在基准机按 3 机位并排确认 |
 | 4. 1080p ≥ 60 FPS（基准机） | **未验证** | 本机无真实 GPU 基准；SwiftShader 软件渲染 720p 约 2.4 FPS（含 SSAO/Bloom/SMAA），不能代表真机；需基准机实测记录 |
-| 5. 构建确定性：GLB SHA 稳定、固定机位视觉回归 | 部分通过 | GLB 两次构建 SHA 完全一致；固定机位视觉基线尚未入库（当前仅 `gate0-check` 截图，无历史基线差分） |
+| 5. 构建确定性：GLB SHA 稳定、固定机位视觉回归 | 自动验证通过 | GLB 两次构建 SHA 完全一致；固定机位基线已入库（`tests/visual-baselines/m11-gate0/kyoto-v2.png`），`gate0-check.mjs` 默认逐次差分并在超阈值或缺失时报失败，本机连续复测 diff 0% |
 
 ## 5. 偏差与已知限制
 
@@ -60,5 +60,5 @@ M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、ru
 ## 6. 后续（M12+）
 
 1. M12 资产注册表与资产库联动：`assets` 数组、GLB 内嵌 / KTX2 贴图、`clearcoat` 标准扩展导出、受管 Blender 与 `pbr-bake` / `hdri-export` / `nerf-capture` / `splat-import`、`integrations/catalog.json`、splat 运行时。
-2. Gate 0 签收：基准机 3 机位并排评审 + 1080p 60 FPS 测量 + 固定机位视觉基线入库。
+2. Gate 0 签收：基准机 3 机位并排评审 + 1080p 60 FPS 测量（固定机位视觉基线已入库并自动比对）。
 3. M13 物理（Jolt）、M14 电影质感与导演模式、M15 Merry Christmas 1:1 复刻。
