@@ -2,6 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-12-21
+- 更新：2027-01-02（M10-D 最终收尾）
 - 对应功能：M10 编辑器工作台 v2（切片 M10-A）
 - 契约：[M10 工作台契约 v0.1](../milestones/M10-Workbench-Contract-v0.1.md)
 - 上游：[引擎改造方案 v0.1](../GloamingLegend-Overhaul-Plan-v0.1.md) §4.1、[ADR-051](ADR-051-Overhaul-Plan-Decisions.md) D22
@@ -22,10 +23,13 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
    `{ id, ok, result?, error?: { code, message } }`；`id` 由工作台递增分配，
    宿主原样回传，工作台按 `id` 关联并忽略无关/畸形消息；默认 15s 超时。
 3. **协议版本**：`workbench.hello` 携带 `protocolVersion = 1`；不一致返回
-   `GLW1006`，不产生副作用。`capabilities` 列出 `scene.authoring` / `selection` /
-   `inspector` / `undo-redo` / `snapshot`。
+   `GLW1006`，不产生副作用。`capabilities` 当前列出 `scene.authoring` / `selection` /
+   `inspector` / `undo-redo` / `snapshot` / `snapshot.center` / `audit` / `drift.check` /
+   `native.draft` / `viewport.state`。
 4. **请求集合（v1）**：`workbench.hello`、`scene.snapshot`、`scene.select`、
-   `command.execute`、`edit.undo`、`edit.redo`、`scene.save`。
+   `command.execute`、`edit.undo`、`edit.redo`、`scene.save`、`scene.reload`、
+   `snapshot.list`、`snapshot.create`、`snapshot.restore`、`audit.list`、`drift.check`、
+   `native.open`、`viewport.state.load`、`viewport.state.save`。
 5. **命令集合**：沿用 `EditorCommandBus` 的 10 个不可变命令（renameNode、
    setNodeTransform、setMaterialProperty、setLightProperty、setCameraProperty、
    setEnvironment、applyLightingPreset、addNode、deleteNode、duplicateNode），
@@ -55,8 +59,10 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     `scene.loaded`。
 13. **快照扩展（M10-C）**：快照新增 `animations`（clip / track / keyframe 只读投影）
     与 `problems`（`SceneValidator` 诊断）；工作台 Timeline 与 Problems 面板消费这些
-    字段，不新增写命令。Desktop 默认启动切到工作台（M10-D），旧 WPF 壳由
-    `--legacy-shell` 或旧 smoke 参数启用。
+    字段，不新增写命令。Desktop 默认启动切到工作台（M10-D）。旧 WPF 壳、
+    `--legacy-shell` 及旧 smoke 参数（`--smoke`/`--editor-smoke`/`--native-host-smoke`/
+    `--drift-smoke`/`--timeline-smoke`）已在最终收尾移除，`DesktopOptions` 对未知参数抛
+    `ArgumentException("Unknown option '...'.")`（见决策 24）。
 14. **物理扩展（M13-C，向后兼容 v1）**：快照新增 `physics`（`enabled` / `gravity` /
     `fixedDeltaSeconds` / `jointCount` / `hasCollisionMatrix` / `hasSolver`，未声明
     `physics` 时 `enabled:false` 并返回默认值），选择新增可空 `physicsBody`；
@@ -112,15 +118,50 @@ C# 侧的命令总线、SceneDocument、快照、Designer 写回之间需要一�
     `indices`、`physics-body-shape-apply`、`physics-body-shape-error`），本地数字解析失败提示
     并保持场景不变；DemoHost 同语义镜像。`protocolVersion` 保持 1。
 
+20. **快照中心、审计与重载（M10-D，向后兼容 v1）**：新增 `snapshot.list`/
+    `snapshot.create`/`snapshot.restore`（桌面写入场景快照目录并恢复文档）、
+    `audit.list`（返回命令审计事件）与 `scene.reload`（重读磁盘场景并刷新快照）。
+    capabilities 增补 `snapshot.center` 与 `audit`；Desktop 侧保存/快照回调复用
+    Designer 写回与快照目录。`protocolVersion` 保持 1。
+
+21. **双后端 Drift 检测（M10-D，向后兼容 v1）**：新增 `drift.check` capability 与
+    `drift.check` 请求：`faithfulPngBase64`（非空、有效 PNG 签名）、`width`/`height`
+    （16..4096 整数）、可选 `thresholdPercent`（默认 5.0，0..100 有限）；宿主经
+    `WorkbenchDriftRunner` 调用 `NativePreviewCapture.Capture` 渲染原生帧并与保真帧
+    对比，输出 `WorkbenchDriftResultDto`（Width/Height/MeanDiffPercent/
+    ChangedPixelRatio/ThresholdPercent/Warning/Error/FaithfulPng/NativePng/ReportPath），
+    报告与双端 PNG 写入 `artifacts/m10/drift/`。工作台先经 `capture-viewer-frame` 捕获
+    保真帧再请求宿主，演示宿主同语义镜像。`protocolVersion` 保持 1。
+
+22. **原生草稿入口（M10-D，向后兼容 v1）**：新增 `native.draft` capability 与
+    `native.open` 请求（无回调或缺少已构建模型返回稳定错误）；Desktop 打开非模态
+    `NativeDraftWindow` 复用 `NativeViewportHost`，构建成功后自动刷新，返回
+    `WorkbenchNativeDraftDto(bool Opened)`。`protocolVersion` 保持 1。
+
+23. **视口状态持久化（M10-D，向后兼容 v1）**：新增 `viewport.state` capability 与
+    `viewport.state.load`/`viewport.state.save`：`load` 无回调返回 `GLW7002`，空串/坏
+    JSON/非对象返回 `{state:null}`；`save` 要求对象字段 `state`（否则 `GLW1004`），
+    回调返回 false 时报 `GLW2001`，成功 `{saved:true}`。Desktop 以
+    `WorkbenchViewportStateStore` 原子读写 `.gloaming/viewport/<stem>.bookmarks.json`
+    （UTF-8 无 BOM）；工作台在视口就绪后 hydrate 并串行保存变更。`protocolVersion` 保持 1。
+
+24. **最终单工作台宿主与 CI（M10-D 最终收尾）**：Desktop 移除旧 WPF 壳与
+    `--legacy-shell`/旧 smoke 参数，`DesktopOptions` 仅保留 `--scene`/`--cli`/`--output`/
+    `--model-output`/`--viewer`/`--workbench`/`--workbench-smoke`/`--workbench-save-smoke`/
+    `--workbench-dir`/`--smoke-log`，未知参数抛 `ArgumentException("Unknown option '...'.")`
+    并由 `DesktopOptionsTests` 覆盖；CI 桌面冒烟仅运行工作台冒烟与保存冒烟。嵌入视口
+    仍以 iframe（`embed=1`）承载，已具备 gizmo 拖拽与 PIE 右键环视的 E2E 覆盖；同 DOM
+    视口在 M11 再评估。
+
 ## 后果
 
-- 工作台与宿主解耦：前端可在浏览器中用演示宿主独立开发/测试（72 个 Vitest），
-  C# 侧可用 xUnit 直接驱动 `WorkbenchBridge`（12 个测试），无需 WPF / WebView2。
-- Desktop 宿主已接线（M10-B）：`--workbench` 独立宿主模式已通过冒烟；旧 WPF 壳保留为
-  默认路径，M10-D 迁移测试后再切换默认。
+- 工作台与宿主解耦：前端可在浏览器中用演示宿主独立开发/测试（100 个 Vitest），
+  C# 侧可用 xUnit 直接驱动 `WorkbenchBridge`（Editor 65 个测试），无需 WPF / WebView2。
+- Desktop 宿主为单一工作台路径（M10-D 最终收尾）：旧 WPF 壳与 legacy smoke 入口已移除，
+  CI 仅运行 `--workbench-smoke`/`--workbench-save-smoke`。
 - 协议新增请求/命令需递增 `protocolVersion` 或向后兼容扩展，并在本 ADR 登记。
 - 已知边界：视口仍以 iframe 承载（与 D22「同处一个 DOM」的终态尚有差距，M10-C
-  评估将视口直接并入工作台）；Designer opaque 节点仅按 `node.Opaque` 投影，
+  评估后保留，M11 再评估直接并入工作台）；Designer opaque 节点仅按 `node.Opaque` 投影，
   DesignerFileInspector 的局部只读在 M10-B 接入。
 
 ## 备选方案

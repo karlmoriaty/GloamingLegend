@@ -54,7 +54,7 @@ M11 的工程目标——**Schema v2 材质/环境/后处理扩展与迁移、ru
 2. **GLB 不带内嵌贴图 / 标准材质扩展**：clearcoat / emissiveStrength / textures 走 extras；GLB 体积仍很小（379KB），运行时按需加载贴图。
 3. **WebGPU 无后处理链**：仅 WebGL2 走 `EffectComposer`；WebGPU 渲染器保留直接路径（AgX 原生支持）。
 4. **DOF 为实验性 pass**：Gate 0 样例默认关闭；质量档位 medium 会移除 AO/DOF，low 关闭整条链。
-5. **旧版 WPF 壳与 M10-D 遗留项**：native draft 视口、双后端 Drift 入口未迁入工作台；旧壳仍以 `--legacy-shell` / 旧 smoke 参数保留（见 M10 报告）。
+5. **旧版 WPF 壳与 M10-D 遗留项**：已解决（2027-01-02 最终收尾）：native draft 视口、双后端 Drift、视口状态持久化已迁入工作台，旧 WPF 壳与 legacy smoke 入口已移除（见 M10 报告 §8）。
 6. **测试覆盖**：`SceneModel`/`Budget` 的 CI 覆盖率门槛（分支 ≥80%）需在 PR CI 上确认；新增校验与预算画像已补单测。
 
 ## 6. 后续（M12+）

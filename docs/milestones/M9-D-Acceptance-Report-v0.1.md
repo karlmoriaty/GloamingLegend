@@ -13,8 +13,8 @@
 | `packages/runtime/src/index.ts` | Experience 暴露 `viewport`，新增 `onMeasure` 回调 |
 | `apps/interior-viewer/src/ViewportTools.tsx` | `?tools=1` 下的书签/测量/剖切工具栏与快捷键 |
 | `apps/interior-viewer/src/App.tsx` | 视口状态、sidecar 桥、快捷键与 `__gloamingViewport` |
-| `apps/GloamingLegend.Desktop/ViewportStateStore.cs` | `.gloaming/viewport/<stem>.bookmarks.json` 原子读写 |
-| `apps/GloamingLegend.Desktop/MainWindow.xaml.cs` | 正常视口 `?tools=1`、状态加载/保存、命令面板三项 |
+| `apps/GloamingLegend.Desktop/WorkbenchViewportStateStore.cs` | `.gloaming/viewport/<stem>.bookmarks.json` 原子读写（M10-D 最终收尾后由 `WorkbenchViewportStateStore` 取代原 `ViewportStateStore`，经工作台桥接 `viewport.state.load/save` 服务，见 M10 报告 §8） |
+| `apps/GloamingLegend.Desktop/MainWindow.xaml.cs` | 正常视口 `?tools=1`、状态加载/保存、命令面板三项（历史；旧 WPF 壳与命令面板已在 M10-D 最终收尾移除，当前为工作台薄宿主） |
 | `tests/runtime/viewport.test.ts` | 20 例：测量、书签校验、裁剪、切换耗时 |
 | `tests/e2e/viewport.spec.ts` | 5 例：工具栏开关、书签、测量、剖切、Desktop 桥 |
 
