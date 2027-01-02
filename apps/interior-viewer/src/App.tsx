@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   buildColorLutCube,
+  cameraKeyframeAt,
   CameraTimeline,
   CINEMATIC_FX_PRESET_IDS,
   christmasDirectorMove,
@@ -26,6 +27,7 @@ import {
   orbitCameraTimeline,
   parseCameraTimelineDocument,
   parseCubeLut,
+  pasteCameraKeyframe,
   postSettingsForFxPreset,
   readSceneAssets,
   remapKeyBinding,
@@ -48,6 +50,7 @@ import {
   type XmasInputAction,
   type CameraEasing,
   type CameraCubicBezier,
+  type CameraKeyframe,
   type BackendPreference,
   type CameraBookmark,
   type CinematicFxPreset,
@@ -393,6 +396,7 @@ export function App() {
   const [timelineEasing, setTimelineEasing] = useState<CameraEasing>("ease-in-out");
   const [timelineCurve, setTimelineCurve] = useState<[string, string, string, string]>(["0.42", "0", "0.58", "1"]);
   const [newKeyTime, setNewKeyTime] = useState("0");
+  const [keyClipboard, setKeyClipboard] = useState<CameraKeyframe | null>(null);
   const [keyPose, setKeyPose] = useState({ px: "0", py: "0", pz: "0", tx: "0", ty: "0", tz: "0", fov: "" });
   const timelineRef = useRef<CameraTimeline | null>(null);
   const timelineAnchorRef = useRef<CameraPose | null>(null);
@@ -1350,6 +1354,48 @@ export function App() {
     applyTimelineSample(sample);
     const index = timeline.keyframes.findIndex((frame) => Math.abs(frame.time - target) <= 0.02);
     setTimelineNote(`KEY ${index + 1}/${timeline.keyframes.length} · ${target.toFixed(2)}s`);
+  };
+  const copyTimelineKey = () => {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    const sourceTime = selectedKeyTimes.length > 0
+      ? selectedKeyTimes.reduce((nearest, time) => (
+        Math.abs(time - timeline.time) < Math.abs(nearest - timeline.time) ? time : nearest
+      ), selectedKeyTimes[0]!)
+      : timeline.time;
+    const copied = cameraKeyframeAt(timeline.keyframes, sourceTime);
+    if (!copied) {
+      setTimelineNote("NO KEY TO COPY");
+      return;
+    }
+    setKeyClipboard(copied);
+    setTimelineNote(`KEY COPIED · ${copied.time.toFixed(2)}s`);
+  };
+  const pasteTimelineKey = () => {
+    const timeline = timelineRef.current;
+    if (!timeline || !keyClipboard) return;
+    let frames;
+    try {
+      frames = pasteCameraKeyframe(timeline.keyframes, { ...keyClipboard, time: timeline.time });
+    } catch {
+      setTimelineNote("PASTE FAILED");
+      return;
+    }
+    const cursor = timeline.time;
+    cancelTimelineFrame();
+    const nextTimeline = new CameraTimeline(frames, { loop: timeline.loop });
+    nextTimeline.seek(cursor);
+    timelineRef.current = nextTimeline;
+    setTimelineDuration(nextTimeline.duration);
+    setTimelineKeyCount(nextTimeline.keyframes.length);
+    setTimelineMarks(timelineMarksFrom(nextTimeline));
+    setSelectedKeyTimes([nextTimeline.time]);
+    setKeyPose(keyPoseInputsFrom(nextTimeline, nextTimeline.time));
+    setTimelinePlaying(false);
+    setTimelineTime(nextTimeline.time);
+    setNewKeyTime(nextTimeline.time.toFixed(2));
+    applyTimelineSample(nextTimeline.sample());
+    setTimelineNote(`KEY PASTED · ${nextTimeline.time.toFixed(2)}s`);
   };
   const selectTimelinePreset = (next: TimelinePresetId) => {
     timelinePresetRef.current = next;
@@ -2911,6 +2957,21 @@ export function App() {
               NEXT KEY
             </button>
             <span className="tool-readout">STEP</span>
+          </div>
+          <div className="director-transport">
+            <button type="button" className="tool-button" data-testid="timeline-copy-key" disabled={!ready} onClick={copyTimelineKey}>COPY KEY</button>
+            <button
+              type="button"
+              className="tool-button"
+              data-testid="timeline-paste-key"
+              disabled={!ready || !keyClipboard}
+              onClick={pasteTimelineKey}
+            >
+              PASTE KEY
+            </button>
+            <span className="tool-readout" data-testid="timeline-clipboard">
+              {keyClipboard ? `CLIP ${keyClipboard.time.toFixed(2)}s` : "CLIP EMPTY"}
+            </span>
           </div>
           <div className="director-transport">
             <label className="mono" htmlFor="timeline-duration-input">DURATION</label>

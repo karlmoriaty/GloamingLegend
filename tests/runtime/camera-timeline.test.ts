@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CameraTimeline,
+  cameraKeyframeAt,
   cameraTimelineDuration,
   christmasDirectorMove,
   christmasDirectorMoves,
@@ -12,6 +13,7 @@ import {
   neighborCameraKeyframeTime,
   orbitCameraTimeline,
   parseCameraTimelineDocument,
+  pasteCameraKeyframe,
   removeCameraKeyframe,
   removeCameraKeyframes,
   reverseCameraTimeline,
@@ -321,6 +323,93 @@ describe("camera keyframe navigation", () => {
     expect(() => neighborCameraKeyframeTime(frames, 1, "left" as unknown as "prev")).toThrow(/direction/);
     expect(() => neighborCameraKeyframeTime(frames, 1, "next", -1)).toThrow(/tolerance/);
     expect(() => neighborCameraKeyframeTime([], 0, "next")).toThrow(/at least one keyframe/);
+  });
+});
+
+describe("camera keyframe copy and paste", () => {
+  const frames: CameraKeyframe[] = [
+    { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "linear" },
+    { time: 3, position: [3, 2, 8], target: [0, 1, 0], fov: 48, easing: "bezier", curve: [0.2, 0.8, 0.4, 1] },
+    { time: 6, position: [6, 0, 5], target: [0, 0.5, 0], easing: "ease-out" },
+  ];
+
+  it("reads a detached copy of the nearest keyframe including pose, fov, easing and curve", () => {
+    const copied = cameraKeyframeAt(frames, 3.01);
+    expect(copied).toEqual({
+      time: 3,
+      position: [3, 2, 8],
+      target: [0, 1, 0],
+      fov: 48,
+      easing: "bezier",
+      curve: [0.2, 0.8, 0.4, 1],
+    });
+    expect(copied).not.toBe(frames[1]);
+    expect(copied!.position).not.toBe(frames[1]!.position);
+    expect(copied!.curve).not.toBe(frames[1]!.curve);
+    copied!.position[0] = 99;
+    copied!.curve![0] = 0.9;
+    const again = cameraKeyframeAt(frames, 3.01)!;
+    expect(again.position).toEqual([3, 2, 8]);
+    expect(again.curve).toEqual([0.2, 0.8, 0.4, 1]);
+    expect(cameraKeyframeAt(frames, 1.5)).toBeNull();
+    expect(cameraKeyframeAt(frames, 1.5, 1.5)?.time).toBe(0);
+    expect(cameraKeyframeAt(frames, 3.015, 0)).toBeNull();
+  });
+
+  it("pastes a full keyframe at its time, replacing nearby keys and keeping the timeline sorted", () => {
+    const copied = cameraKeyframeAt(frames, 3)!;
+    const pasted = pasteCameraKeyframe(frames, { ...copied, time: 4.5 });
+    expect(pasted.map((frame) => frame.time)).toEqual([0, 3, 4.5, 6]);
+    expect(pasted[2]).toEqual({
+      time: 4.5,
+      position: [3, 2, 8],
+      target: [0, 1, 0],
+      fov: 48,
+      easing: "bezier",
+      curve: [0.2, 0.8, 0.4, 1],
+    });
+    copied.curve![0] = 0.7;
+    copied.position[0] = 1;
+    expect(pasted[2]!.curve).toEqual([0.2, 0.8, 0.4, 1]);
+    expect(pasted[2]!.position).toEqual([3, 2, 8]);
+
+    const replaced = pasteCameraKeyframe(frames, { ...cameraKeyframeAt(frames, 3)!, time: 6.01 });
+    expect(replaced.map((frame) => frame.time)).toEqual([0, 3, 6.01]);
+    expect(replaced[2]).toEqual({
+      time: 6.01,
+      position: [3, 2, 8],
+      target: [0, 1, 0],
+      fov: 48,
+      easing: "bezier",
+      curve: [0.2, 0.8, 0.4, 1],
+    });
+
+    const extended = pasteCameraKeyframe(frames, { ...cameraKeyframeAt(frames, 0)!, time: 9 });
+    expect(extended.map((frame) => frame.time)).toEqual([0, 3, 6, 9]);
+    expect(cameraTimelineDuration(extended)).toBe(9);
+    expect(frames.map((frame) => frame.time)).toEqual([0, 3, 6]);
+  });
+
+  it("rejects invalid lookup and paste inputs", () => {
+    expect(() => cameraKeyframeAt(frames, Number.NaN)).toThrow(/time must be finite/);
+    expect(() => cameraKeyframeAt(frames, 3, -1)).toThrow(/tolerance/);
+    expect(() => cameraKeyframeAt([], 0)).toThrow(/at least one keyframe/);
+    expect(() => pasteCameraKeyframe(frames, null as never)).toThrow(/must be an object/);
+    expect(() => pasteCameraKeyframe(frames, { time: -1, position: [0, 0, 10], target: [0, 0, 0] })).toThrow(/finite number >= 0/);
+    expect(() => pasteCameraKeyframe(frames, { time: 2, position: [0, 0, 0], target: [0, 0, 0] })).toThrow(/must not coincide/);
+    expect(() => pasteCameraKeyframe(frames, {
+      time: 2,
+      position: [0, 0, 10],
+      target: [0, 0, 0],
+      easing: "bezier",
+    })).toThrow(/curve is required/);
+    expect(() => pasteCameraKeyframe(frames, {
+      time: 2,
+      position: [0, 0, 10],
+      target: [0, 0, 0],
+      easing: "bounce" as never,
+    })).toThrow(/easing must be/);
+    expect(() => pasteCameraKeyframe(frames, { time: 2, position: [0, 0, 10], target: [0, 0, 0] }, -1)).toThrow(/tolerance/);
   });
 });
 

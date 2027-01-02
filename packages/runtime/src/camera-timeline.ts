@@ -512,6 +512,60 @@ export function upsertCameraKeyframe(
   return normalizeKeyframes(next);
 }
 
+/**
+ * Copies the keyframe nearest to `time` (within `tolerance`), including pose, fov, easing and curve.
+ * Returns null when no keyframe is close enough; the returned keyframe is detached from the input.
+ */
+export function cameraKeyframeAt(
+  keyframes: readonly CameraKeyframe[],
+  time: number,
+  tolerance = 0.02,
+): CameraKeyframe | null {
+  const frames = normalizeKeyframes(keyframes);
+  if (!isFiniteNumber(time)) throw new Error("Camera keyframe time must be finite.");
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  let nearest: CameraKeyframe | null = null;
+  let nearestDistance = Infinity;
+  for (const frame of frames) {
+    const distance = Math.abs(frame.time - time);
+    if (distance < nearestDistance) {
+      nearest = frame;
+      nearestDistance = distance;
+    }
+  }
+  if (nearest === null || nearestDistance > tolerance) return null;
+  const copy: CameraKeyframe = {
+    time: nearest.time,
+    position: [...nearest.position] as CameraVector3,
+    target: [...nearest.target] as CameraVector3,
+    easing: nearest.easing ?? "ease-in-out",
+  };
+  if (nearest.curve !== undefined) copy.curve = [...nearest.curve] as CameraCubicBezier;
+  if (nearest.fov !== undefined) copy.fov = nearest.fov;
+  return copy;
+}
+
+/**
+ * Pastes a full keyframe (pose, fov, easing and curve) at its own `time`, replacing any existing keyframe
+ * within `tolerance` of that time and keeping the timeline sorted. The pasted keyframe is detached.
+ */
+export function pasteCameraKeyframe(
+  keyframes: readonly CameraKeyframe[],
+  keyframe: CameraKeyframe,
+  tolerance = 0.02,
+): CameraKeyframe[] {
+  const frames = normalizeKeyframes(keyframes);
+  if (!keyframe || typeof keyframe !== "object") throw new Error("Pasted camera keyframe must be an object.");
+  if (!isFiniteNumber(keyframe.time) || keyframe.time < 0) {
+    throw new Error("Camera keyframe time must be a finite number >= 0.");
+  }
+  if (!isFiniteNumber(tolerance) || tolerance < 0) throw new Error("Camera keyframe tolerance must be a finite number >= 0.");
+  const pasted = normalizeKeyframes([{ ...keyframe }])[0]!;
+  const kept = frames.filter((existing) => Math.abs(existing.time - pasted.time) > tolerance);
+  const next = [...kept, pasted].sort((left, right) => left.time - right.time);
+  return normalizeKeyframes(next);
+}
+
 function validateKeyframeTimes(times: readonly number[]): number[] {
   if (!Array.isArray(times) || times.length === 0) {
     throw new Error("Camera keyframe times must be a non-empty array of finite numbers.");

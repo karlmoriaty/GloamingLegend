@@ -1218,6 +1218,118 @@ test("steps the Director cursor between camera keyframes", async ({ page }) => {
   expect(consoleErrors).toEqual([]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
+test("copies and pastes full camera keyframes from the Director controls", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByTestId("scene-canvas")).toHaveAttribute("data-scene-ready", "true");
+  const seek = async (value: number) => {
+    await page.getByTestId("timeline-seek").evaluate((element, next) => {
+      const input = element as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, String(next));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  };
+  const readKeyframes = async () => {
+    const exportedPromise = page.waitForEvent("download");
+    await page.getByTestId("timeline-export").click();
+    const exportedDoc = JSON.parse(readFileSync((await (await exportedPromise).path())!, "utf8")) as {
+      keyframes: Array<{
+        time: number;
+        position: number[];
+        target: number[];
+        fov?: number;
+        easing: string;
+        curve?: number[];
+      }>;
+    };
+    return exportedDoc.keyframes;
+  };
+  const readPose = () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingExperience?: { getCameraPose(): { position: number[]; target: number[]; fov?: number } };
+    };
+    return host.__gloamingExperience?.getCameraPose();
+  });
+
+  await expect(page.getByTestId("timeline-clipboard")).toHaveText("CLIP EMPTY");
+  await expect(page.getByTestId("timeline-paste-key")).toBeDisabled();
+
+  await page.getByTestId("timeline-key-1").click();
+  await expect(page.getByTestId("timeline-time")).toHaveText("3.00s");
+  const curveFields = ["x1", "y1", "x2", "y2"] as const;
+  const curveValues = ["0.2", "0.8", "0.4", "1"] as const;
+  for (let index = 0; index < curveFields.length; index += 1) {
+    await page.getByTestId(`timeline-curve-${curveFields[index]}`).fill(curveValues[index]!);
+  }
+  await page.getByTestId("timeline-apply-curve").click();
+  await expect(page.getByTestId("timeline-note")).toHaveText("CURVE · 3.00s");
+  await expect(page.getByTestId("timeline-key-1")).toHaveAttribute("data-easing", "bezier");
+  await page.getByTestId("timeline-fov").fill("70");
+  await page.getByTestId("timeline-apply-pose").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("POSE + FOV · 3.00s");
+
+  await page.getByTestId("timeline-copy-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY COPIED · 3.00s");
+  await expect(page.getByTestId("timeline-clipboard")).toHaveText("CLIP 3.00s");
+  await expect(page.getByTestId("timeline-paste-key")).toBeEnabled();
+
+  await seek(4.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await page.getByTestId("timeline-paste-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY PASTED · 4.50s");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("4");
+  await expect(page.getByTestId("timeline-time")).toHaveText("4.50s");
+  await expect(page.getByTestId("timeline-duration-readout")).toHaveText("6.00s");
+  await expect(page.getByTestId("timeline-new-time")).toHaveValue("4.50");
+  await expect(page.getByTestId("timeline-clipboard")).toHaveText("CLIP 3.00s");
+  await expect(page.getByTestId("timeline-key-2")).toHaveAttribute("data-time", "4.50");
+  await expect(page.getByTestId("timeline-key-2")).toHaveAttribute("data-easing", "bezier");
+  await expect(page.getByTestId("timeline-key-2")).toHaveAttribute("data-selected", "true");
+
+  let frames = await readKeyframes();
+  expect(frames.map((frame) => frame.time)).toEqual([0, 3, 4.5, 6]);
+  expect(frames[2]!.position).toEqual(frames[1]!.position);
+  expect(frames[2]!.target).toEqual(frames[1]!.target);
+  expect(frames[2]!.fov).toBe(70);
+  expect(frames[2]!.easing).toBe("bezier");
+  expect(frames[2]!.curve).toEqual([0.2, 0.8, 0.4, 1]);
+  const poseAfterPaste = await readPose();
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(poseAfterPaste!.position[axis]!).toBeCloseTo(frames[1]!.position[axis]!, 3);
+    expect(poseAfterPaste!.target[axis]!).toBeCloseTo(frames[1]!.target[axis]!, 3);
+  }
+  expect(poseAfterPaste!.fov).toBeCloseTo(70, 3);
+
+  await seek(0);
+  await expect(page.getByTestId("timeline-time")).toHaveText("0.00s");
+  await page.getByTestId("timeline-paste-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("KEY PASTED · 0.00s");
+  await expect(page.getByTestId("timeline-key-count")).toHaveText("4");
+  await expect(page.getByTestId("timeline-key-0")).toHaveAttribute("data-easing", "bezier");
+  frames = await readKeyframes();
+  expect(frames.map((frame) => frame.time)).toEqual([0, 3, 4.5, 6]);
+  expect(frames[0]!.position).toEqual(frames[1]!.position);
+  expect(frames[0]!.target).toEqual(frames[1]!.target);
+  expect(frames[0]!.fov).toBe(70);
+  expect(frames[0]!.curve).toEqual([0.2, 0.8, 0.4, 1]);
+
+  await page.getByTestId("timeline-clear-selection").click();
+  await expect(page.getByTestId("timeline-selection-count")).toHaveText("0 SEL");
+  await seek(1.5);
+  await expect(page.getByTestId("timeline-time")).toHaveText("1.50s");
+  await page.getByTestId("timeline-copy-key").click();
+  await expect(page.getByTestId("timeline-note")).toContainText("NO KEY TO COPY");
+  await expect(page.getByTestId("timeline-clipboard")).toHaveText("CLIP 3.00s");
+  await expect(page.getByTestId("timeline-paste-key")).toBeEnabled();
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
 test("reverses the camera move timeline from the Director controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
