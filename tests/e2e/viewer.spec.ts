@@ -3195,6 +3195,69 @@ test("loads a splat through the scene asset registry via ?splatAsset=<id>", asyn
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
 });
 
+test("renders a mixed PBR Christmas diorama with a 3DGS splat layer", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+
+  const patchedGlb = withSplatAssetRegistry(readFileSync("apps/interior-viewer/public/scenes/interior/interior.glb"));
+  await page.route("**/scenes/interior/interior.glb", async (route) => {
+    await route.fulfill({ status: 200, contentType: "model/gltf-binary", body: patchedGlb });
+  });
+
+  await page.goto("/?demo=christmas&backend=webgl2&splatAsset=sample-lobby&splatScale=0.5&splatX=2.6&splatZ=-2.2");
+  const canvas = page.getByTestId("scene-canvas");
+  await expect(canvas).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.getByTestId("xmas-hud")).toHaveAttribute("data-status", "running", { timeout: 30_000 });
+  await expect(page.getByTestId("xmas-stats")).toContainText("PBR 18");
+  await expect.poll(async () => page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingSplat?: { status?: string; assetId?: string; source?: string; splatCount?: number };
+    };
+    return host.__gloamingSplat ?? null;
+  }), { timeout: 90_000 }).toMatchObject({
+    status: "ready",
+    assetId: "sample-lobby",
+    source: "registry",
+    splatCount: 48,
+  });
+  const mixed = await page.evaluate(() => {
+    const host = window as unknown as {
+      __gloamingXmas?: { status?: string; materials?: string[] };
+      __gloamingExperience?: {
+        scene: {
+          getObjectByName(name: string): { material?: { map?: unknown } } | undefined;
+          children: unknown[];
+        };
+      };
+    };
+    const scene = host.__gloamingExperience?.scene;
+    const fireplace = scene?.getObjectByName("xmas-brick-fireplace");
+    return {
+      xmasStatus: host.__gloamingXmas?.status,
+      materials: host.__gloamingXmas?.materials?.length ?? 0,
+      rootPresent: Boolean(scene?.getObjectByName("gloaming-xmas-root")),
+      sceneryPresent: Boolean(scene?.getObjectByName("xmas-snow-drift-0")),
+      pbrMapped: Boolean(fireplace?.material?.map),
+      splatLayerChildren: scene?.children.length ?? 0,
+    };
+  });
+  expect(mixed).toMatchObject({
+    xmasStatus: "running",
+    materials: 18,
+    rootPresent: true,
+    sceneryPresent: true,
+    pbrMapped: true,
+  });
+  expect(mixed.splatLayerChildren).toBeGreaterThan(0);
+  await expect(page.getByTestId("splat-status")).toHaveAttribute("data-state", "ready");
+  await expect(page.getByTestId("splat-status")).toContainText("48 SPLATS");
+  expect(consoleErrors).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+});
+
 test("records the camera move timeline as downloadable WebM clips", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
