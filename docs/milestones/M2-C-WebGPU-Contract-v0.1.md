@@ -100,6 +100,8 @@ W01–W09 选择 A。环境选择 A（提供/使用可运行 WebGPU 的执行环
 2. **Playwright Chromium + `--enable-unsafe-swiftshader`**：`auto` 解析为 `backend=webgpu`，`?backend=webgl2` 强制 WebGL2 同样渲染 3 draw calls / 542 triangles；`artifacts/m2-c/webgl-backend-report.json` 记录两路径。
 3. 早期“无 adapter”结论仅在未启用 SwiftShader 的探测下成立，已被上述配置推翻。
 
+后续探测（2027-01-02）：在当前 Chromium 中仅启用 `--enable-unsafe-swiftshader` 时 `requestAdapter()` 返回 `null`，`auto` 会回退 WebGL2；需同时启用 `--enable-unsafe-webgpu` 才获得真实 SwiftShader WebGPU 适配器。`tools/webgl-smoke.mjs` 已补充该参数，实测 `auto` 解析为 `webgpu` 且 `renderer.backend.isWebGPUBackend=true`、W07 截图 diff **0.454% ≤2%**。新增 `tools/webgpu-post-smoke.mjs`（`npm run test:webgpu`）在真实 WebGPU 设备上验证 TSL 后期链（10 预设、运动模糊、自定义 LUT、AO+DOF），无告警通过，报告写入 `artifacts/m2-c/webgpu-post-report.json`。
+
 剩余手工项（W07 后半）：真实 GPU 基准机上 1080p 60fps。固定相机 WebGPU vs WebGL2 截图 diff 已在 SwiftShader 上由 `test:webgl` 自动断言 **0.453% ≤2%**（统一 `LinearToneMapping` 后），真实 GPU 复测保留。软件渲染（SwiftShader）draw call/triangle 计数与真实 GPU 语义可能不同，不作为性能结论。
 
 ### 已确认回答
