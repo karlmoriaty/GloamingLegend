@@ -322,6 +322,10 @@ export interface DriftCheckResultDto {
   reportPath: string;
 }
 
+export interface NativeDraftResultDto {
+  opened: boolean;
+}
+
 export interface WorkbenchSnapshot {
   protocolVersion: number;
   scene: SceneSummaryDto;
@@ -374,7 +378,8 @@ export type WorkbenchRequestPayload =
       width?: number;
       height?: number;
       thresholdPercent?: number;
-    };
+    }
+  | { type: "native.open" };
 
 export interface WorkbenchResponse<T = unknown> {
   id: number;

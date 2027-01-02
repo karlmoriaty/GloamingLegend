@@ -22,6 +22,31 @@ public sealed class WorkbenchBridgeTests
         Assert.Equal("gloaming-workbench-bridge", result.GetProperty("host").GetString());
         Assert.Contains("scene.authoring", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
         Assert.Contains("drift.check", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains("native.draft", result.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
+    }
+
+    [Fact]
+    public void NativeOpenIsUnavailableWithoutHandler()
+    {
+        var (_, _, bridge) = Create();
+        var error = Error(bridge, """{"id":3,"type":"native.open"}""");
+        Assert.Equal("GLW7002", error.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void NativeOpenInvokesHandlerAndReportsFailures()
+    {
+        var store = new SceneDocumentStore();
+        store.Load(CreateScene());
+        var calls = 0;
+        var opening = new WorkbenchBridge(store, nativeDraftHandler: () => { calls++; return true; });
+        var opened = Ok(opening, """{"id":4,"type":"native.open"}""");
+        Assert.True(opened.GetProperty("opened").GetBoolean());
+        Assert.Equal(1, calls);
+
+        var failing = new WorkbenchBridge(store, nativeDraftHandler: () => false);
+        var error = Error(failing, """{"id":5,"type":"native.open"}""");
+        Assert.Equal("GLW2001", error.GetProperty("code").GetString());
     }
 
     [Fact]

@@ -680,6 +680,17 @@ describe("App shell", () => {
     expect(wrapper.find('[data-testid="tool-drift-check"]').attributes("disabled")).toBeUndefined();
   });
 
+  it("opens the native draft preview from the toolbar and scene menu", async () => {
+    const { wrapper } = await mountWorkbench();
+    await wrapper.find('[data-testid="menu-scene"]').trigger("click");
+    expect(wrapper.find('[data-testid="menu-item-native-draft"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="menu-scene"]').trigger("click");
+
+    await wrapper.find('[data-testid="tool-native-draft"]').trigger("click");
+    await settle();
+    expect(wrapper.find('[data-testid="output-log"]').text()).toContain("已打开原生草稿视口");
+  });
+
   it("filters outliner nodes with the search box", async () => {
     const { wrapper } = await mountWorkbench();
     await wrapper.find('[data-testid="outliner-search"]').setValue("lamp");

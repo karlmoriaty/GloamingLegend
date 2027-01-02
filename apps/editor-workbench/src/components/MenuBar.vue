@@ -73,6 +73,7 @@ const menus: MenuGroup[] = [
       { id: "focus", label: "聚焦选中对象", shortcut: "F", run: () => store.focusSelection() },
       { id: "deselect", label: "取消选择（World Settings）", run: () => void store.select(null) },
       { id: "drift-check", label: "双后端漂移检测", run: () => void store.runDriftCheck() },
+      { id: "native-draft", label: "原生草稿视口（Native Draft）", run: () => void store.openNativeDraft() },
     ],
   },
   {

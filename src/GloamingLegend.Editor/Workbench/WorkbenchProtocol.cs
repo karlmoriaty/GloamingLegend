@@ -17,6 +17,7 @@ public static class WorkbenchProtocol
         "snapshot.center",
         "audit",
         "drift.check",
+        "native.draft",
     ];
 }
 
@@ -253,6 +254,8 @@ public sealed record WorkbenchDriftResultDto(
     string FaithfulPng,
     string NativePng,
     string ReportPath);
+
+public sealed record WorkbenchNativeDraftDto(bool Opened);
 
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,
