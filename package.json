@@ -26,6 +26,7 @@
     "test:mcp": "node --test tests/mcp/mcp-server.test.mjs",
     "test:webgl": "node tools/webgl-smoke.mjs",
     "perf:1080p": "node tools/perf-1080p.mjs",
+    "perf:physics": "node tools/physics-bench.mjs",
     "package:release": "node tools/package-release.mjs",
     "validate:release": "node tools/validate-release.mjs",
     "validate:scene": "node tools/validate-scene.mjs",
