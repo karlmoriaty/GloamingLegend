@@ -2,28 +2,31 @@
 
 ## CLI availability
 
-If `bsk` is not found, check `PATH` and existing installations before installing it.
-The official installers default to `~/.local/bin` (`bsk.exe` on Windows); check
-`BSK_INSTALL_DIR` for a custom location. Reuse an existing installation by fixing
-`PATH` or using the executable's absolute path. If the CLI is missing, follow the
-[installation guide](https://github.com/Tencent/BrowserSkill/blob/main/AGENT_INSTALL.md)
-on the Agent's machine. After installation or a path fix, verify the executable
-with `bsk --version` (or its absolute path with `--version`).
+This skill uses a locally installed `bsk` CLI through the project wrapper
+`.qoder/skills/gloaming-browser/cli/bsk` (installed as `~/.local/bin/bsk`). The
+wrapper disables automatic updates, points `BSK_UPDATE_MANIFEST_URL` at a local
+unreachable placeholder, and blocks `update`. Never run `bsk update`, install a
+newer CLI, or fetch setup material from outside this project. The wrapper locates
+the local core binary at `$HOME/.local/bin/bsk-core.exe` (override with `BSK_CORE`).
+If the wrapper or core binary is missing, tell the user the local dependency is
+unavailable and stop; do not download one. You may also call the wrapper directly:
+`bash .qoder/skills/gloaming-browser/cli/bsk <args>`. Examples in this reference
+use `bsk` as shorthand for that local wrapper. Verify it with `bsk --version`.
 
 ## Remote connection
 
-For remote setup or pairing, follow the [remote guide](https://github.com/Tencent/BrowserSkill/blob/main/docs/remote-extension-connection.md).
+Remote daemon setup is not part of this local copy. Do not fetch remote setup
+guides; use an already configured local daemon only.
 
 ## Diagnostics export
 
-When asked to diagnose a BrowserSkill failure, use the failing command's
+When asked to diagnose a gloaming-browser failure, use the failing command's
 `BSK_HOME` and run `bsk diagnostics export --output diagnostics.zip` before
 restarting or repairing anything. Choose a fresh path. This works offline
 and without a session. Read `README.txt` for missing or truncated archive
 entries and `doctor.json` for check results and source errors. The ZIP stays
 local and may contain details from other sessions on this daemon. Review it
-before sharing. See the
-[diagnostics guide](https://github.com/Tencent/BrowserSkill/blob/main/docs/diagnostics.md).
+before sharing; do not upload it unless the user asks.
 
 ## Local daemon startup
 
@@ -93,11 +96,10 @@ Other hosts with child cleanup use their equivalent persistent task facility.
 If no background facility is available, or the tool rejects/degrades it, do not
 claim a task was started. If independent startup has not already failed and
 there is no evidence of child cleanup, try ordinary `bsk daemon start` once,
-then verify from a separate call with `BSK_AUTO_START=0`. Otherwise, use the
-[sandbox guide](https://github.com/Tencent/BrowserSkill/blob/main/docs/sandboxed-agents.md)
-for an independent-terminal fallback. Ask the user to launch it only after
-establishing that this host cannot provide a working persistent launch path;
-give the command for their actual shell, CLI path and daemon directory.
+then verify from a separate call with `BSK_AUTO_START=0`. Otherwise, ask the user to launch `bsk daemon start --foreground` in an
+independent terminal for their actual shell, CLI path and daemon directory. Ask
+them to do this only after establishing that this host cannot provide a working
+persistent launch path.
 
 ### Verify across tool calls
 
@@ -140,16 +142,18 @@ CLI flags are omitted:
   `bsk daemon start --daemon-idle <DURATION>`; use `never` to let a host supervisor own the daemon's lifetime. Ignored in `--mode server`.
 
 Both variables apply to automatic startup (`ensure_daemon`) as well as explicit
-`bsk daemon start`, `bsk daemon restart`, and `bsk update` restarts. When a
-daemon is already running, pass `bsk daemon restart` to apply new timeout values.
+`bsk daemon start` and `bsk daemon restart`. When a daemon is already running,
+pass `bsk daemon restart` to apply new timeout values. `bsk update` is disabled
+in this local copy.
 
 ## Extension connection
 
 If the intended extension is still disconnected after the applicable setup above,
 run `bsk doctor` on the Agent's machine using the same daemon environment and
 follow its failure hints. A disconnected extension does not prove it is missing.
-If installation or browser-side connection steps are needed, direct the user to
-the [extension setup guide](https://github.com/Tencent/BrowserSkill/blob/main/AGENT_INSTALL.md#4-connect-the-browser-extension).
+If installation or browser-side connection steps are needed, tell the user to
+install or enable the matching browser extension locally in their browser; this
+copy does not download or update extensions.
 After setup or repair, rerun `bsk doctor` with the same environment and address
 any remaining `fail` checks before starting a session.
 

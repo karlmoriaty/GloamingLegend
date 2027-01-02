@@ -1,9 +1,20 @@
 ---
-name: browser-skill
+name: gloaming-browser
 description: Automate Chromium or Firefox via bsk CLI or MCP.
 ---
 
-# browser-skill
+# gloaming-browser
+
+## Local CLI and update policy
+
+All `bsk ...` examples below refer to the local wrapper at
+`.qoder/skills/gloaming-browser/cli/bsk` (installed as `~/.local/bin/bsk`). The
+wrapper sets `BSK_AUTO_UPDATE=off`, points `BSK_UPDATE_MANIFEST_URL` at a local
+unreachable placeholder, and rejects `update`. Never run `bsk update`, check for
+newer versions, or download CLI, skill or extension resources from outside this
+project. If the wrapper or its local core binary is missing, report the missing
+local dependency instead of fetching one. You can call the wrapper directly with
+`bash .qoder/skills/gloaming-browser/cli/bsk <args>`.
 
 ## Safety
 

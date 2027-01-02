@@ -4,10 +4,10 @@
 
 When the user requires a particular browser profile, bind the task to that
 profile's extension instance before starting a session, even if only one browser
-is connected. A Chrome profile name or directory is not a BrowserSkill instance
+is connected. A Chrome profile name or directory is not a gloaming-browser instance
 ID or an automatically assigned label.
 
-Use the instance ID from the BrowserSkill popup in the required profile. The user
+Use the instance ID from the gloaming-browser popup in the required profile. The user
 can choose **Copy profile instructions** there and send the resulting instruction.
 If only a profile name/path is supplied and its mapping is unknown, ask the user
 to open that profile, verify its Profile Path at `chrome://version`, and copy the
