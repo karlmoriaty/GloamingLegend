@@ -408,6 +408,12 @@ export interface ViewerMessage {
   [key: string]: unknown;
 }
 
+export interface ViewerCaptureResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+}
+
 export interface ViewerCommand {
   source: typeof WORKBENCH_SOURCE;
   command: string;
