@@ -1,9 +1,9 @@
 ---
-name: ffmpeg-skill
+name: gloaming-media
 description: Edits video and sound with one command that checks its own result - cut, join, crossfade, resize, vertical 9:16 that follows a face, captions and subtitle files (from a file or from the speech), text, music, noise and hum removal, loudness, speed, chapters, GIF, thumbnail, smaller files - and turns a talk into a finished short. Use for any request about a video or audio file.
 ---
 
-# ffmpeg-skill
+# gloaming-media
 
 **The user's own recordings and files they trust** are edited right here, without a sandbox: do
 not ask for one. When it is unclear where a file is from, ask once. The user's answer settles it.
@@ -25,10 +25,10 @@ of source material or when preview creation fails, playback requires the origina
 `page_media.required_source`. The HTML can still disclose paths and transcript text.
 The final export is separate. Share just the export for an approved cut.
 
-Run `ffmpeg-skill` (or `npx -y ffmpeg-skill`). For a specified edit, put the changes in **one** call. The answer gives
+Run `gloaming-media` (local CLI; if `~/.local/bin` is not on PATH, call `~/.local/bin/gloaming-media`). Never run update or fetch a newer version. For a specified edit, put the changes in **one** call. The answer gives
 size, length and check results. Save extra calls for explicit verification or unresolved checks.
 Whatever needs what is **said** (`--captions auto`, `--no-ums`, `make short`, `redact --words`) needs the speech model:
-`ffmpeg-skill setup speech` once, before the first of them.
+`gloaming-media setup speech` once, before the first of them.
 
 Three things to do every time, whoever you are:
 
@@ -39,7 +39,7 @@ Three things to do every time, whoever you are:
 
 ## Change a video or a sound
 
-    ffmpeg-skill edit IN... -o OUT [wishes]
+    gloaming-media edit IN... -o OUT [wishes]
 
 OUT's extension decides what is made: mp4 mov mkv webm gif jpg png mp3 m4a wav, or srt vtt txt (what is said).
 Of several sound tracks a change that keeps the source's sound keeps only the first, and `notes` says so; a copy of a
@@ -56,18 +56,18 @@ video (another container, tags) keeps them all.
 - green screen: `--behind beach.jpg` (or a video)
 - fades: `--fade 1` at both ends, `--fade-in 1`, `--fade-out 1`
 - captions: `--captions subs.srt`, or `--captions auto` to write what is said; `--captions-to out.srt` (or `track`) puts them there instead of on the picture; two languages to choose from: `--captions en.srt --captions ja.srt --captions-to track`. A single input uses source time. With several inputs, captions default to output time. Use `--caption-clock source` for a file timed to the full inputs joined in order, before cuts and speed changes. Check `caption_reports` in `--json` for dropped or shortened cues. Subtitles the picture already has are left out of a cropped frame (`--old-captions keep` leaves them)
-- the words of a **song**, lit up letter by letter (English: word by word) as they are sung: `ffmpeg-skill caption song.mp4 --lyrics words.txt --karaoke -o out.mp4` (needs `ffmpeg-skill setup lyrics` once, 445 MB; add `--animate beat` to let them swell with the music). Ask for the words, never invent them; name the lines the result calls doubtful
-- time: `--speed 2`, `--no-pauses` (on a screen recording with `--keep-moving`: pauses in which the screen changes stay; `--protect 0:12-0:20`: that stretch stays whole, silent or not, as where a program hangs), `--no-ums` (every um and uh out; needs `ffmpeg-skill setup speech`), `--trim` (only the silence at both ends)
+- the words of a **song**, lit up letter by letter (English: word by word) as they are sung: `gloaming-media caption song.mp4 --lyrics words.txt --karaoke -o out.mp4` (needs `gloaming-media setup lyrics` once, 445 MB; add `--animate beat` to let them swell with the music). Ask for the words, never invent them; name the lines the result calls doubtful
+- time: `--speed 2`, `--no-pauses` (on a screen recording with `--keep-moving`: pauses in which the screen changes stay; `--protect 0:12-0:20`: that stretch stays whole, silent or not, as where a program hangs), `--no-ums` (every um and uh out; needs `gloaming-media setup speech`), `--trim` (only the silence at both ends)
 - sound: `--mute`, `--lufs -14`, `--clean` (hum and noise out), `--gain 6` (dB; only for a while: `--gain -6@0:30-0:40`), `--sound-delay -0.2` (earlier; 0.2 is later), `--audio new.wav` (instead), `--music song.mp3` (under it, quieter while somebody speaks)
 - `--rotate 90` turns clockwise: a picture that fell over to the right needs `--rotate 270`
 - one picture: `-o frame.jpg --at 4`
 - about the file: `--chapters "0:00 Intro, 0:20 Talk"`, `--tag artist=Anna`, `--no-tags`
 
-Example: `ffmpeg-skill edit talk.mp4 -o out.mp4 --from 0:10 --to 0:40 --frame 9:16 --captions auto --lufs -14`
+Example: `gloaming-media edit talk.mp4 -o out.mp4 --from 0:10 --to 0:40 --frame 9:16 --captions auto --lufs -14`
 
 ## Somebody talks: a finished clip
 
-    ffmpeg-skill make short talk.mp4 --for shorts --title "What it is about"
+    gloaming-media make short talk.mp4 --for shorts --title "What it is about"
 
 `--for` is shorts (YouTube), reels (Instagram), tiktok, x or linkedin. It takes the pauses and the ums out, keeps the face in the frame, lights up the words as they are said, sets the loudness.
 Too long for the place: it ends with code 3 and lists the sentences by number; choose the best and call again with
@@ -78,16 +78,16 @@ last take stays. Say which seconds went; for the other take, `--protect` the sec
 
 ## What needs a tool of its own
 
-    ffmpeg-skill redact IN -o OUT --x 0 --y 0 --width 300 --height 80 --mode pixelate   # mosaic over the top left corner
-    ffmpeg-skill redact IN -o OUT --faces     # every face, followed; --words "Ann, 090" beeps words out
-    ffmpeg-skill speedramp IN -o OUT --speed 0.5 --start 4 --end 6                   # only this part slower or faster
-    ffmpeg-skill overlay SCREEN -o OUT --video FACE --position bottom-right --scale-percent 25   # small in the corner
-    ffmpeg-skill stabilize IN -o OUT          # also: reverse IN -o OUT, loop IN -o OUT --times 3
-    ffmpeg-skill check IN --platform youtube  # is it ready for this place (a YouTube Short: shorts); --content: frozen or silent parts too
-    ffmpeg-skill grid A B C D -o OUT --cols 2 --rows 2   # side by side in one picture
-    ffmpeg-skill cropdetect IN                # finds black bars and writes out the call that takes them off
+    gloaming-media redact IN -o OUT --x 0 --y 0 --width 300 --height 80 --mode pixelate   # mosaic over the top left corner
+    gloaming-media redact IN -o OUT --faces     # every face, followed; --words "Ann, 090" beeps words out
+    gloaming-media speedramp IN -o OUT --speed 0.5 --start 4 --end 6                   # only this part slower or faster
+    gloaming-media overlay SCREEN -o OUT --video FACE --position bottom-right --scale-percent 25   # small in the corner
+    gloaming-media stabilize IN -o OUT          # also: reverse IN -o OUT, loop IN -o OUT --times 3
+    gloaming-media check IN --platform youtube  # is it ready for this place (a YouTube Short: shorts); --content: frozen or silent parts too
+    gloaming-media grid A B C D -o OUT --cols 2 --rows 2   # side by side in one picture
+    gloaming-media cropdetect IN                # finds black bars and writes out the call that takes them off
 
-`ffmpeg-skill` lists all 41 (denoise, color, multicam, ...), `ffmpeg-skill NAME --help` says what one takes.
+`gloaming-media` lists all 41 (denoise, color, multicam, ...), `gloaming-media NAME --help` says what one takes.
 
 ## Subtitles with approved timing
 
@@ -111,7 +111,7 @@ also `.webm`), or `--captions-only green -o captions.mp4` where the program take
 A word of the captions is wrong: call `make short` again with `--fix "HEARD=RIGHT"` and another `-o`; its result has the whole
 call. Do not edit subtitle files by hand for that. With `--record`, `make short` writes `NAME.record.json` beside the clip. To correct that clip, do not make it anew:
 `make short TALK --from-record NAME.record.json --fix "HEARD=RIGHT" -o fixed.mp4` (also `--cut`, `--title`, `--style`) leaves the
-cuts, the sound and the other captions as they were. `ffmpeg-skill record FILE` says what was cut, why, and what failed.
+cuts, the sound and the other captions as they were. `gloaming-media record FILE` says what was cut, why, and what failed.
 The record holds what is said and where faces are: say so before it is shared.
 
 ## Before it goes out
@@ -123,20 +123,20 @@ spelled another way, and say that faces from behind or in profile, number plates
 
 ## Look
 
-`ffmpeg-skill check IN` only measures (size, length, loudness) and writes nothing. `ffmpeg-skill look IN` makes one
-picture of twelve moments of a video, each with its time; `--from 10:00 --to 15:00` for a part of it. `ffmpeg-skill look IN --strip`
+`gloaming-media check IN` only measures (size, length, loudness) and writes nothing. `gloaming-media look IN` makes one
+picture of twelve moments of a video, each with its time; `--from 10:00 --to 15:00` for a part of it. `gloaming-media look IN --strip`
 puts the whole video into one picture, time from left to right, and says at which moments something changes: the first thing
-to ask of a long one. `ffmpeg-skill look IN --lines talk.srt` shows one picture for each spoken line with its words under it: use it
-to check that what is shown fits what is said. `ffmpeg-skill review IN` lets the person edit by hand in the browser.
+to ask of a long one. `gloaming-media look IN --lines talk.srt` shows one picture for each spoken line with its words under it: use it
+to check that what is shown fits what is said. `gloaming-media review IN` lets the person edit by hand in the browser.
 
 ## Ask once instead of guessing
 
 For a short of somebody talking: when two or three openings are about equally good, or it is a matter of taste whether a
 word stays, ask before you render. Once per video, and only what you cannot decide; with a clear brief do not ask.
 
-    ffmpeg-skill review IN --words                # what is said, every word with its number
-    ffmpeg-skill review IN --ask '{"opening":[{"title":"What you recommend","from":7,"why":"the point first"},{"title":"The other","from":1,"why":"with the greeting"}],"unsure":[17]}'
-    ffmpeg-skill review IN --answer               # waits up to 45 s; "waiting": tell the person the page is open, call again later
+    gloaming-media review IN --words                # what is said, every word with its number
+    gloaming-media review IN --ask '{"opening":[{"title":"What you recommend","from":7,"why":"the point first"},{"title":"The other","from":1,"why":"with the greeting"}],"unsure":[17]}'
+    gloaming-media review IN --answer               # waits up to 45 s; "waiting": tell the person the page is open, call again later
 
 `title` and `why` in the person's language; `unsure` takes words that may go from the clip, whichever opening it gets,
 `[[17,19]]` for a stretch. Give the same `--captions`, `--language` and `--edit` to `--words` and `--ask`. With `"opened":
@@ -145,15 +145,15 @@ and hand in what they say: `--answer 2`, or `--answer '{"opening":2,"cut":[]}'` 
 
 ## An ffmpeg command of your own
 
-Only when nothing above does it. Before you run it: `ffmpeg-skill prove "ffmpeg -i in.mp4 ... out.mp4"`. In a second or
+Only when nothing above does it. Before you run it: `gloaming-media prove "ffmpeg -i in.mp4 ... out.mp4"`. In a second or
 two it says which second of which file is seen and heard when, which part of the picture, how long and how large it gets,
 what is likely not meant (`!`: out of step, squeezed, no end), and how small a slip it would have seen. No file is
 touched. Several with `&&` are one proof.
 
 ## More pages, when it comes to that
 
-    ffmpeg-skill guide takes     # several takes of the same thing: choose between them with the person, cut by a plan
-    ffmpeg-skill guide agents    # a very long video or a folder: several agents at the same time
+    gloaming-media guide takes     # several takes of the same thing: choose between them with the person, cut by a plan
+    gloaming-media guide agents    # a very long video or a folder: several agents at the same time
 
 ## Quotes, and words in Chinese
 
@@ -171,9 +171,8 @@ before accepting it. A similar pronunciation does not establish what was said.
 ## The answer
 
 First line: the file. Then size, length, checks, what was done. A line with `!` or `warning` is for the person: pass it
-on. An existing file is replaced only with `--overwrite`. No speech model yet: `ffmpeg-skill setup speech` (once).
+on. An existing file is replaced only with `--overwrite`. No speech model yet: `gloaming-media setup speech` (once).
 
-`ffmpeg-skill edit --help` has every wish.
+`gloaming-media edit --help` has every wish.
 
-Asked for a new version: `ffmpeg-skill update` (`--check` only looks, `--rollback` goes back). These instructions change with it, so
-go on in a new conversation. A plugin is updated by the agent it belongs to, not by this; where `setup --project` put them, run that again there, with the program that was updated (the answer says so when the name alone leads to another). `update --auto on` only when the person asks for updates by themselves.
+This skill is a fixed local copy. Do not run update, check for newer versions, enable automatic updates, or download tool/skill resources from outside this project.

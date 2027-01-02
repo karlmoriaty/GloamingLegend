@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "--version" ] || [ "${1:-}" = "-V" ]; then
+  echo "gloaming-media 5.15.0"
+  exit 0
+fi
+if [ "${1:-}" = "update" ]; then
+  echo "gloaming-media: updates are disabled in this local copy." >&2
+  exit 2
+fi
+CORE="${GLOAMING_MEDIA_CORE:-$HOME/.local/bin/gloaming-media-core.exe}"
+if [ ! -x "$CORE" ] && [ ! -f "$CORE" ]; then
+  echo "gloaming-media: local CLI not found at $CORE" >&2
+  exit 127
+fi
+exec "$CORE" "$@"
