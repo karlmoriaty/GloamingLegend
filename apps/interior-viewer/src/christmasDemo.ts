@@ -3,9 +3,9 @@
 /**
  * Interactive Merry Christmas diorama layered on the interior viewer (`?demo=christmas`).
  *
- * A deterministic Jolt WASM live session drives 12 gift boxes and 14 candy spheres onto a decorated room floor while
- * a static trigger bowl counts candies passing through. Keyboard controls (B/Space burst, G zero-G, E wireframe,
- * R reset, H HUD handled by App) drive a synthesised Web Audio chime and update the exposed snapshot.
+ * A deterministic runtime scene physics playback (Jolt WASM) drives 12 gift boxes and 14 candy spheres onto a
+ * decorated room floor while a static trigger bowl counts candies passing through. Keyboard controls (B/Space burst,
+ * G zero-G, E wireframe, R reset, H HUD handled by App) drive a synthesised Web Audio chime and update the snapshot.
  */
 import {
   AdditiveBlending,
@@ -21,6 +21,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   NoColorSpace,
+  Object3D,
   PointLight,
   Points,
   PointsMaterial,
@@ -34,15 +35,11 @@ import {
   TorusGeometry,
   Vector2,
   Vector3,
+  createScenePhysicsPlayback,
   type Camera,
   type Scene,
+  type ScenePhysicsPlayback,
 } from "@gloaminglegend/runtime";
-import {
-  createPhysicsSession,
-  type WasmBodyState,
-  type WasmPhysicsSession,
-  type WasmReplayBody,
-} from "@gloaminglegend/runtime/physics-wasm";
 import {
   XMAS_BOWL_CENTER,
   XMAS_CANDY_COUNT,
@@ -51,14 +48,12 @@ import {
   XMAS_GRAVITY_Y,
   buildChristmasPhysicsDescriptors,
   buildChristmasPhysicsScene,
-  toChristmasWasmBodies,
   type XmasPhysicsBodyDescriptor,
 } from "./xmasPhysicsScene";
 
 export { XMAS_CANDY_COUNT, XMAS_GIFT_COUNT };
 const FIXED_DELTA = XMAS_FIXED_DELTA;
 const GRAVITY_Y = XMAS_GRAVITY_Y;
-const MAX_STEPS_PER_FRAME = 6;
 const ROOT_NAME = "gloaming-xmas-root";
 const GIFT_START = 1;
 const CANDY_START = GIFT_START + XMAS_GIFT_COUNT;
@@ -1023,7 +1018,6 @@ function createBedNook(pbr: PbrLibrary): BedNook {
 }
 
 function buildWorld(pbr: PbrLibrary, physicsBodies: XmasPhysicsBodyDescriptor[]): {
-  bodies: WasmReplayBody[];
   visuals: VisualEntry[];
   decorGroup: Group;
   treeGroup: Group;
@@ -1036,7 +1030,6 @@ function buildWorld(pbr: PbrLibrary, physicsBodies: XmasPhysicsBodyDescriptor[])
   vinyl: VinylPlayer;
   airlock: Airlock;
 } {
-  const bodies: WasmReplayBody[] = toChristmasWasmBodies(physicsBodies);
   const visuals: VisualEntry[] = [];
   const decorGroup = new Group();
   const treeGroup = new Group();
@@ -1285,7 +1278,6 @@ function buildWorld(pbr: PbrLibrary, physicsBodies: XmasPhysicsBodyDescriptor[])
   const airlock = createAirlock(pbr);
   decorGroup.add(airlock.group);
   return {
-    bodies,
     visuals,
     decorGroup,
     treeGroup,
@@ -1424,36 +1416,51 @@ function playChime(): void {
   }
 }
 
-function applyStates(visuals: VisualEntry[], states: WasmBodyState[]): void {
-  for (const visual of visuals) {
-    const state = states[visual.index];
-    if (!state) continue;
-    visual.mesh.position.set(state.position.x, state.position.y, state.position.z);
-    visual.mesh.quaternion.set(state.rotation.x, state.rotation.y, state.rotation.z, state.rotation.w);
-    visual.mesh.visible = !state.removed;
+function resetMetadataPose(
+  nodes: Map<string, Object3D>,
+  descriptors: XmasPhysicsBodyDescriptor[],
+): void {
+  for (const descriptor of descriptors) {
+    const node = nodes.get(descriptor.id);
+    if (!node) continue;
+    node.position.set(descriptor.position.x, descriptor.position.y, descriptor.position.z);
+    node.quaternion.set(descriptor.rotation.x, descriptor.rotation.y, descriptor.rotation.z, descriptor.rotation.w);
   }
 }
 
-/** Builds the diorama meshes, starts the WASM session and rAF loop, and returns a control handle. */
+function syncVisuals(visuals: VisualEntry[], nodes: Map<string, Object3D>): void {
+  for (const visual of visuals) {
+    const node = nodes.get(visual.mesh.name);
+    if (!node) continue;
+    visual.mesh.position.copy(node.position);
+    visual.mesh.quaternion.copy(node.quaternion);
+  }
+}
+
+/** Builds the diorama meshes, starts the runtime scene physics playback and rAF loop, and returns a handle. */
 export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHandle> {
   const pbr = await loadMaterialLibrary();
   const physicsBodies = buildChristmasPhysicsDescriptors();
-  const { bodies, visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed, vinyl, airlock } = buildWorld(pbr.sets, physicsBodies);
-  let session: WasmPhysicsSession = await createPhysicsSession({
-    fixedDeltaSeconds: FIXED_DELTA,
-    gravity: { x: 0, y: GRAVITY_Y, z: 0 },
-    solver: { velocitySteps: 12 },
-    bodies,
-  });
+  const { visuals, decorGroup, treeGroup, bellMeshes, lights, drawerGroups, drawerPickLookup, space, bed, vinyl, airlock } = buildWorld(pbr.sets, physicsBodies);
+  const physicsRoot = buildChristmasPhysicsScene(physicsBodies);
+  const physicsNodes = new Map<string, Object3D>();
+  for (const descriptor of physicsBodies) {
+    const node = physicsRoot.getObjectByName(descriptor.id);
+    if (!node) throw new Error(`Merry Christmas physics node '${descriptor.id}' is missing.`);
+    physicsNodes.set(descriptor.id, node);
+  }
+  const initialPlayback = await createScenePhysicsPlayback(physicsRoot);
+  if (!initialPlayback) throw new Error("Merry Christmas physics metadata did not assemble any bodies.");
+  let playback: ScenePhysicsPlayback = initialPlayback;
 
   const root = new Group();
   root.name = ROOT_NAME;
   for (const visual of visuals) root.add(visual.mesh);
   root.add(decorGroup);
   for (const light of lights) root.add(light);
-  root.add(buildChristmasPhysicsScene(physicsBodies));
+  root.add(physicsRoot);
   scene.add(root);
-  applyStates(visuals, session.bodies());
+  syncVisuals(visuals, physicsNodes);
 
   let stepIndex = 0;
   let elapsedSeconds = 0;
@@ -1629,11 +1636,10 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     return airlockOpen;
   };
   let resetting = false;
-  const candiesHit = new Set<number>();
+  const candiesHit = new Set<string>();
   let triggerEnterCount = 0;
   let triggerStayCount = 0;
   let triggerExitCount = 0;
-  let accumulator = 0;
   let last = performance.now();
   let raf: number | null = null;
 
@@ -1671,29 +1677,23 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     airlockOpenProgress += ((airlockOpen ? 1 : 0) - airlockOpenProgress) * Math.min(1, delta * 4.5);
     airlock.hinge.rotation.y = -airlockOpenProgress * 1.15;
     if (!resetting && !paused) {
-      accumulator += delta;
-      let stepped = 0;
-      while (accumulator >= FIXED_DELTA && stepped < MAX_STEPS_PER_FRAME) {
-        try {
-          const result = session.step();
-          stepIndex = result.step + 1;
-          elapsedSeconds = stepIndex * FIXED_DELTA;
-          for (const event of result.triggerEvents) {
-            if (event.type === "enter") triggerEnterCount += 1;
-            else if (event.type === "stay") triggerStayCount += 1;
-            else if (event.type === "exit") triggerExitCount += 1;
-            if (event.type !== "enter") continue;
-            const other = event.bodyA === SENSOR_INDEX ? event.bodyB : event.bodyB === SENSOR_INDEX ? event.bodyA : null;
-            if (other !== null && other >= CANDY_START && other < CANDY_START + XMAS_CANDY_COUNT) candiesHit.add(other);
-          }
-          applyStates(visuals, result.bodies);
-        } catch {
-          break;
+      try {
+        const stepped = playback.advance(delta);
+        stepIndex = playback.stepIndex;
+        elapsedSeconds = stepIndex * FIXED_DELTA;
+        for (const event of playback.drainEvents()) {
+          if (event.kind !== "trigger") continue;
+          if (event.type === "enter") triggerEnterCount += 1;
+          else if (event.type === "stay") triggerStayCount += 1;
+          else if (event.type === "exit") triggerExitCount += 1;
+          if (event.type !== "enter") continue;
+          const other = event.bodyA === "xmas-bowl-trigger" ? event.bodyB : event.bodyB === "xmas-bowl-trigger" ? event.bodyA : null;
+          if (other?.startsWith("xmas-candy-")) candiesHit.add(other);
         }
-        accumulator -= FIXED_DELTA;
-        stepped += 1;
+        if (stepped > 0) syncVisuals(visuals, physicsNodes);
+      } catch {
+        // Physics step failures keep the last rendered frame; the caller can reset.
       }
-      if (stepped === MAX_STEPS_PER_FRAME) accumulator = 0;
     }
     raf = window.requestAnimationFrame(frame);
   };
@@ -1786,12 +1786,14 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       const angle = visual.index * 2.399963;
       const horizontal = (isGift ? 2.8 : 2.4) + (visual.index % 3) * 0.35;
       const upward = (isGift ? 4.8 : 5.2) + (visual.index % 4) * 0.3;
-      session.applyCommand({
-        step: 0,
-        kind: "setVelocity",
-        body: visual.index,
-        value: { x: Math.cos(angle) * horizontal, y: upward, z: Math.sin(angle) * horizontal },
-      });
+      const nodeId = physicsBodies[visual.index]?.id;
+      if (nodeId) {
+        playback.setVelocity(nodeId, {
+          x: Math.cos(angle) * horizontal,
+          y: upward,
+          z: Math.sin(angle) * horizontal,
+        });
+      }
       playChime();
       return label;
     },
@@ -1802,17 +1804,16 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     burst() {
       if (disposed || resetting) return;
       burstCount += 1;
-      for (let index = 0; index < bodies.length; index += 1) {
-        if (index === 0 || index === SENSOR_INDEX) continue;
+      for (let index = 1; index < physicsBodies.length; index += 1) {
+        if (index === SENSOR_INDEX) continue;
         const isGift = index >= GIFT_START && index < CANDY_START;
         const angle = index * 2.399963;
         const horizontal = (isGift ? 2.4 : 2.1) + (index % 4) * 0.38;
         const upward = (isGift ? 3.9 : 4.4) + (index % 5) * 0.34;
-        session.applyCommand({
-          step: 0,
-          kind: "setVelocity",
-          body: index,
-          value: { x: Math.cos(angle) * horizontal, y: upward, z: Math.sin(angle) * horizontal },
+        playback.setVelocity(physicsBodies[index]!.id, {
+          x: Math.cos(angle) * horizontal,
+          y: upward,
+          z: Math.sin(angle) * horizontal,
         });
       }
       playChime();
@@ -1820,11 +1821,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
     toggleZeroGravity() {
       if (disposed) return zeroGravity;
       zeroGravity = !zeroGravity;
-      session.applyCommand({
-        step: 0,
-        kind: "setGravity",
-        value: { x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 },
-      });
+      playback.setGravity({ x: 0, y: zeroGravity ? 0 : GRAVITY_Y, z: 0 });
       return zeroGravity;
     },
     toggleWireframe() {
@@ -1889,15 +1886,10 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       for (let index = GIFT_START; index < SENSOR_INDEX; index += 1) {
         const isGift = index < CANDY_START;
         const angle = index * 2.399963;
-        session.applyCommand({
-          step: 0,
-          kind: "setVelocity",
-          body: index,
-          value: {
-            x: Math.cos(angle) * (isGift ? 0.45 : 0.9),
-            y: isGift ? 0.8 : 2.2,
-            z: Math.sin(angle) * (isGift ? 0.45 : 0.9),
-          },
+        playback.setVelocity(physicsBodies[index]!.id, {
+          x: Math.cos(angle) * (isGift ? 0.45 : 0.9),
+          y: isGift ? 0.8 : 2.2,
+          z: Math.sin(angle) * (isGift ? 0.45 : 0.9),
         });
       }
       playChime();
@@ -1918,18 +1910,15 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
       if (disposed || resetting) return;
       resetting = true;
       try {
-        const nextSession = await createPhysicsSession({
-          fixedDeltaSeconds: FIXED_DELTA,
-          gravity: { x: 0, y: GRAVITY_Y, z: 0 },
-          solver: { velocitySteps: 12 },
-          bodies,
-        });
+        resetMetadataPose(physicsNodes, physicsBodies);
+        const nextPlayback = await createScenePhysicsPlayback(physicsRoot);
+        if (!nextPlayback) throw new Error("Merry Christmas physics metadata did not assemble any bodies.");
         if (disposed) {
-          nextSession.dispose();
+          nextPlayback.dispose();
           return;
         }
-        session.dispose();
-        session = nextSession;
+        playback.dispose();
+        playback = nextPlayback;
         stepIndex = 0;
         elapsedSeconds = 0;
         burstCount = 0;
@@ -1968,8 +1957,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
           drawerVelocities[index] = 0;
           drawerGroups[index]!.position.z = 0;
         }
-        accumulator = 0;
-        applyStates(visuals, session.bodies());
+        syncVisuals(visuals, physicsNodes);
       } finally {
         resetting = false;
       }
@@ -1996,7 +1984,7 @@ export async function attachChristmasDemo(scene: Scene): Promise<ChristmasDemoHa
         }
       });
       textures.forEach((texture) => texture.dispose());
-      session.dispose();
+      playback.dispose();
     },
   };
 }

@@ -146,6 +146,7 @@ export function buildChristmasPhysicsScene(
       physics: {
         gravity: [0, XMAS_GRAVITY_Y, 0],
         fixedDeltaSeconds: XMAS_FIXED_DELTA,
+        solver: { velocitySteps: 12 },
         joints: [],
       },
     },
