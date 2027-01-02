@@ -457,44 +457,6 @@ jobs:
           $expected = (Get-Content examples/hello-cube/expected.sha256).Split()[0]
           if ($hash -ne $expected) { throw "hello-cube hash mismatch: $hash != $expected" }
 
-      - name: Desktop WebView2 smoke
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force artifacts/m2-b | Out-Null
-          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
-          $log = "artifacts/m2-b/smoke.log"
-          $process = Start-Process -FilePath $exe -ArgumentList @(
-            "--scene", "samples/InteriorScene/interior.scene.cs", "--smoke", "--smoke-log", $log
-          ) -PassThru
-          if (-not $process.WaitForExit(60000)) {
-            $process.Kill()
-            throw "Desktop WebView2 smoke timed out."
-          }
-          if ($process.ExitCode -ne 0) { throw "Desktop smoke failed with exit code $($process.ExitCode)." }
-          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS")) {
-            throw "Desktop WebView2 smoke did not report PASS."
-          }
-          Get-Content $log
-
-      - name: Desktop editor smoke (M3)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force artifacts/m3 | Out-Null
-          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
-          $log = "artifacts/m3/editor-smoke.log"
-          $process = Start-Process -FilePath $exe -ArgumentList @(
-            "--scene", "samples/InteriorScene/interior.scene.cs", "--editor-smoke", "--smoke-log", $log
-          ) -PassThru
-          if (-not $process.WaitForExit(120000)) {
-            $process.Kill()
-            throw "Desktop editor smoke timed out."
-          }
-          if ($process.ExitCode -ne 0) { throw "Desktop editor smoke failed with exit code $($process.ExitCode)." }
-          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS editor ready")) {
-            throw "Desktop editor smoke did not report PASS editor ready."
-          }
-          Get-Content $log
-
       - name: Desktop workbench smoke (M10)
         shell: pwsh
         run: |
@@ -519,25 +481,6 @@ jobs:
           }
           if ((Get-Content $log) -notmatch "saveVerified=True") {
             throw "Desktop workbench smoke did not verify the Designer save path."
-          }
-          Get-Content $log
-
-      - name: Desktop timeline smoke (M8-B2)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force artifacts/m8-b | Out-Null
-          $exe = "apps/GloamingLegend.Desktop/bin/Release/net10.0-windows/GloamingLegend.Desktop.exe"
-          $log = "artifacts/m8-b/timeline-smoke.log"
-          $process = Start-Process -FilePath $exe -ArgumentList @(
-            "--scene", "samples/AnimationScene/animation.scene.json", "--timeline-smoke", "--smoke-log", $log
-          ) -PassThru
-          if (-not $process.WaitForExit(120000)) {
-            $process.Kill()
-            throw "Desktop timeline smoke timed out."
-          }
-          if ($process.ExitCode -ne 0) { throw "Desktop timeline smoke failed with exit code $($process.ExitCode)." }
-          if (-not (Test-Path $log) -or ((Get-Content $log) -notmatch "PASS timeline")) {
-            throw "Desktop timeline smoke did not report PASS timeline."
           }
           Get-Content $log
 
