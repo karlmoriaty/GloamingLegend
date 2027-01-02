@@ -34,6 +34,102 @@ import { applyLookAngles, applyLookDelta, anglesFromCamera, type LookAngles } fr
 import { validateCameraPose, type CameraPose } from "./camera-timeline.js";
 import type { WasmBodyState } from "./physics-wasm.js";
 
+const PCSS_SHADOW_CHUNK = `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+
+			vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+
+			if ( shadowRadius > 0.001 ) {
+
+				// Gloaming PCSS: golden-angle blocker search then penumbra-scaled PCF.
+				float blockerDepthSum = 0.0;
+				float blockerCount = 0.0;
+				for ( int i = 0; i < 12; i ++ ) {
+					float fi = float( i );
+					float angle = fi * 2.39996323;
+					float radius = sqrt( ( fi + 0.5 ) / 12.0 ) * shadowRadius;
+					vec2 offset = vec2( cos( angle ), sin( angle ) ) * radius * texelSize;
+					float depth = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + offset ) );
+					#ifdef USE_REVERSED_DEPTH_BUFFER
+						bool isBlocker = depth > shadowCoord.z;
+					#else
+						bool isBlocker = depth < shadowCoord.z;
+					#endif
+					if ( isBlocker ) {
+						blockerDepthSum += depth;
+						blockerCount += 1.0;
+					}
+				}
+
+				if ( blockerCount < 0.5 ) {
+
+					shadow = 1.0;
+
+				} else {
+
+					float avgBlockerDepth = blockerDepthSum / blockerCount;
+					float penumbra = clamp( abs( shadowCoord.z - avgBlockerDepth ) / max( avgBlockerDepth, 0.0001 ), 0.0, 1.0 );
+					float filterRadius = clamp( shadowRadius * ( 0.2 + penumbra ), 1.0, shadowRadius );
+					float filtered = 0.0;
+					for ( int i = 0; i < 16; i ++ ) {
+						float fi = float( i );
+						float angle = fi * 2.39996323;
+						float radius = sqrt( ( fi + 0.5 ) / 16.0 ) * filterRadius;
+						vec2 offset = vec2( cos( angle ), sin( angle ) ) * radius * texelSize;
+						filtered += texture2DCompare( shadowMap, shadowCoord.xy + offset, shadowCoord.z );
+					}
+					shadow = filtered / 16.0;
+
+				}
+
+			} else {
+
+				float dx = texelSize.x;
+				float dy = texelSize.y;
+
+				vec2 uv = shadowCoord.xy;
+				vec2 f = fract( uv * shadowMapSize + 0.5 );
+				uv -= f * texelSize;
+
+				shadow = (
+					texture2DCompare( shadowMap, uv, shadowCoord.z ) +
+					texture2DCompare( shadowMap, uv + vec2( dx, 0.0 ), shadowCoord.z ) +
+					texture2DCompare( shadowMap, uv + vec2( 0.0, dy ), shadowCoord.z ) +
+					texture2DCompare( shadowMap, uv + texelSize, shadowCoord.z ) +
+					mix( texture2DCompare( shadowMap, uv + vec2( -dx, 0.0 ), shadowCoord.z ),
+						 texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, 0.0 ), shadowCoord.z ),
+						 f.x ) +
+					mix( texture2DCompare( shadowMap, uv + vec2( -dx, dy ), shadowCoord.z ),
+						 texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, dy ), shadowCoord.z ),
+						 f.x ) +
+					mix( texture2DCompare( shadowMap, uv + vec2( 0.0, -dy ), shadowCoord.z ),
+						 texture2DCompare( shadowMap, uv + vec2( 0.0, 2.0 * dy ), shadowCoord.z ),
+						 f.y ) +
+					mix( texture2DCompare( shadowMap, uv + vec2( dx, -dy ), shadowCoord.z ),
+						 texture2DCompare( shadowMap, uv + vec2( dx, 2.0 * dy ), shadowCoord.z ),
+						 f.y ) +
+					mix( mix( texture2DCompare( shadowMap, uv + vec2( -dx, -dy ), shadowCoord.z ),
+							  texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, -dy ), shadowCoord.z ),
+							  f.x ),
+						 mix( texture2DCompare( shadowMap, uv + vec2( -dx, 2.0 * dy ), shadowCoord.z ),
+							  texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, 2.0 * dy ), shadowCoord.z ),
+							  f.x ),
+						 f.y )
+				) * ( 1.0 / 9.0 );
+
+			}`;
+
+if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes("Gloaming PCSS")) {
+  const legacy = THREE.ShaderChunk.shadowmap_pars_fragment;
+  const patched = legacy.replace(
+    /#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)[\s\S]*?\) \* \( 1\.0 \/ 9\.0 \);/,
+    PCSS_SHADOW_CHUNK,
+  );
+  if (patched === legacy) {
+    throw new Error("Unable to install Gloaming PCSS shadow chunk for three.js shadowmap_pars_fragment.");
+  }
+  THREE.ShaderChunk.shadowmap_pars_fragment = patched;
+}
+
 export type QualityTier = "high" | "medium" | "low";
 export type RenderBackend = "webgpu" | "webgl2";
 export type BackendPreference = "auto" | RenderBackend;
@@ -1285,16 +1381,18 @@ export interface ResolvedQualitySettings {
   shadowMapSize: number;
   /** Shadow filtering mode applied to the renderer when shadows are enabled. */
   shadowType: THREE.ShadowMapType;
+  /** PCSS blocker-search/penumbra radius in shadow-map texels (0 disables PCSS in the PCFSoft branch). */
+  shadowRadius: number;
 }
 
 export function qualitySettings(quality: QualityTier): ResolvedQualitySettings {
   switch (quality) {
     case "high":
-      return { maxDpr: 2, antialias: true, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap };
+      return { maxDpr: 2, antialias: true, shadows: true, shadowMapSize: 2048, shadowType: THREE.PCFSoftShadowMap, shadowRadius: 6 };
     case "medium":
-      return { maxDpr: 1.5, antialias: true, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap };
+      return { maxDpr: 1.5, antialias: true, shadows: true, shadowMapSize: 1024, shadowType: THREE.PCFShadowMap, shadowRadius: 1 };
     case "low":
-      return { maxDpr: 1, antialias: false, shadows: false, shadowMapSize: 512, shadowType: THREE.BasicShadowMap };
+      return { maxDpr: 1, antialias: false, shadows: false, shadowMapSize: 512, shadowType: THREE.BasicShadowMap, shadowRadius: 0 };
     default:
       throw new RuntimeError("GLR1005", `Unknown quality tier '${String(quality)}'.`);
   }
@@ -4850,8 +4948,8 @@ function prepareCamera(root: THREE.Object3D, requestedId?: string): THREE.Camera
   return source;
 }
 
-/** Applies shadow casting/receiving and quality-tier map size to a runtime scene graph. */
-export function applyShadows(root: THREE.Object3D, settings: Pick<ResolvedQualitySettings, "shadows" | "shadowMapSize">): void {
+/** Applies shadow casting/receiving, quality-tier map size and PCSS radius to a runtime scene graph. */
+export function applyShadows(root: THREE.Object3D, settings: Pick<ResolvedQualitySettings, "shadows" | "shadowMapSize" | "shadowRadius">): void {
   const enabled = settings.shadows;
   root.traverse((object) => {
     if (object instanceof THREE.Light) {
@@ -4860,11 +4958,13 @@ export function applyShadows(root: THREE.Object3D, settings: Pick<ResolvedQualit
         if (object.castShadow) {
           const changed = object.shadow.mapSize.x !== settings.shadowMapSize || object.shadow.mapSize.y !== settings.shadowMapSize;
           object.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+          object.shadow.radius = settings.shadowRadius;
           if (changed && object.shadow.map) {
             object.shadow.map.dispose();
             object.shadow.map = null;
           }
         } else {
+          object.shadow.radius = 0;
           object.shadow.map?.dispose();
           object.shadow.map = null;
         }
