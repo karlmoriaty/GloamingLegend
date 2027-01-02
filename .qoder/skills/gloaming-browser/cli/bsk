@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+for arg in "$@"; do
+  case "$arg" in
+    -*) continue ;;
+    *)
+      if [ "$arg" = "update" ]; then
+        echo "bsk: updates are disabled in this local copy." >&2
+        exit 2
+      fi
+      break
+      ;;
+  esac
+done
+CORE="${BSK_CORE:-$HOME/.local/bin/bsk-core.exe}"
+if [ ! -x "$CORE" ] && [ ! -f "$CORE" ]; then
+  echo "bsk: local CLI not found at $CORE" >&2
+  exit 127
+fi
+exec env BSK_AUTO_UPDATE=off BSK_UPDATE_MANIFEST_URL="http://127.0.0.1:9/disabled-update-manifest.json" "$CORE" "$@"
