@@ -26,6 +26,7 @@ import {
   setCameraKeyframeCurves,
   setCameraKeyframePose,
   setCameraKeyframePosition,
+  snapCameraTimelineTime,
   upsertCameraKeyframe,
   validateCameraPose,
   type CameraKeyframe,
@@ -718,6 +719,22 @@ describe("camera timeline reversal", () => {
       { time: 0, position: [0, 0, 10], target: [0, 0, 0], easing: "bezier" },
       { time: 1, position: [1, 0, 10], target: [0, 0, 0] },
     ])).toThrow(/curve is required/);
+  });
+});
+
+describe("camera timeline snapping", () => {
+  it("snaps keyframe drag targets to a grid step and clamps to the timeline range", () => {
+    expect(snapCameraTimelineTime(4.2, 1, { min: 0, max: 6 })).toBe(4);
+    expect(snapCameraTimelineTime(4.6, 0.5, { min: 0, max: 6 })).toBe(4.5);
+    expect(snapCameraTimelineTime(2.34, 0.25)).toBe(2.25);
+    expect(snapCameraTimelineTime(1.26, 0.25)).toBe(1.25);
+    expect(snapCameraTimelineTime(7.4, 1, { min: 0, max: 6 })).toBe(6);
+    expect(snapCameraTimelineTime(-0.4, 1, { min: 0, max: 6 })).toBe(0);
+    expect(() => snapCameraTimelineTime(Number.NaN, 1)).toThrow(/time must be finite/);
+    expect(() => snapCameraTimelineTime(1, 0)).toThrow(/snap step must be a finite number > 0/);
+    expect(() => snapCameraTimelineTime(1, Number.POSITIVE_INFINITY)).toThrow(/snap step must be a finite number > 0/);
+    expect(() => snapCameraTimelineTime(1, 1, { min: 2, max: 1 })).toThrow(/range min must be <= max/);
+    expect(() => snapCameraTimelineTime(1, 1, { min: Number.NaN })).toThrow(/range must be finite/);
   });
 });
 

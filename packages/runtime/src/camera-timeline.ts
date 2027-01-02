@@ -672,6 +672,28 @@ export function setCameraKeyframeCurves(
   )));
 }
 
+/**
+ * Snaps `time` to the nearest multiple of `step` seconds, clamped to the optional `[min, max]` range.
+ * Throws when `time` is not finite, `step` is not a finite number > 0, or range bounds are invalid.
+ */
+export function snapCameraTimelineTime(
+  time: number,
+  step: number,
+  range: { min?: number; max?: number } = {},
+): number {
+  if (!isFiniteNumber(time)) throw new Error("Camera timeline time must be finite.");
+  if (!isFiniteNumber(step) || step <= 0) throw new Error("Camera timeline snap step must be a finite number > 0.");
+  const min = range.min ?? 0;
+  const max = range.max ?? Number.POSITIVE_INFINITY;
+  if (!isFiniteNumber(min) || (max !== Number.POSITIVE_INFINITY && !isFiniteNumber(max))) {
+    throw new Error("Camera timeline snap range must be finite.");
+  }
+  if (min > max) throw new Error("Camera timeline snap range min must be <= max.");
+  const snapped = Math.round(time / step) * step;
+  const clamped = Math.max(min, Math.min(max, snapped));
+  return Number(clamped.toFixed(6));
+}
+
 /** Moves the keyframe nearest to `time` to `newTime` seconds, preserving pose/easing/fov and re-sorting by time. */
 export function moveCameraKeyframeTime(
   keyframes: readonly CameraKeyframe[],
