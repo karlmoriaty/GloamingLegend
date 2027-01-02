@@ -468,6 +468,14 @@
       "kind": "typescript"
     },
     {
+      "path": "apps/GloamingLegend.Desktop/WorkbenchViewportStateStore.cs",
+      "kind": "csharp"
+    },
+    {
+      "path": "tests/GloamingLegend.Desktop.Tests/WorkbenchViewportStateStoreTests.cs",
+      "kind": "csharp"
+    },
+    {
       "path": "README.md",
       "kind": "markdown"
     }

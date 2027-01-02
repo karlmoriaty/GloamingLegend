@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -182,7 +183,9 @@ public partial class MainWindow : Window
             ListWorkbenchAudit,
             ReloadWorkbenchScene,
             RunWorkbenchDriftCheck,
-            OpenNativeDraftPreview);
+            OpenNativeDraftPreview,
+            LoadViewportState,
+            SaveViewportState);
         var viewerUrl = Uri.EscapeDataString($"https://{WorkbenchViewerHost}/index.html?embed=1");
         core.Navigate($"https://{WorkbenchHost}/index.html?viewer={viewerUrl}");
     }
@@ -261,6 +264,38 @@ public partial class MainWindow : Window
         var outputDirectory = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "artifacts", "m10", "drift"));
         var glbPath = _servedGlbPath ?? Path.Combine(_options.WebRootPath, "scenes", "interior", "interior.glb");
         return WorkbenchDriftRunner.Run(glbPath, _options.ScenePath, request, outputDirectory);
+    }
+
+    private string? LoadViewportState()
+    {
+        try
+        {
+            return WorkbenchViewportStateStore.Load(_options.ScenePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            AppendConsole($"Viewport state load failed: {exception.Message}");
+            return null;
+        }
+    }
+
+    private bool SaveViewportState(string json)
+    {
+        try
+        {
+            WorkbenchViewportStateStore.Save(_options.ScenePath, json);
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                SetStatus("VIEWPORT STATE SAVE FAILED", true);
+                AppendConsole($"Viewport state save failed: {exception.Message}");
+            });
+            return false;
+        }
     }
 
     private IReadOnlyList<WorkbenchSnapshotInfoDto> ListWorkbenchSnapshots()

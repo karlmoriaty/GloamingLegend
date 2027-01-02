@@ -326,6 +326,16 @@ export interface NativeDraftResultDto {
   opened: boolean;
 }
 
+export type ViewportStateDto = Record<string, unknown>;
+
+export interface ViewportStateResultDto {
+  state: ViewportStateDto | null;
+}
+
+export interface ViewportStateSavedDto {
+  saved: boolean;
+}
+
 export interface WorkbenchSnapshot {
   protocolVersion: number;
   scene: SceneSummaryDto;
@@ -379,7 +389,9 @@ export type WorkbenchRequestPayload =
       height?: number;
       thresholdPercent?: number;
     }
-  | { type: "native.open" };
+  | { type: "native.open" }
+  | { type: "viewport.state.load" }
+  | { type: "viewport.state.save"; state: ViewportStateDto };
 
 export interface WorkbenchResponse<T = unknown> {
   id: number;

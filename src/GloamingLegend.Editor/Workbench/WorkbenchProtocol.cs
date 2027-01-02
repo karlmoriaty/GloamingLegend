@@ -1,5 +1,7 @@
 // Copyright (c) 2026 karlmoriaty <https://github.com/karlmoriaty>
 // SPDX-License-Identifier: Apache-2.0
+using System.Text.Json;
+
 namespace GloamingLegend.Editor.Workbench;
 
 public static class WorkbenchProtocol
@@ -18,6 +20,7 @@ public static class WorkbenchProtocol
         "audit",
         "drift.check",
         "native.draft",
+        "viewport.state",
     ];
 }
 
@@ -256,6 +259,10 @@ public sealed record WorkbenchDriftResultDto(
     string ReportPath);
 
 public sealed record WorkbenchNativeDraftDto(bool Opened);
+
+public sealed record WorkbenchViewportStateDto(JsonElement? State);
+
+public sealed record WorkbenchViewportStateSavedDto(bool Saved);
 
 public sealed record WorkbenchSnapshotDto(
     int ProtocolVersion,

@@ -22,6 +22,8 @@ public sealed class WorkbenchBridge
     private readonly Func<bool>? _reloadHandler;
     private readonly Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? _driftHandler;
     private readonly Func<bool>? _nativeDraftHandler;
+    private readonly Func<string?>? _viewportStateLoad;
+    private readonly Func<string, bool>? _viewportStateSave;
     private string? _selectedNodeId;
     private string? _savedJson;
 
@@ -35,7 +37,9 @@ public sealed class WorkbenchBridge
         Func<int, IReadOnlyList<WorkbenchAuditEntryDto>>? auditList = null,
         Func<bool>? reloadHandler = null,
         Func<WorkbenchDriftRequest, WorkbenchDriftResultDto>? driftHandler = null,
-        Func<bool>? nativeDraftHandler = null)
+        Func<bool>? nativeDraftHandler = null,
+        Func<string?>? viewportStateLoad = null,
+        Func<string, bool>? viewportStateSave = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _bus = bus ?? new EditorCommandBus(store);
@@ -47,6 +51,8 @@ public sealed class WorkbenchBridge
         _reloadHandler = reloadHandler;
         _driftHandler = driftHandler;
         _nativeDraftHandler = nativeDraftHandler;
+        _viewportStateLoad = viewportStateLoad;
+        _viewportStateSave = viewportStateSave;
         _savedJson = ComputeDocumentJson();
     }
 
@@ -170,6 +176,10 @@ public sealed class WorkbenchBridge
                 return HandleDriftCheck(root);
             case "native.open":
                 return HandleNativeOpen();
+            case "viewport.state.load":
+                return HandleViewportStateLoad();
+            case "viewport.state.save":
+                return HandleViewportStateSave(root);
             default:
                 throw new WorkbenchBridgeException(WorkbenchErrorCodes.UnknownRequest, $"未知请求类型 '{type}'。");
         }
@@ -390,6 +400,44 @@ public sealed class WorkbenchBridge
             throw new WorkbenchBridgeException(WorkbenchErrorCodes.CommandFailed, "无法打开原生草稿视口：当前没有可用的已构建模型。");
         }
         return new WorkbenchNativeDraftDto(true);
+    }
+
+    private object HandleViewportStateLoad()
+    {
+        if (_viewportStateLoad is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入视口状态存储。");
+        }
+        var json = _viewportStateLoad();
+        if (string.IsNullOrWhiteSpace(json)) return new WorkbenchViewportStateDto(null);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                ? new WorkbenchViewportStateDto(document.RootElement.Clone())
+                : new WorkbenchViewportStateDto(null);
+        }
+        catch (JsonException)
+        {
+            return new WorkbenchViewportStateDto(null);
+        }
+    }
+
+    private object HandleViewportStateSave(JsonElement root)
+    {
+        if (_viewportStateSave is null)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CapabilityUnavailable, "当前宿主未接入视口状态存储。");
+        }
+        if (!root.TryGetProperty("state", out var stateElement) || stateElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.InvalidArguments, "缺少对象字段 'state'。");
+        }
+        if (!_viewportStateSave(stateElement.GetRawText()))
+        {
+            throw new WorkbenchBridgeException(WorkbenchErrorCodes.CommandFailed, "视口状态保存回调返回失败。");
+        }
+        return new WorkbenchViewportStateSavedDto(true);
     }
 
     private WorkbenchSnapshotDto BuildSnapshot()

@@ -19,6 +19,9 @@ import {
   type ViewerCaptureResult,
   type ViewerCommand,
   type ViewerStats,
+  type ViewportStateDto,
+  type ViewportStateResultDto,
+  type ViewportStateSavedDto,
   type WorkbenchCommandName,
   type WorkbenchRequestPayload,
   type WorkbenchSnapshot,
@@ -131,6 +134,10 @@ function timestamp(): string {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function createInitialUi(): WorkbenchUiState {
   return {
     demo: false,
@@ -184,6 +191,11 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
     number,
     { resolve: (result: ViewerCaptureResult | null) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  let viewportStateHydrated = false;
+  let viewportStateSession = 0;
+  let pendingViewportState: ViewportStateDto | null = null;
+  let queuedViewportState: ViewportStateDto | null = null;
+  let viewportStateSaving = false;
 
   function cancelPendingCaptures(): void {
     for (const entry of pendingCaptures.values()) {
@@ -219,6 +231,48 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
 
   function pushToViewer(command: string, payload: Record<string, unknown> = {}): void {
     viewerPoster?.(viewerCommand(command, payload));
+  }
+
+  async function persistViewportState(state: ViewportStateDto): Promise<void> {
+    queuedViewportState = state;
+    if (viewportStateSaving) return;
+    viewportStateSaving = true;
+    try {
+      while (queuedViewportState) {
+        const current = queuedViewportState;
+        queuedViewportState = null;
+        try {
+          const result = await client.request<ViewportStateSavedDto>({ type: "viewport.state.save", state: current });
+          if (!result.saved) log("warn", "视口状态未保存");
+        } catch (error) {
+          log("warn", `视口状态保存失败（${describeError(error)}）`);
+        }
+      }
+    } finally {
+      viewportStateSaving = false;
+    }
+  }
+
+  async function hydrateViewportState(): Promise<void> {
+    const session = ++viewportStateSession;
+    viewportStateHydrated = false;
+    try {
+      const result = await client.request<ViewportStateResultDto>({ type: "viewport.state.load" });
+      if (session !== viewportStateSession) return;
+      viewportStateHydrated = true;
+      if (result.state) {
+        pendingViewportState = null;
+        pushToViewer("load-state", { state: result.state });
+      } else if (pendingViewportState) {
+        const pending = pendingViewportState;
+        pendingViewportState = null;
+        void persistViewportState(pending);
+      }
+    } catch (error) {
+      if (session !== viewportStateSession) return;
+      viewportStateHydrated = true;
+      log("warn", `视口状态加载失败（${describeError(error)}）`);
+    }
   }
 
   function syncViewer(): void {
@@ -697,6 +751,7 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
         state.ui.backend = typeof message.backend === "string" ? message.backend : null;
         log("info", `视口就绪（${state.ui.backend ?? "未知后端"}）`);
         syncViewer();
+        void hydrateViewportState();
         break;
       }
       case "viewer-error": {
@@ -724,6 +779,15 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
           state.ui.physicsPreview = false;
           log("warn", "物理预览未启动：场景缺少物理元数据或尚未就绪");
         }
+        break;
+      }
+      case "viewport-state": {
+        if (!isPlainRecord(message.state)) break;
+        if (!viewportStateHydrated) {
+          pendingViewportState = message.state as ViewportStateDto;
+          break;
+        }
+        void persistViewportState(message.state);
         break;
       }
       case "capture-frame": {
@@ -827,6 +891,10 @@ export function createWorkbenchStore(transport?: HostTransport): WorkbenchStore 
   function dispose(): void {
     client.dispose();
     viewerPoster = null;
+    viewportStateSession++;
+    viewportStateHydrated = false;
+    pendingViewportState = null;
+    queuedViewportState = null;
     cancelPendingCaptures();
   }
 

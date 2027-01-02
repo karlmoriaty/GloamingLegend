@@ -33,6 +33,9 @@ import {
   type SceneSnapshotRestoreDto,
   type SelectionDto,
   type ToneMappingKind,
+  type ViewportStateDto,
+  type ViewportStateResultDto,
+  type ViewportStateSavedDto,
   type WorkbenchResponse,
   type WorkbenchSnapshot,
   type WorldSettingsDto,
@@ -792,6 +795,7 @@ export class DemoHost {
   private audit: AuditEntryDto[] = [];
   private auditSequence = 0;
   private snapshotCounter = 0;
+  private viewportState: ViewportStateDto | null = null;
 
   handle(message: unknown): WorkbenchResponse {
     const record = typeof message === "object" && message !== null ? (message as Record<string, unknown>) : null;
@@ -829,6 +833,7 @@ export class DemoHost {
           "audit",
           "drift.check",
           "native.draft",
+          "viewport.state",
         ],
       };
       return hello;
@@ -949,6 +954,14 @@ export class DemoHost {
     }
     if (type === "native.open") {
       return { opened: true } satisfies NativeDraftResultDto;
+    }
+    if (type === "viewport.state.load") {
+      return { state: this.viewportState ? clone(this.viewportState) : null } satisfies ViewportStateResultDto;
+    }
+    if (type === "viewport.state.save") {
+      const state = asRecord(request.state, "state");
+      this.viewportState = clone(state);
+      return { saved: true } satisfies ViewportStateSavedDto;
     }
     throw new HostError(ErrorCodes.unknownRequest, `未知请求类型 '${type}'`);
   }
