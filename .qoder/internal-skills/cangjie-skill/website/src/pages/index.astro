@@ -1,0 +1,265 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import ContactLinks from "@/components/press/ContactLinks.astro";
+import Icon from "@/components/press/Icon.astro";
+import Piece from "@/components/press/Piece.astro";
+import Dialogs from "@/components/press/Dialogs.astro";
+import { loadCatalog } from "@/lib/catalog";
+import { withBase } from "@/lib/urls";
+import { makeEdition } from "@/lib/edition";
+import { pieces, exampleInputs, REPOSITORY } from "@/press/edition";
+import "@/styles/press.css";
+
+const entries = await loadCatalog();
+const features = makeEdition(entries);
+const first = features[0];
+const paths: Record<string, string> = {
+  point: "#point",
+  bloom: "#bloom",
+  install: "#make",
+  library: withBase("/skills"),
+  submit: withBase("/submit"),
+  guide: withBase("/learn#distill"),
+};
+const detail = (slug: string) => withBase("/skills/" + slug);
+const art = (name: string) => withBase("/press/art/" + name + ".webp");
+---
+
+<BaseLayout
+  exhibition
+  title="仓颉 Skill — 把知识，变成动词。"
+  description="把书、视频和播客里的方法，蒸馏成 AI 能调用的 Skill。浏览现成的技能包，或用自己的材料开始。"
+>
+  <div id="journey" style={"--plate:url(" + art("objects") + ")"}>
+    <div id="stage">
+      <header id="mast">
+        <a class="brand" href={withBase("/")} data-to="dial" aria-label="仓颉 Skill 首页"
+          ><span class="brand-mark" aria-hidden="true">仓</span>仓颉 Skill</a
+        >
+        <a class="shelf-link" href={withBase("/skills")}>技能库</a>
+        <nav aria-label="主导航">
+          <ContactLinks />
+          <a href={withBase("/learn")}>使用教程</a>
+          <a href={REPOSITORY} target="_blank" rel="noopener noreferrer"
+            >GitHub<Icon name="arrow-up-right" /></a
+          >
+        </nav>
+      </header>
+      <section id="dial" class="scene" aria-label="仓颉 Skill">
+        <h1 class="wordmarks"><span>仓颉</span> <em lang="en">Skill</em></h1>
+        <div id="face">
+          <canvas id="ticks" aria-hidden="true"></canvas>
+          <div id="pin" aria-hidden="true">
+            <span>从一本书里，读出方法。</span><small>READ　/　BOOK</small>
+          </div>
+          {
+            pieces.map((p, i) => (
+              <a
+                class={"specimen p" + i}
+                data-piece={i}
+                href={paths[p.target]}
+                aria-label={p.name + " · " + p.caption}
+                style={{
+                  "--x": (p.x - 819) / 16.57 + "em",
+                  "--y": (p.y - 465) / 16.57 + "em",
+                  "--w": p.w / 16.57 + "em",
+                  "--n": i,
+                }}
+              >
+                <Piece index={i} />
+                {[0, 3, 10].includes(i) && <span class="ticket">[ {p.name} ]</span>}
+              </a>
+            ))
+          }
+        </div>
+        <div class="lead-copy">
+          <h2>把知识，变成动词。</h2>
+          <p>把书、视频和播客里的方法，蒸馏成 AI 能调用的 Skill。</p>
+        </div>
+        <a class="rule scroll-next" href="#point" data-to="point">向下滚动 <Icon name="arrow-down" /></a>
+      </section>
+
+      <section id="point" class="scene" aria-labelledby="point-title">
+        <div class="composition">
+          <div class="facts">
+            <p class="folio">（ 01 ）　蒸馏示例</p>
+            <h2 id="point-title">
+              读完一本书，<br /><strong>带走 <em>{first.count}</em> 个 <em>Skill</em>。</strong>
+            </h2>
+            <dl class="lines">
+              <div><dt>来源</dt><dd>《{first.name}》第 4 章</dd></div>
+              <div><dt>方法</dt><dd>实用锦囊标题法</dd></div>
+              <div><dt>调用</dt><dd>具体苦恼 ＋ 解决办法</dd></div>
+            </dl>
+            <div id="subjects" role="group" aria-label="选择标题的题材">
+              <img
+                id="originals"
+                hidden
+                alt=""
+                decoding="async"
+                src={art("objects")}
+                width="1448"
+                height="1086"
+              />
+              {
+                exampleInputs.map(({ name, obj }, i) => (
+                  <button
+                    data-topic={i}
+                    aria-pressed={i === 1}
+                    aria-label={"换成" + name + "题材"}
+                    title={name}
+                  >
+                    <>
+                      <Piece index={obj} />
+                      <canvas aria-hidden="true" />
+                    </>
+                  </button>
+                ))
+              }
+            </div>
+          </div>
+          <div class="method-links">
+            <a href={detail(first.slug)} data-open="sample" class="rule primary-action"
+              >试试这个 <em>Skill</em> <Icon name="arrow-up-right" /></a
+            >
+            <a href={withBase("/learn#distill")} data-open="process" class="minor">蒸馏的七个步骤</a>
+          </div>
+          <figure id="machine">
+            <img
+              id="machine-photo"
+              src={art("machine")}
+              width="1374"
+              height="1145"
+              decoding="async"
+              alt="蓝色打字机，纸面打印出一条运用实用锦囊标题法写的标题"
+              draggable="false"
+            />
+            <canvas aria-hidden="true" id="letters"></canvas>
+            <figcaption id="printout">
+              <small>[ 标题示例 ]</small>
+              <span>视频收藏了就吃灰？</span>
+              <strong>把它变成 AI 能用的 Skill。</strong>
+            </figcaption>
+            <a id="key" href="#bloom" data-to="bloom" aria-label="按下用字键，穿过光圈进入技能库"></a>
+            <span aria-hidden="true" class="notation first">(A) 示例</span><span
+              aria-hidden="true"
+              class="notation second">(B) 调用</span
+            >
+          </figure>
+        </div>
+      </section>
+      <div id="studio" class="scene">
+        <section id="finish" class="scene" aria-labelledby="finish-title">
+          <p class="folio">（ 03 ）　动手试试</p>
+          <a class="back-up rule" href="#dial" data-to="dial">回到开头 <Icon name="arrow-up" /></a>
+          <h2 id="finish-title">把下一本书，<br />变成你的 <em>Skill</em>。</h2>
+          <canvas id="springs" aria-hidden="true"></canvas>
+          <div id="charms">
+            {
+              [7, 2, 11, 6, 8, 1, 5].map((i, n) => (
+                <button
+                  data-string={n}
+                  aria-label={pieces[i].name + " · " + (i === 5 || i === 6 ? "安装仓颉" : "轻拨挂件")}
+                >
+                  <Piece index={i} />
+                </button>
+              ))
+            }
+          </div>
+          <footer class="ending">
+            <div class="end-left">
+              <a href={withBase("/skills")}>已有想试的方法？ 去技能库挑一个 <Icon name="arrow-up-right" /></a
+              ><small>CANGJIE SKILL　 /　 OPEN SOURCE　 /　 MIT</small>
+            </div>
+            <div class="end-right">
+              <a href={withBase("/learn#distill")} data-open="make" class="rule"
+                >安装仓颉 Skill <Icon name="arrow-up-right" /></a
+              >
+              <div>
+                <ContactLinks />
+                <a href={withBase("/learn")}>使用教程</a><a href={withBase("/submit")}>提交 Skill</a><a
+                  href={REPOSITORY}
+                  target="_blank"
+                  rel="noopener noreferrer">GitHub <Icon name="arrow-up-right" /></a
+                >
+              </div>
+            </div>
+          </footer>
+        </section>
+        <span id="library-title" aria-hidden="true">SKILL LIBRARY</span>
+        <div id="space" data-edition={JSON.stringify(features)}>
+          <img
+            id="textiles"
+            src={art("prints")}
+            width="1254"
+            height="1254"
+            decoding="async"
+            fetchpriority="low"
+            alt=""
+            hidden
+          />
+          <canvas id="leaves" aria-hidden="true"></canvas>
+          <div id="room" aria-hidden="true"><div id="paper-back"></div><canvas id="shelves"></canvas></div>
+        </div>
+        <section id="bloom" class="scene" aria-label="精选技能包">
+          <a href={withBase("/skills")} class="bloom-key" data-to="shelf" aria-label="进入环形展墙"
+            ><img src={art("use")} alt="用" width="512" height="512" draggable="false" /></a
+          >
+          <div class="bloom-caption">
+            <h2><span id="serial">（ 01 ）</span><span id="featured-name">{first.name}</span></h2>
+            <p>左右拖动旋转 · 向下滚动进入</p>
+          </div>
+          <ol class="book-index">
+            {
+              features.map((feature, i) => (
+                <li>
+                  <a href={detail(feature.slug)} data-select={i} aria-current={i === 0 ? "true" : undefined}>
+                    <>
+                      <small>0{i + 1}</small>
+                      <strong>{feature.name}</strong>
+                    </>
+                    <small>
+                      {feature.count} {feature.unit}
+                    </small>
+                  </a>
+                </li>
+              ))
+            }
+          </ol>
+        </section>
+        <section id="shelf" class="scene" aria-labelledby="wall-name">
+          <a id="open-book" href={detail(first.slug)} aria-label={"查看" + first.name}></a>
+          <div class="wall-bar">
+            <div class="wall-page">
+              <p class="folio" id="wall-num">（ 01 / 04 ）</p><small id="wall-source"
+                >{first.medium}　/　{first.count} {first.unit}</small
+              >
+            </div>
+            <div class="wall-copy" aria-live="polite">
+              <h2 id="wall-name">{first.name}</h2><p id="wall-task">{first.task}</p>
+            </div>
+            <div class="turns">
+              <button data-turn="-1" aria-label="上一个技能包"><Icon name="arrow-left" /></button>
+              <button data-turn="1" aria-label="下一个技能包"><Icon name="arrow-right" /></button>
+            </div>
+            <a class="rule" id="wall-link" href={detail(first.slug)}
+              >查看这个 Skill 包 <Icon name="arrow-up-right" /></a
+            >
+          </div>
+        </section>
+      </div>
+      <canvas id="iris" aria-hidden="true"></canvas>
+      <canvas id="sweep" aria-hidden="true"></canvas>
+    </div>
+    <nav class="text-menu" aria-label="浏览其他栏目">
+      <a href={withBase("/skills")}>浏览全部 {entries.length} 个技能包</a><a href={withBase("/learn")}
+        >安装和使用教程</a
+      >
+      <a href={withBase("/submit")}>提交技能包</a><a href={REPOSITORY}>GitHub</a><ContactLinks />
+    </nav>
+  </div>
+  <Dialogs featuredSlug={first.slug} />
+  <script>
+    import "@/press/home";
+  </script>
+</BaseLayout>
